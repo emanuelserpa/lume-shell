@@ -999,6 +999,38 @@ class TestThemeManager(unittest.TestCase):
         self.assertEqual(parsed_light["mode"], "light")
         self.assertEqual(parsed_light["accent"], light["colors"]["accent"])
 
+        qtengine_file = colors_file.with_name("qtengine.colors")
+        self.assertTrue(qtengine_file.is_file())
+        qtengine_text = qtengine_file.read_text(encoding="utf-8")
+        self.assertIn("[Colors:Window][Inactive]", qtengine_text)
+        self.assertIn("[Colors:Selection][Inactive]", qtengine_text)
+
+    def test_sync_qt_theme_with_qtengine(self):
+        import json
+        cfg = Path(self._tmpdir.name) / "home" / ".config"
+        qtengine_conf = cfg / "qtengine" / "config.json"
+        qtengine_conf.parent.mkdir(parents=True, exist_ok=True)
+        qtengine_conf.write_text('{"misc":{"singleClickActivate":false}}\n', encoding="utf-8")
+
+        dark = tm.THEMES["tokyo-night"]
+        self.assertTrue(tm.sync_qt_theme("tokyo-night", dark, config_home=cfg))
+        self.assertTrue(tm.adapter_in_sync("qt", "tokyo-night", dark))
+
+        saved = json.loads(qtengine_conf.read_text(encoding="utf-8"))
+        self.assertEqual(saved["theme"]["style"], "Fusion")
+        self.assertEqual(saved["theme"]["quickStyle"], "Fusion")
+        self.assertEqual(saved["theme"]["iconTheme"], "breeze-dark")
+        scheme_path = Path(saved["theme"]["colorScheme"])
+        self.assertTrue(scheme_path.is_file())
+        scheme_text = scheme_path.read_text(encoding="utf-8")
+        self.assertIn("[Colors:View][Inactive]", scheme_text)
+        self.assertIn("[ColorEffects:Disabled]", scheme_text)
+
+        light = tm.get_chameleon_fallback("chameleon-light")
+        self.assertTrue(tm.sync_qt_theme("chameleon-light", light, config_home=cfg))
+        saved_light = json.loads(qtengine_conf.read_text(encoding="utf-8"))
+        self.assertEqual(saved_light["theme"]["iconTheme"], "breeze")
+
     def test_sync_omarchy_theme_preserves_unmanaged_colors_toml(self):
         colors_file = tm.OMARCHY_COLORS_PATH
         colors_file.parent.mkdir(parents=True, exist_ok=True)

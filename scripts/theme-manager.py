@@ -751,9 +751,13 @@ def verify_adapter(name: str, theme_id: str, theme_dict: dict | None = None) -> 
             return bool(content) and all(value in content.lower() for value in expected)
         if name == "omarchy":
             expected = omarchy_theme_contents(theme_dict or {}, tid)
+            qtengine_expected = build_qtengine_colors(theme_dict or {}, tid)
+            qtengine_file = OMARCHY_COLORS_PATH.with_name("qtengine.colors")
             return (bool(expected.strip())
                     and OMARCHY_COLORS_PATH.is_file()
-                    and _read_text_safe(OMARCHY_COLORS_PATH) == expected)
+                    and _read_text_safe(OMARCHY_COLORS_PATH) == expected
+                    and qtengine_file.is_file()
+                    and _read_text_safe(qtengine_file) == qtengine_expected)
         if name == "gtk":
             theme_name = "chameleon" if tid.startswith("chameleon") else f"lume-shell-{tid}"
             ini = _read_text_safe(cfg_home / "gtk-3.0" / "settings.ini")
@@ -777,6 +781,23 @@ def verify_adapter(name: str, theme_id: str, theme_dict: dict | None = None) -> 
             theme_file = _read_text_safe(cfg_home / "btop" / "themes" / "chameleon.theme")
             return f'hi_fg="{accent}"'.lower() in theme_file.lower()
         if name == "qt":
+            qtengine_conf = cfg_home / "qtengine" / "config.json"
+            if qtengine_conf.is_file():
+                try:
+                    data = json.loads(_read_text_safe(qtengine_conf) or "{}")
+                    theme_cfg = data.get("theme", {}) if isinstance(data, dict) else {}
+                    scheme_raw = str(theme_cfg.get("colorScheme", "")).strip()
+                    if not scheme_raw:
+                        return False
+                    scheme_path = Path(
+                        str(home) + scheme_raw[1:] if scheme_raw.startswith("~/") else scheme_raw
+                    )
+                    if not scheme_path.is_file() or not accent:
+                        return False
+                    r, g, b = hex_to_rgb(accent)
+                    return f"BackgroundNormal={r}, {g}, {b}" in _read_text_safe(scheme_path)
+                except Exception:
+                    return False
             qt_conf = _read_text_safe(cfg_home / "qt6ct" / "qt6ct.conf")
             m = re.search(r"^style=(.+)$", qt_conf, flags=re.MULTILINE)
             style = m.group(1).strip() if m else ""
@@ -2333,35 +2354,69 @@ def _set_kvantum_theme(theme_name: str, kvantum_dir: Path | None = None) -> bool
 def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                   config_home: Path | None = None,
                   kvantum_dir: Path | None = None) -> bool:
-    """Fase 4: gera tema Kvantum chameleon e seleciona; cores qt6ct junto.
-
-    Só atua quando há Kvantum configurado; caso contrário registra
-    fora de sync em vez de falhar silenciosamente.
-    """
+    """Fase 4: sincroniza qtengine (quando configurado) e Kvantum/qt6ct."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
+    _base = Path(config_home) if config_home is not None else Path(
+        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    qtengine_conf = _base / "qtengine" / "config.json"
+    qtengine_ok = False
+    if qtengine_conf.is_file() and active:
+        qtengine_ok = _sync_qtengine_config(tid, active, _base, qtengine_conf)
+
     kv_base = kvantum_dir if kvantum_dir is not None else KVANTUM_DIR
-    qt_conf = (Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))) / "qt6ct" / "qt6ct.conf"
-    if _find_kvantum_template(kvantum_dir) is None and not kv_base.is_dir() \
-            and not qt_conf.is_file():
+    qt_conf = _base / "qt6ct" / "qt6ct.conf"
+    if not qtengine_ok and _find_kvantum_template(kvantum_dir) is None \
+            and not kv_base.is_dir() and not qt_conf.is_file():
         record_adapter("qt", False, tid)
         return False
     out = generate_qt_chameleon_theme(palette=active, config_home=config_home,
                                       kvantum_dir=kvantum_dir)
-    _base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     colors_ok = (_base / "qt6ct" / "colors" / "Chameleon.colors").is_file()
     kv_ok = False
     if out is not None:
         kv_ok = _set_kvantum_theme("chameleon", kvantum_dir=kvantum_dir)
-    ok = kv_ok or colors_ok
-    if not (_find_kvantum_template(kvantum_dir) is not None
+    ok = qtengine_ok or kv_ok or colors_ok
+    if not qtengine_ok and not (_find_kvantum_template(kvantum_dir) is not None
             or (_base / "qt6ct" / "qt6ct.conf").is_file()):
         ok = False
     record_adapter("qt", ok, tid, active if ok else None)
     return ok
+
+
+def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_conf: Path) -> bool:
+    scheme_text = build_qtengine_colors(palette, tid)
+    if not scheme_text:
+        return False
+    is_light = str(palette.get("category", "")).lower() == "light"
+    default_scheme = OMARCHY_COLORS_PATH.with_name("qtengine.colors")
+    use_omarchy_path = not _is_external_omarchy_active(default_scheme, None)
+    target_scheme = default_scheme if use_omarchy_path else (config_home / "qtengine" / "lume.colors")
+    try:
+        target_scheme.parent.mkdir(parents=True, exist_ok=True)
+        tmp_scheme = target_scheme.with_name(target_scheme.name + ".tmp")
+        tmp_scheme.write_text(scheme_text, encoding="utf-8")
+        tmp_scheme.replace(target_scheme)
+
+        raw = json.loads(_read_text_safe(qtengine_conf) or "{}")
+        if not isinstance(raw, dict):
+            raw = {}
+        theme_cfg = raw.get("theme")
+        if not isinstance(theme_cfg, dict):
+            theme_cfg = {}
+            raw["theme"] = theme_cfg
+        theme_cfg["colorScheme"] = str(target_scheme)
+        theme_cfg.setdefault("style", "Fusion")
+        theme_cfg.setdefault("quickStyle", "Fusion")
+        theme_cfg["iconTheme"] = "breeze" if is_light else "breeze-dark"
+
+        tmp_conf = qtengine_conf.with_name(qtengine_conf.name + ".tmp")
+        tmp_conf.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+        tmp_conf.replace(qtengine_conf)
+        return True
+    except Exception:
+        return False
 
 
 def sync_btop_theme(theme_id: str, theme_dict: dict | None = None,
@@ -2446,11 +2501,21 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
     return ok
 
 
-def omarchy_theme_contents(palette: dict, theme_id: str = "") -> str:
-    """Render the active palette in Omarchy's runtime colors.toml format."""
+def _mix_hex(hex_a: str, hex_b: str, weight_b: float) -> str:
+    r1, g1, b1 = hex_to_rgb(hex_a)
+    r2, g2, b2 = hex_to_rgb(hex_b)
+    w = max(0.0, min(1.0, float(weight_b)))
+    return rgb_to_hex(
+        r1 * (1.0 - w) + r2 * w,
+        g1 * (1.0 - w) + g2 * w,
+        b1 * (1.0 - w) + b2 * w,
+    )
+
+
+def _omarchy_semantic_colors(palette: dict, theme_id: str = "") -> dict | None:
     colors = (palette or {}).get("colors")
     if not isinstance(colors, dict) or not colors:
-        return ""
+        return None
 
     tid = str(theme_id or palette.get("id", "")).strip().lower()
     is_light = str(palette.get("category", "")).lower() == "light"
@@ -2488,40 +2553,154 @@ def omarchy_theme_contents(palette: dict, theme_id: str = "") -> str:
     blue = str(colors.get("blue") or accent)
     magenta = str(colors.get("pink") or colors.get("magenta") or "#f5c2e7")
     brown = str(colors.get("brown") or darken_hex(orange, 0.42))
+    selection_fg = str(colors.get("onPrimary") or _readable_on(accent))
 
-    entries = [
-        ("mode", mode),
-        ("accent", accent),
-        ("selection", selection),
-        ("muted", muted),
-        ("splash_accent", green),
-        ("splash_foreground", bright_foreground),
-        ("background", background),
-        ("dark_background", dark_background),
-        ("darker_background", darker_background),
-        ("lighter_background", lighter_background),
-        ("foreground", foreground),
-        ("dark_foreground", dark_foreground),
-        ("light_foreground", light_foreground),
-        ("bright_foreground", bright_foreground),
-        ("red", red),
-        ("yellow", yellow),
-        ("orange", orange),
-        ("green", green),
-        ("cyan", cyan),
-        ("blue", blue),
-        ("magenta", magenta),
-        ("brown", brown),
-        ("bright_red", brighten_hex(red, 0.08)),
-        ("bright_yellow", brighten_hex(yellow, 0.08)),
-        ("bright_green", brighten_hex(green, 0.08)),
-        ("bright_cyan", brighten_hex(cyan, 0.08)),
-        ("bright_blue", brighten_hex(blue, 0.08)),
-        ("bright_magenta", brighten_hex(magenta, 0.08)),
-    ]
+    return {
+        "tid": tid,
+        "mode": mode,
+        "accent": accent,
+        "selection": selection,
+        "selection_fg": selection_fg,
+        "muted": muted,
+        "splash_accent": green,
+        "splash_foreground": bright_foreground,
+        "background": background,
+        "dark_background": dark_background,
+        "darker_background": darker_background,
+        "lighter_background": lighter_background,
+        "foreground": foreground,
+        "dark_foreground": dark_foreground,
+        "light_foreground": light_foreground,
+        "bright_foreground": bright_foreground,
+        "red": red,
+        "yellow": yellow,
+        "orange": orange,
+        "green": green,
+        "cyan": cyan,
+        "blue": blue,
+        "magenta": magenta,
+        "brown": brown,
+        "bright_red": brighten_hex(red, 0.08),
+        "bright_yellow": brighten_hex(yellow, 0.08),
+        "bright_green": brighten_hex(green, 0.08),
+        "bright_cyan": brighten_hex(cyan, 0.08),
+        "bright_blue": brighten_hex(blue, 0.08),
+        "bright_magenta": brighten_hex(magenta, 0.08),
+    }
+
+
+def omarchy_theme_contents(palette: dict, theme_id: str = "") -> str:
+    """Render the active palette in Omarchy's runtime colors.toml format."""
+    sem = _omarchy_semantic_colors(palette, theme_id)
+    if not sem:
+        return ""
+    tid = sem["tid"]
+    keys = (
+        "mode", "accent", "selection", "muted", "splash_accent", "splash_foreground",
+        "background", "dark_background", "darker_background", "lighter_background",
+        "foreground", "dark_foreground", "light_foreground", "bright_foreground",
+        "red", "yellow", "orange", "green", "cyan", "blue", "magenta", "brown",
+        "bright_red", "bright_yellow", "bright_green", "bright_cyan",
+        "bright_blue", "bright_magenta",
+    )
     header = f"{OMARCHY_HEADER_PREFIX} — tema {tid}." if tid else f"{OMARCHY_HEADER_PREFIX}."
-    lines = [header, *[f'{key} = "{value}"' for key, value in entries]]
+    lines = [header, *[f'{key} = "{sem[key]}"' for key in keys]]
     return "\n".join(lines) + "\n"
+
+
+def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
+    """Render an explicit KColorScheme for qtengine with Inactive subgroups."""
+    sem = _omarchy_semantic_colors(palette, theme_id)
+    if not sem:
+        return ""
+
+    bg = sem["background"]
+    dbg = sem["dark_background"]
+    fg = sem["foreground"]
+    acc = sem["accent"]
+    sel_fg = sem["selection_fg"]
+    blue = sem["blue"]
+    magenta = sem["magenta"]
+    red = sem["red"]
+    yellow = sem["yellow"]
+    green = sem["green"]
+
+    def group(bg_hex: str, alt_mix: float) -> dict[str, str]:
+        alt = _mix_hex(bg_hex, fg, alt_mix)
+        inactive_fg = _mix_hex(fg, bg_hex, 0.34)
+        return {
+            "BackgroundNormal": _triplet(bg_hex),
+            "BackgroundAlternate": _triplet(alt),
+            "ForegroundNormal": _triplet(fg),
+            "ForegroundInactive": _triplet(inactive_fg),
+            "ForegroundActive": _triplet(acc),
+            "ForegroundLink": _triplet(blue),
+            "ForegroundVisited": _triplet(magenta),
+            "ForegroundNegative": _triplet(red),
+            "ForegroundNeutral": _triplet(yellow),
+            "ForegroundPositive": _triplet(green),
+            "DecorationFocus": _triplet(acc),
+            "DecorationHover": _triplet(acc),
+        }
+
+    sel_alt = _mix_hex(acc, bg, 0.30)
+    sel_inact = _mix_hex(sel_fg, acc, 0.30)
+    selection_group = {
+        "BackgroundNormal": _triplet(acc),
+        "BackgroundAlternate": _triplet(sel_alt),
+        "ForegroundNormal": _triplet(sel_fg),
+        "ForegroundInactive": _triplet(sel_inact),
+        "ForegroundActive": _triplet(sel_fg),
+        "ForegroundLink": _triplet(sel_fg),
+        "ForegroundVisited": _triplet(sel_fg),
+        "ForegroundNegative": _triplet(sel_fg),
+        "ForegroundNeutral": _triplet(sel_fg),
+        "ForegroundPositive": _triplet(sel_fg),
+        "DecorationFocus": _triplet(acc),
+        "DecorationHover": _triplet(acc),
+    }
+
+    groups = [
+        ("Colors:Window", group(dbg, 0.05)),
+        ("Colors:View", group(bg, 0.04)),
+        ("Colors:Button", group(bg, 0.06)),
+        ("Colors:Selection", selection_group),
+        ("Colors:Tooltip", group(bg, 0.05)),
+        ("Colors:Header", group(dbg, 0.05)),
+        ("Colors:Complementary", group(dbg, 0.05)),
+    ]
+
+    tid = sem["tid"]
+    header = f"{OMARCHY_HEADER_PREFIX} — tema {tid}." if tid else f"{OMARCHY_HEADER_PREFIX}."
+    out = [
+        header,
+        "",
+        "[General]",
+        "ColorScheme=Lume",
+        "Name=Lume",
+        "",
+        "[KDE]",
+        "contrast=0",
+        "",
+        "[ColorEffects:Disabled]",
+        "Enable=true",
+        "IntensityEffect=0",
+        "ColorEffect=0",
+        "ContrastEffect=1",
+        "ContrastAmount=0.55",
+        "",
+        "[ColorEffects:Inactive]",
+        "Enable=false",
+        "ChangeSelectionColor=false",
+        "",
+    ]
+    for name, entries in groups:
+        for suffix in ("", "[Inactive]"):
+            out.append(f"[{name}]{suffix}")
+            for key, value in entries.items():
+                out.append(f"{key}={value}")
+            out.append("")
+    return "\n".join(out)
 
 
 def _is_external_omarchy_active(target: Path, explicit_path: Path | None) -> bool:
@@ -2537,16 +2716,18 @@ def _is_external_omarchy_active(target: Path, explicit_path: Path | None) -> boo
 
 def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
                        colors_path: Path | None = None) -> bool:
-    """Export active Lume colors to Omarchy's runtime colors.toml for compatible apps."""
+    """Export active Lume colors to Omarchy's runtime colors.toml and qtengine.colors."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     content = omarchy_theme_contents(info, tid)
-    if not content:
+    qtengine_content = build_qtengine_colors(info, tid)
+    if not content or not qtengine_content:
         record_adapter("omarchy", False, tid)
         return False
 
     target = colors_path if colors_path is not None else OMARCHY_COLORS_PATH
-    if _is_external_omarchy_active(target, colors_path):
+    qtengine_target = target.with_name("qtengine.colors")
+    if _is_external_omarchy_active(target, colors_path) or _is_external_omarchy_active(qtengine_target, colors_path):
         record_adapter("omarchy", False, tid)
         return False
 
@@ -2555,6 +2736,9 @@ def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_text(content, encoding="utf-8")
         tmp.replace(target)
+        tmp_qt = qtengine_target.with_name(qtengine_target.name + ".tmp")
+        tmp_qt.write_text(qtengine_content, encoding="utf-8")
+        tmp_qt.replace(qtengine_target)
         record_adapter("omarchy", True, tid, info)
         return True
     except Exception:
