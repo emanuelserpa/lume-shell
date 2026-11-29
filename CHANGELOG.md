@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.6
+
+- Export Lume Shell's dynamic palette to Omarchy-compatible Qt theming via
+  `qtengine` (`qtengine.colors` KDE color scheme with active/inactive roles
+  and `~/.config/qtengine/config.json` synchronization) alongside `qt5ct`/`qt6ct`
+  fallback support (#29).
+
 ## 0.2.5
 
 - Export Lume Shell's active and Chameleon palettes to Omarchy's runtime
