@@ -69,6 +69,7 @@ class TestThemeManager(unittest.TestCase):
             "KITTY_RUNTIME_DIR": t / "run",
             "FASTFETCH_CONFIG_PATH": t / "home" / ".config" / "fastfetch" / "config.jsonc",
             "MANGO_CONFIG_PATH": t / "home" / ".config" / "mango" / "config.conf",
+            "OMARCHY_COLORS_PATH": t / "state" / "omarchy" / "current" / "theme" / "colors.toml",
             "REGREET_SHARE_DIR": t / "var" / "lib" / "lume-greeter",
         }
         self._orig_paths = {}
@@ -441,7 +442,7 @@ class TestThemeManager(unittest.TestCase):
                 set(res["adapters"]),
                 {"lume-shell", "kitty", "ghostty", "hyprland", "hyprlock",
                 "gtk", "btop", "qt", "labwc", "mango", "fastfetch",
-                "regreet"})
+                "omarchy", "regreet"})
 
         with patch.object(tm, "read_current_theme_id", return_value="chameleon"), \
              patch.object(tm, "write_current_theme_id", return_value="chameleon"), \
@@ -680,7 +681,7 @@ class TestThemeManager(unittest.TestCase):
 
         for adapter in ("kitty", "ghostty", "hyprland", "gtk", "labwc"):
             self.assertFalse(result[adapter], adapter)
-        for adapter in ("hyprlock", "btop", "qt", "mango", "fastfetch"):
+        for adapter in ("hyprlock", "btop", "qt", "mango", "fastfetch", "omarchy"):
             self.assertTrue(result[adapter], adapter)
 
     def test_sync_gtk_theme(self):
@@ -968,6 +969,45 @@ class TestThemeManager(unittest.TestCase):
             self.assertTrue((t / "themes" / "chameleon" / "gtk-3.0" / "gtk.css").is_file())
             ini = (t / "cfg" / "gtk-3.0" / "settings.ini").read_text(encoding="utf-8")
             self.assertIn("gtk-theme-name = chameleon", ini)
+
+    def test_sync_omarchy_theme_exports_dark_and_light_colors_toml(self):
+        import tomllib
+        colors_file = tm.OMARCHY_COLORS_PATH
+
+        dark = tm.THEMES["tokyo-night"]
+        self.assertTrue(tm.sync_omarchy_theme("tokyo-night", dark))
+        self.assertTrue(tm.adapter_in_sync("omarchy", "tokyo-night", dark))
+        parsed_dark = tomllib.loads(colors_file.read_text(encoding="utf-8"))
+        self.assertEqual(parsed_dark["mode"], "dark")
+        self.assertEqual(parsed_dark["accent"], dark["colors"]["accent"])
+        self.assertEqual(parsed_dark["background"], dark["colors"]["backgroundOpaque"])
+        self.assertEqual(parsed_dark["foreground"], dark["colors"]["foreground"])
+        for key in (
+            "dark_background", "darker_background", "lighter_background",
+            "dark_foreground", "light_foreground", "bright_foreground",
+            "selection", "muted", "red", "yellow", "orange", "green",
+            "cyan", "blue", "magenta", "brown", "bright_red", "bright_yellow",
+            "bright_green", "bright_cyan", "bright_blue", "bright_magenta",
+        ):
+            self.assertIn(key, parsed_dark)
+            self.assertRegex(parsed_dark[key], r"^#[0-9a-fA-F]{6}$")
+
+        light = tm.get_chameleon_fallback("chameleon-light")
+        self.assertTrue(tm.sync_omarchy_theme("chameleon-light", light))
+        self.assertTrue(tm.adapter_in_sync("omarchy", "chameleon-light", light))
+        parsed_light = tomllib.loads(colors_file.read_text(encoding="utf-8"))
+        self.assertEqual(parsed_light["mode"], "light")
+        self.assertEqual(parsed_light["accent"], light["colors"]["accent"])
+
+    def test_sync_omarchy_theme_preserves_unmanaged_colors_toml(self):
+        colors_file = tm.OMARCHY_COLORS_PATH
+        colors_file.parent.mkdir(parents=True, exist_ok=True)
+        external = 'mode = "dark"\naccent = "#ffd60a"\n'
+        colors_file.write_text(external, encoding="utf-8")
+
+        self.assertFalse(tm.sync_omarchy_theme("tokyo-night", tm.THEMES["tokyo-night"]))
+        self.assertEqual(colors_file.read_text(encoding="utf-8"), external)
+        self.assertFalse(tm.adapter_in_sync("omarchy", "tokyo-night", tm.THEMES["tokyo-night"]))
 
 
 if __name__ == "__main__":

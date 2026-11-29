@@ -520,7 +520,7 @@ Item {
 
     property var dynamicVariants: ({})
     property var dynamicChameleon: null
-    property var syncedAdapters: ({ "lume-shell": true, "kitty": false, "ghostty": false, "hyprland": false, "hyprlock": false, "gtk": false, "btop": false, "qt": false, "labwc": false, "mango": false, "regreet": false })
+    property var syncedAdapters: ({ "lume-shell": true, "kitty": false, "ghostty": false, "hyprland": false, "hyprlock": false, "gtk": false, "btop": false, "qt": false, "labwc": false, "mango": false, "fastfetch": false, "omarchy": false, "regreet": false })
 
     readonly property var currentPalette: palettes[currentTheme] ?? palettes["catppuccin-mocha"]
 
