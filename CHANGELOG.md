@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.5
+
+- Export Lume Shell's active and Chameleon palettes to Omarchy's runtime
+  `$XDG_STATE_HOME/omarchy/current/theme/colors.toml` via a new `omarchy`
+  adapter in `scripts/theme-manager.py` (with `mode`, semantic/surface roles,
+  and ANSI colors), while preserving external Omarchy installations (#28).
+
 ## 0.2.4
 
 - Prevent `QSGRenderThread` segfaults (`QQuickItemGrabResult` /
