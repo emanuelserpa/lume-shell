@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import "SpotlightActionLogic.js" as ActionLogic
+import "../services/DesktopLaunch.js" as DesktopLaunch
 
 // Executes Spotlight result actions. Window focus, input navigation, session
 // confirmation and app usage remain owned by Spotlight through explicit signals.
@@ -24,11 +25,14 @@ Item {
     signal systemInfoPopupRequested()
 
     function launchDesktopEntry(entry) {
+        const target = DesktopLaunch.gtkLaunchTarget(
+            entry?.id,
+            function(candidate) { return DesktopEntries.byId(candidate) }
+        )
+        if (!target)
+            return
         // A detached process still inherits the shell's systemd cgroup.
-        Quickshell.execDetached([
-            "systemd-run", "--user", "--scope", "--slice=app.slice", "--",
-            "gtk-launch", "--", String(entry.id)
-        ])
+        Quickshell.execDetached(DesktopLaunch.systemdLaunchCommand(target))
     }
 
     function markEmojiUsed(value) {

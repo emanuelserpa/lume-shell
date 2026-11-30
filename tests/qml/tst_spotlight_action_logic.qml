@@ -5,6 +5,7 @@ import QtTest
 import "../../launcher" as Launcher
 import "../../launcher/SpotlightActionLogic.js" as ActionLogic
 import "../../launcher/SpotlightModeLogic.js" as ModeLogic
+import "../../services/DesktopLaunch.js" as DesktopLaunch
 
 TestCase {
     id: testCase
@@ -242,5 +243,22 @@ TestCase {
         compare(ModeLogic.parentActionPrefix(":tema escuro", true), null)
         compare(ModeLogic.parentActionPrefix(":tema escuro", false), ": ")
         compare(ModeLogic.parentActionPrefix(": ", false), null)
+    }
+
+    function test_desktopLaunchTargetPreservesDoubleDesktopAppIds() {
+        const known = {
+            "kitty": true,
+            "org.telegram.desktop": true,
+            "org.qbittorrent.qBittorrent": true
+        }
+        const lookup = function(candidate) { return Boolean(known[candidate]) }
+
+        compare(DesktopLaunch.gtkLaunchTarget("kitty", lookup), "kitty.desktop")
+        compare(DesktopLaunch.gtkLaunchTarget("kitty.desktop", lookup), "kitty.desktop")
+        compare(DesktopLaunch.gtkLaunchTarget("org.telegram.desktop", lookup), "org.telegram.desktop.desktop")
+        compare(DesktopLaunch.gtkLaunchTarget("org.telegram.desktop.desktop", lookup), "org.telegram.desktop.desktop")
+        compare(DesktopLaunch.gtkLaunchTarget("org.qbittorrent.qBittorrent", lookup), "org.qbittorrent.qBittorrent.desktop")
+        compare(DesktopLaunch.gtkLaunchTarget("../bad", lookup), "")
+        compare(DesktopLaunch.gtkLaunchTarget("", lookup), "")
     }
 }

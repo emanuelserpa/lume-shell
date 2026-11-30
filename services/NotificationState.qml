@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Services.Notifications
 import "NotificationContent.js" as NotificationContent
 import "NotificationStoreQueue.js" as NotificationStoreQueue
+import "DesktopLaunch.js" as DesktopLaunch
 
 QtObject {
     id: root
@@ -636,20 +637,16 @@ QtObject {
 
         // Archived notifications no longer have a live D-Bus action callback.
         // Use the desktop-entry ID saved with the notification to reopen its app.
-        let desktopEntry = String(notification?.desktopEntry
-                                  || notification?.hints?.["desktop-entry"]
-                                  || "").trim()
-        if (desktopEntry.endsWith(".desktop"))
-            desktopEntry = desktopEntry.slice(0, -8)
-        if (!/^[A-Za-z0-9._-]+$/.test(desktopEntry)) return false
+        const desktopEntry = DesktopLaunch.gtkLaunchTarget(
+            notification?.desktopEntry || notification?.hints?.["desktop-entry"] || "",
+            function(candidate) { return DesktopEntries.byId(candidate) }
+        )
+        if (!desktopEntry) return false
 
         // Archived notification clicks can reopen full desktop apps. Give
         // those processes their own app.slice scope instead of charging their
         // memory and lifetime to the Lume shell service cgroup.
-        Quickshell.execDetached([
-            "systemd-run", "--user", "--scope", "--slice=app.slice", "--",
-            "gtk-launch", desktopEntry
-        ])
+        Quickshell.execDetached(DesktopLaunch.systemdLaunchCommand(desktopEntry))
         return true
     }
 

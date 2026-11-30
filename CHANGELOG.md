@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.8
+
+- Fix `gtk-launch` invocation in Spotlight and archived notifications for desktop
+  entries whose app ID already ends in `.desktop` (such as `org.telegram.desktop`)
+  by resolving the exact `<id>.desktop` target via shared `DesktopLaunch.js`.
+
 ## 0.2.7
 
 - Mirror Lume Shell's active palette (`[Colors:*]`, `[General]`, `[Icons]`,
