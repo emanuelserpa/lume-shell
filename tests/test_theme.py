@@ -1011,6 +1011,11 @@ class TestThemeManager(unittest.TestCase):
         qtengine_conf = cfg / "qtengine" / "config.json"
         qtengine_conf.parent.mkdir(parents=True, exist_ok=True)
         qtengine_conf.write_text('{"misc":{"singleClickActivate":false}}\n', encoding="utf-8")
+        kdeglobals = cfg / "kdeglobals"
+        kdeglobals.write_text(
+            "[KDE]\nwidgetStyle=qt6ct-style\n\n[KFileDialog Settings]\nView Style=DetailTree\n",
+            encoding="utf-8",
+        )
 
         dark = tm.THEMES["tokyo-night"]
         self.assertTrue(tm.sync_qt_theme("tokyo-night", dark, config_home=cfg))
@@ -1026,10 +1031,18 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("[Colors:View][Inactive]", scheme_text)
         self.assertIn("[ColorEffects:Disabled]", scheme_text)
 
+        kde_text = kdeglobals.read_text(encoding="utf-8")
+        self.assertIn("widgetStyle=Breeze", kde_text)
+        self.assertIn("Theme=breeze-dark", kde_text)
+        self.assertIn("ColorScheme=Lume", kde_text)
+        self.assertIn("[Colors:Selection]", kde_text)
+        self.assertIn("[KFileDialog Settings]\nView Style=DetailTree", kde_text)
+
         light = tm.get_chameleon_fallback("chameleon-light")
         self.assertTrue(tm.sync_qt_theme("chameleon-light", light, config_home=cfg))
         saved_light = json.loads(qtengine_conf.read_text(encoding="utf-8"))
         self.assertEqual(saved_light["theme"]["iconTheme"], "breeze")
+        self.assertIn("Theme=breeze", kdeglobals.read_text(encoding="utf-8"))
 
     def test_sync_omarchy_theme_preserves_unmanaged_colors_toml(self):
         colors_file = tm.OMARCHY_COLORS_PATH

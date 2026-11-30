@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.7
+
+- Mirror Lume Shell's active palette (`[Colors:*]`, `[General]`, `[Icons]`,
+  `[KDE]`) into `~/.config/kdeglobals` (while preserving unrelated sections such
+  as `[KFileDialog Settings]`) so Qt/KDE Flatpak runtimes (`KDEPlasmaPlatformTheme`
+  + Breeze) follow Lume themes alongside native `qtengine`.
+
 ## 0.2.6
 
 - Export Lume Shell's dynamic palette to Omarchy-compatible Qt theming via

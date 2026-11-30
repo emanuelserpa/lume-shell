@@ -795,9 +795,15 @@ def verify_adapter(name: str, theme_id: str, theme_dict: dict | None = None) -> 
                     if not scheme_path.is_file() or not accent:
                         return False
                     r, g, b = hex_to_rgb(accent)
-                    return f"BackgroundNormal={r}, {g}, {b}" in _read_text_safe(scheme_path)
+                    if f"BackgroundNormal={r}, {g}, {b}" not in _read_text_safe(scheme_path):
+                        return False
+                    kdeglobals_path = cfg_home / "kdeglobals"
+                    if kdeglobals_path.is_file():
+                        return f"BackgroundNormal={r}, {g}, {b}" in _read_text_safe(kdeglobals_path)
+                    return True
                 except Exception:
                     return False
+            kdeglobals_path = cfg_home / "kdeglobals"
             qt_conf = _read_text_safe(cfg_home / "qt6ct" / "qt6ct.conf")
             m = re.search(r"^style=(.+)$", qt_conf, flags=re.MULTILINE)
             style = m.group(1).strip() if m else ""
@@ -808,12 +814,18 @@ def verify_adapter(name: str, theme_id: str, theme_dict: dict | None = None) -> 
                 colors_file = _read_text_safe(cfg_home / "qt6ct" / "colors" / "Chameleon.colors")
                 return f"BackgroundNormal={r}, {g}, {b}" in colors_file
             kv = _read_text_safe(CONFIG_DIR / "Kvantum" / "kvantum.kvconfig")
-            if "theme=chameleon" not in kv:
-                return False
-            if not accent:
-                return True
-            kvcss = _read_text_safe(CONFIG_DIR / "Kvantum" / "chameleon" / "chameleon.kvconfig")
-            return accent in kvcss.lower()
+            if "theme=chameleon" in kv:
+                if not accent:
+                    return True
+                kvcss = _read_text_safe(CONFIG_DIR / "Kvantum" / "chameleon" / "chameleon.kvconfig")
+                if accent in kvcss.lower():
+                    return True
+            if kdeglobals_path.is_file() and accent:
+                r, g, b = hex_to_rgb(accent)
+                kde_text = _read_text_safe(kdeglobals_path)
+                return ("ColorScheme=Lume" in kde_text
+                        and f"BackgroundNormal={r}, {g}, {b}" in kde_text)
+            return False
     except Exception:
         return False
     return False
@@ -2354,20 +2366,32 @@ def _set_kvantum_theme(theme_name: str, kvantum_dir: Path | None = None) -> bool
 def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                   config_home: Path | None = None,
                   kvantum_dir: Path | None = None) -> bool:
-    """Fase 4: sincroniza qtengine (quando configurado) e Kvantum/qt6ct."""
+    """Fase 4: sincroniza qtengine, kdeglobals (Flatpak/KDE) e Kvantum/qt6ct."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
     _base = Path(config_home) if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     qtengine_conf = _base / "qtengine" / "config.json"
+    kdeglobals_path = _base / "kdeglobals"
     qtengine_ok = False
     if qtengine_conf.is_file() and active:
         qtengine_ok = _sync_qtengine_config(tid, active, _base, qtengine_conf)
 
     kv_base = kvantum_dir if kvantum_dir is not None else KVANTUM_DIR
     qt_conf = _base / "qt6ct" / "qt6ct.conf"
-    if not qtengine_ok and _find_kvantum_template(kvantum_dir) is None \
+    has_qt_target = (
+        qtengine_ok
+        or kdeglobals_path.is_file()
+        or _find_kvantum_template(kvantum_dir) is not None
+        or kv_base.is_dir()
+        or qt_conf.is_file()
+    )
+    kde_ok = False
+    if has_qt_target and active:
+        kde_ok = _sync_kdeglobals(tid, active, kdeglobals_path)
+
+    if not qtengine_ok and not kde_ok and _find_kvantum_template(kvantum_dir) is None \
             and not kv_base.is_dir() and not qt_conf.is_file():
         record_adapter("qt", False, tid)
         return False
@@ -2377,12 +2401,108 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
     kv_ok = False
     if out is not None:
         kv_ok = _set_kvantum_theme("chameleon", kvantum_dir=kvantum_dir)
-    ok = qtengine_ok or kv_ok or colors_ok
-    if not qtengine_ok and not (_find_kvantum_template(kvantum_dir) is not None
-            or (_base / "qt6ct" / "qt6ct.conf").is_file()):
+    ok = qtengine_ok or kde_ok or kv_ok or colors_ok
+    if not qtengine_ok and not kde_ok and not (_find_kvantum_template(kvantum_dir) is not None
+            or qt_conf.is_file()):
         ok = False
     record_adapter("qt", ok, tid, active if ok else None)
     return ok
+
+
+def _merge_kdeglobals(existing_text: str, updates: list[tuple[str, dict[str, str]]],
+                      replace_sections: set[str]) -> str:
+    """Update managed sections in kdeglobals while preserving unrelated user sections."""
+    updates_map = dict(updates)
+    parsed: list[tuple[str | None, list[str]]] = []
+    current_sec: str | None = None
+    current_lines: list[str] = []
+
+    for line in existing_text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if current_sec is not None or current_lines:
+                parsed.append((current_sec, current_lines))
+            current_sec = stripped[1:-1]
+            current_lines = []
+        else:
+            current_lines.append(line)
+    if current_sec is not None or current_lines:
+        parsed.append((current_sec, current_lines))
+
+    seen: set[str] = set()
+    out: list[str] = []
+    for sec, lines in parsed:
+        if sec is None:
+            out.extend(lines)
+            continue
+        if sec not in updates_map:
+            out.append(f"[{sec}]\n")
+            out.extend(lines)
+            if lines and not lines[-1].endswith("\n"):
+                out.append("\n")
+            continue
+        seen.add(sec)
+        entries = updates_map[sec]
+        if sec in replace_sections:
+            out.append(f"[{sec}]\n")
+            for k, v in entries.items():
+                out.append(f"{k}={v}\n")
+            out.append("\n")
+            continue
+        kept: list[str] = []
+        for raw_line in lines:
+            s = raw_line.strip()
+            if "=" in s and not s.startswith("#") and not s.startswith(";"):
+                key = s.split("=", 1)[0].strip()
+                if key in entries:
+                    continue
+            if s or kept:
+                kept.append(raw_line)
+        while kept and not kept[-1].strip():
+            kept.pop()
+        out.append(f"[{sec}]\n")
+        out.extend(kept)
+        for k, v in entries.items():
+            out.append(f"{k}={v}\n")
+        out.append("\n")
+
+    for sec, entries in updates:
+        if sec in seen:
+            continue
+        if out and not out[-1].endswith("\n\n") and out[-1].endswith("\n"):
+            if len(out) > 0 and out[-1] != "\n":
+                out.append("\n")
+        out.append(f"[{sec}]\n")
+        for k, v in entries.items():
+            out.append(f"{k}={v}\n")
+        out.append("\n")
+
+    return "".join(out).rstrip() + "\n"
+
+
+def _sync_kdeglobals(tid: str, palette: dict, kdeglobals_path: Path) -> bool:
+    blocks = _kde_scheme_blocks(palette, tid)
+    if not blocks:
+        return False
+    is_light = str(palette.get("category", "")).lower() == "light"
+    icon_theme = "breeze" if is_light else "breeze-dark"
+    updates: list[tuple[str, dict[str, str]]] = [
+        ("Icons", {"Theme": icon_theme}),
+        ("General", {"ColorScheme": "Lume"}),
+        ("KDE", {"contrast": "0", "widgetStyle": "Breeze"}),
+        *blocks,
+    ]
+    replace_sections = {sec for sec, _ in blocks}
+    try:
+        kdeglobals_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = _read_text_safe(kdeglobals_path)
+        rendered = _merge_kdeglobals(existing, updates, replace_sections)
+        tmp = kdeglobals_path.with_name(kdeglobals_path.name + ".tmp")
+        tmp.write_text(rendered, encoding="utf-8")
+        tmp.replace(kdeglobals_path)
+        return True
+    except Exception:
+        return False
 
 
 def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_conf: Path) -> bool:
@@ -2608,11 +2728,11 @@ def omarchy_theme_contents(palette: dict, theme_id: str = "") -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
-    """Render an explicit KColorScheme for qtengine with Inactive subgroups."""
+def _kde_scheme_blocks(palette: dict, theme_id: str = "") -> list[tuple[str, dict[str, str]]] | None:
+    """Return ordered KDE KColorScheme sections (including Inactive subgroups)."""
     sem = _omarchy_semantic_colors(palette, theme_id)
     if not sem:
-        return ""
+        return None
 
     bg = sem["background"]
     dbg = sem["dark_background"]
@@ -2660,6 +2780,19 @@ def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
         "DecorationHover": _triplet(acc),
     }
 
+    blocks: list[tuple[str, dict[str, str]]] = [
+        ("ColorEffects:Disabled", {
+            "Enable": "true",
+            "IntensityEffect": "0",
+            "ColorEffect": "0",
+            "ContrastEffect": "1",
+            "ContrastAmount": "0.55",
+        }),
+        ("ColorEffects:Inactive", {
+            "Enable": "false",
+            "ChangeSelectionColor": "false",
+        }),
+    ]
     groups = [
         ("Colors:Window", group(dbg, 0.05)),
         ("Colors:View", group(bg, 0.04)),
@@ -2669,8 +2802,18 @@ def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
         ("Colors:Header", group(dbg, 0.05)),
         ("Colors:Complementary", group(dbg, 0.05)),
     ]
+    for name, entries in groups:
+        blocks.append((name, dict(entries)))
+        blocks.append((f"{name}][Inactive", dict(entries)))
+    return blocks
 
-    tid = sem["tid"]
+
+def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
+    """Render an explicit KColorScheme for qtengine with Inactive subgroups."""
+    blocks = _kde_scheme_blocks(palette, theme_id)
+    if not blocks:
+        return ""
+    tid = str(theme_id or palette.get("id", "")).strip().lower()
     header = f"{OMARCHY_HEADER_PREFIX} — tema {tid}." if tid else f"{OMARCHY_HEADER_PREFIX}."
     out = [
         header,
@@ -2682,24 +2825,12 @@ def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
         "[KDE]",
         "contrast=0",
         "",
-        "[ColorEffects:Disabled]",
-        "Enable=true",
-        "IntensityEffect=0",
-        "ColorEffect=0",
-        "ContrastEffect=1",
-        "ContrastAmount=0.55",
-        "",
-        "[ColorEffects:Inactive]",
-        "Enable=false",
-        "ChangeSelectionColor=false",
-        "",
     ]
-    for name, entries in groups:
-        for suffix in ("", "[Inactive]"):
-            out.append(f"[{name}]{suffix}")
-            for key, value in entries.items():
-                out.append(f"{key}={value}")
-            out.append("")
+    for section, entries in blocks:
+        out.append(f"[{section}]")
+        for key, value in entries.items():
+            out.append(f"{key}={value}")
+        out.append("")
     return "\n".join(out)
 
 
