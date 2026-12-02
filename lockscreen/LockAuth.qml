@@ -23,7 +23,19 @@ Scope {
     signal clearInputRequested()
     signal systemResumed()
 
-    function startAuthentication() {
+    function startAuthentication(skipSleepProbe) {
+        if (!sessionLock.secure || !sessionLock.locked || fingerprintPam.active)
+            return
+
+        if (!skipSleepProbe && !sleepStateProbe.running) {
+            sleepStateProbe.running = true
+            return
+        }
+
+        beginFingerprintPam()
+    }
+
+    function beginFingerprintPam() {
         if (!sessionLock.secure || !sessionLock.locked || fingerprintPam.active)
             return
 
@@ -55,14 +67,30 @@ Scope {
             return
         }
 
-        startAuthentication()
+        beginFingerprintPam()
     }
 
     function handleSleepMonitorLine(line) {
-        if (/PrepareForSleep\s*\(false\s*,?\s*\)/.test(line)) {
+        if (/PrepareForSleep\s*\(true\s*,?\s*\)/.test(line)) {
+            prepareFingerprintForSleep()
+        } else if (/PrepareForSleep\s*\(false\s*,?\s*\)/.test(line)) {
             root.systemResumed()
             recoverFingerprintAfterResume()
         }
+    }
+
+    function prepareFingerprintForSleep() {
+        if (!sessionLock.secure || !sessionLock.locked)
+            return
+
+        fingerprintRecoveryPending = true
+        fingerprintRetryTimer.stop()
+        fingerprintResumeTimer.stop()
+        status = "Preparando suspensão…"
+        // Release the USB fingerprint device before systemd freezes userspace
+        // and suspends xhci_hcd, avoiding -EBUSY (-16) sleep aborts.
+        if (fingerprintPam.active)
+            fingerprintPam.abort()
     }
 
     function recoverFingerprintAfterResume() {
@@ -94,7 +122,7 @@ Scope {
             return
         }
 
-        startAuthentication()
+        beginFingerprintPam()
     }
 
     function requestFingerprintAuthentication() {
@@ -106,7 +134,7 @@ Scope {
         if (fingerprintPam.active)
             return
 
-        startAuthentication()
+        startAuthentication(true)
     }
 
     function submitPassword(password) {
@@ -249,6 +277,29 @@ Scope {
         interval: 1000
         repeat: false
         onTriggered: root.restartFingerprintAfterResume()
+    }
+
+    Process {
+        id: sleepStateProbe
+        command: [
+            "/usr/bin/gdbus", "call", "--system",
+            "--dest", "org.freedesktop.login1",
+            "--object-path", "/org/freedesktop/login1",
+            "--method", "org.freedesktop.DBus.Properties.Get",
+            "org.freedesktop.login1.Manager", "PreparingForSleep"
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (/true/.test(this.text))
+                    root.prepareFingerprintForSleep()
+                else
+                    root.beginFingerprintPam()
+            }
+        }
+        onExited: function(exitCode) {
+            if (exitCode !== 0 && !root.fingerprintRecoveryPending && !root.fingerprintActive)
+                root.beginFingerprintPam()
+        }
     }
 
     Process {

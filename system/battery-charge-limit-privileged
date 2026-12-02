@@ -56,7 +56,10 @@ def restore_eco_if_needed():
 
 def set_power_source_policy(ac_power):
     profile = "balanced" if ac_power else "power-saver"
-    sleep_mode = "s2idle" if ac_power else "deep"
+    # Keep kernel deep sleep across both AC and battery when supported: AMD
+    # ThinkPads configured for S3 deep sleep fail s2idle with amdgpu -EINVAL
+    # (-22), which leaves lid-close on AC awake.
+    sleep_mode = "deep"
     try:
         subprocess.run(["/usr/bin/powerprofilesctl", "set", profile],
                        check=True, timeout=10, capture_output=True, text=True)

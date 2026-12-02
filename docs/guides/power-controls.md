@@ -133,8 +133,9 @@ kernel-exposed start/end threshold files. Hardware without those sysfs controls
 has no charge-limit action.
 
 The system unit `lumeshell-power-source-policy.service` watches udev power
-supply events. On AC it selects `balanced` and `s2idle`; on battery it selects
-`power-saver` and `deep`. If the charge limit is at 100% when AC is unplugged,
+supply events. On AC it selects `balanced`; on battery it selects
+`power-saver`, while keeping `deep` sleep active when supported by the kernel so
+lid-close suspend stays reliable on AC as well. If the charge limit is at 100% when AC is unplugged,
 it restores 75/80 automatically. It performs the same source selection at
 startup, so it also recovers when the machine boots on battery. A manually
 selected PPD profile stays in effect until the power source changes.

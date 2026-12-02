@@ -3,6 +3,14 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.10
+
+- Keep kernel `deep` sleep selected on both AC and battery in
+  `system/battery-charge-limit-privileged` so AMD laptops that reject `s2idle`
+  suspend cleanly when closing the lid on AC, and abort/defer `fprintd`
+  activation in `lockscreen/LockAuth.qml` while `PreparingForSleep` is active so
+  USB fingerprint readers do not fail `deep` sleep with `xhci_hcd` `-EBUSY`.
+
 ## 0.2.9
 
 - Automatically lift auto-activated Ultra Eco (`extra-low-power`) when waking or
