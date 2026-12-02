@@ -27,6 +27,14 @@ function evaluateBatteryTransition(state, percentage, isDischarging, isPlugged, 
 
     if (percentage > HYSTERESIS_THRESHOLD) {
         next.manualOverride = false
+        // Recover from sleep/offline charging above hysteresis even when the
+        // shell did not observe the live AC plugged-in transition.
+        if (prevAuto && activeProfile === "extra-low-power") {
+            next.autoApplied = false
+            next.action = "restore"
+            next.targetProfile = next.previousProfile || "balanced"
+            return next
+        }
     }
 
     if (!isDischarging) {

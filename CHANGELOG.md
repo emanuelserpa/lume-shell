@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.9
+
+- Automatically lift auto-activated Ultra Eco (`extra-low-power`) when waking or
+  booting on battery above the 18% hysteresis threshold (e.g., charged while
+  suspended), and recognize `UPowerDeviceState.PendingCharge` as plugged-in AC
+  so hardware battery charge thresholds (such as 80% Eco mode) exit Ultra Eco.
+
 ## 0.2.8
 
 - Fix `gtk-launch` invocation in Spotlight and archived notifications for desktop

@@ -25,6 +25,7 @@ QtObject {
         const percentage = Math.floor(device.percentage * 100)
         const isPlugged = device.state === UPowerDeviceState.Charging
             || device.state === UPowerDeviceState.FullyCharged
+            || device.state === UPowerDeviceState.PendingCharge
         const isDischarging = device.state === UPowerDeviceState.Discharging
         const next = BatteryAlertLogic.transition(
             root.lastLevel,

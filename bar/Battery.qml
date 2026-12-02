@@ -14,7 +14,9 @@ Pill {
     readonly property var bat: UPower.displayDevice
     readonly property real pct: bat?.ready ? bat.percentage * 100 : 0
     readonly property bool charging: bat?.state === UPowerDeviceState.Charging
-    readonly property bool plugged: charging || bat?.state === UPowerDeviceState.FullyCharged
+    readonly property bool plugged: charging
+        || bat?.state === UPowerDeviceState.FullyCharged
+        || bat?.state === UPowerDeviceState.PendingCharge
     readonly property bool criticalLow: Boolean(bat?.ready) && !charging && pct <= 15
     readonly property bool extraLowPower: PowerProfileState.isExtraLowPower
     readonly property bool showLeafBadge: root.extraLowPower && !root.charging

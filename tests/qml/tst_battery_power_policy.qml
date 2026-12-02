@@ -63,4 +63,32 @@ TestCase {
         compare(plugged.action, "none")
         verify(!plugged.manualOverride)
     }
+
+    function test_autoUltraEcoRestoresPreviousProfileWhenRechargedAboveHysteresisOffline() {
+        const autoState = {
+            autoApplied: true,
+            manualOverride: false,
+            wasPlugged: false,
+            previousProfile: "power-saver"
+        }
+
+        // Charging while suspended/offline and waking up discharging above 18%:
+        // automatic Ultra Eco must lift and restore previousProfile.
+        const recovered = BatteryPowerPolicy.evaluateBatteryTransition(
+            autoState, 75, true, false, "extra-low-power")
+        compare(recovered.action, "restore")
+        compare(recovered.targetProfile, "power-saver")
+        verify(!recovered.autoApplied)
+
+        // Manual Ultra Eco on battery must remain active above hysteresis.
+        const manualState = {
+            autoApplied: false,
+            manualOverride: false,
+            wasPlugged: false,
+            previousProfile: "power-saver"
+        }
+        const manualStays = BatteryPowerPolicy.evaluateBatteryTransition(
+            manualState, 75, true, false, "extra-low-power")
+        compare(manualStays.action, "none")
+    }
 }

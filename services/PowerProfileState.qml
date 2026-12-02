@@ -61,6 +61,7 @@ Item {
         if (!device || !device.ready) return false
         return device.state === UPowerDeviceState.Charging
             || device.state === UPowerDeviceState.FullyCharged
+            || device.state === UPowerDeviceState.PendingCharge
     }
 
     function isDischarging() {
