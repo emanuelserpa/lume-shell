@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import qs.components
 import qs.services
@@ -63,41 +64,66 @@ Pill {
         height: root.iconSize + 1
         width: Math.round(height * 24 / 22)
 
-        TablerIcon {
+        Item {
+            id: catSpriteSource
             anchors.fill: parent
-            visible: root.catMode === "idle"
-            iconName: "bar-cat-idle"
-            iconColor: root.iconColor
-        }
+            visible: false
 
-        Repeater {
-            model: RunnerLogic.WALK_FRAME_COUNT
-
-            delegate: TablerIcon {
-                required property int index
+            Image {
                 anchors.fill: parent
-                visible: root.catMode === "walk" && root.catFrame === index
-                iconName: "bar-cat-walk-" + String(index)
-                iconColor: root.iconColor
+                visible: root.catMode === "idle"
+                source: Qt.resolvedUrl("../assets/tabler/bar-cat-idle.svg")
+                sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
+                sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                smooth: true
+            }
+
+            Repeater {
+                model: RunnerLogic.WALK_FRAME_COUNT
+
+                delegate: Image {
+                    required property int index
+                    anchors.fill: parent
+                    visible: root.catMode === "walk" && root.catFrame === index
+                    source: Qt.resolvedUrl("../assets/tabler/bar-cat-walk-" + String(index) + ".svg")
+                    sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
+                    sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                }
+            }
+
+            Repeater {
+                model: RunnerLogic.RUN_FRAME_COUNT
+
+                delegate: Image {
+                    required property int index
+                    anchors.fill: parent
+                    visible: root.catMode === "run" && root.catFrame === index
+                    source: Qt.resolvedUrl("../assets/tabler/bar-cat-run-" + String(index) + ".svg")
+                    sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
+                    sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                }
             }
         }
 
-        Repeater {
-            model: RunnerLogic.RUN_FRAME_COUNT
-
-            delegate: TablerIcon {
-                required property int index
-                anchors.fill: parent
-                visible: root.catMode === "run" && root.catFrame === index
-                iconName: "bar-cat-run-" + String(index)
-                iconColor: root.iconColor
-            }
+        MultiEffect {
+            anchors.fill: parent
+            source: catSpriteSource
+            colorization: 1.0
+            colorizationColor: root.iconColor
         }
     }
 
     Timer {
         id: catRunnerTimer
-        interval: Math.max(16, root.catIntervalMs)
+        interval: Math.max(65, root.catIntervalMs)
         repeat: true
         running: root.catMoving && root.theme.qmlAnimationsEnabled
         onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame, root.cpuPercent)
