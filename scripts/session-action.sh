@@ -17,6 +17,15 @@ if [ -z "$ACTION" ]; then
     exit 1
 fi
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${LUME_SESSION_FORCE_SH:-}" != "1" ]; then
+    if [ -x /usr/lib/lume-shell/lumeshell-session ]; then
+        exec /usr/lib/lume-shell/lumeshell-session session "$ACTION"
+    elif [ -x "$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session" ]; then
+        exec "$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session" session "$ACTION"
+    fi
+fi
+
 has_cmd() {
     command -v "$1" >/dev/null 2>&1
 }

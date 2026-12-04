@@ -11,4 +11,14 @@ if [ -x "$DEV_BIN" ]; then
     exec "$DEV_BIN" "$@"
 fi
 
+case "${1:-}" in
+    usage)
+        shift
+        exec python3 -B "$SCRIPT_DIR/system-usage.py" "$@"
+        ;;
+    sensors)
+        exec python3 -B "$SCRIPT_DIR/hardware-sensors.py"
+        ;;
+esac
+
 exit 0

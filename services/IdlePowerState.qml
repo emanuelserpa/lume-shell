@@ -24,6 +24,7 @@ Item {
     property bool screenSaverInhibited: false
     property bool dimmedByIdle: false
     property bool dpmsOffByIdle: false
+    property var usagePayload: null
 
     readonly property var displayBattery: UPower.displayDevice
     readonly property bool upowerPlugged:
@@ -80,6 +81,11 @@ Item {
             root.onAcPower = Boolean(evt.on_ac)
             root.lidClosed = Boolean(evt.lid_closed)
             root.externalDrm = Boolean(evt.external_drm)
+        } else if (evt.type === "usage") {
+            root.usagePayload = ({
+                cpu: evt.cpu ?? ({}),
+                memory: evt.memory ?? ({})
+            })
         } else if (evt.type === "screensaver_inhibit") {
             root.screenSaverInhibited = Boolean(evt.active)
         } else if (evt.type === "sleep") {

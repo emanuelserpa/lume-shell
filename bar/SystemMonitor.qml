@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 import "../services/CpuRunnerLogic.js" as RunnerLogic
 
 Pill {
@@ -12,7 +13,10 @@ Pill {
     plain: true
     function openPopup() { detailsPopup.visible = true }
 
-    readonly property var usage: usageState.result.data
+    readonly property bool useStreamTelemetry:
+        IdlePowerState.active && IdlePowerState.usagePayload !== null
+    readonly property var usage:
+        useStreamTelemetry ? IdlePowerState.usagePayload : usageState.result.data
     readonly property var cpu: usage.cpu ?? ({})
     readonly property var memory: usage.memory ?? ({})
     readonly property var sensors: sensorState.result.data ?? ({})
@@ -22,7 +26,8 @@ Pill {
     property double previousIdle: 0
     property int catFrame: 0
     readonly property int cpuPercent: {
-        if (!usageState.result.ok || cpu.percent === null || cpu.percent === undefined)
+        const usageOk = useStreamTelemetry || usageState.result.ok
+        if (!usageOk || cpu.percent === null || cpu.percent === undefined)
             return -1
         return Math.max(0, Math.min(100, Math.round(Number(cpu.percent))))
     }
@@ -119,7 +124,7 @@ Pill {
 
     CommandJson {
         id: sensorState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/hardware-sensors.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "sensors"]
         autoStart: detailsPopup.visible
         interval: detailsPopup.visible ? 3000 : 0
     }
@@ -129,7 +134,8 @@ Pill {
         function onVisibleChanged() {
             if (detailsPopup.visible) {
                 sensorState.refresh()
-                usageState.refresh()
+                if (!root.useStreamTelemetry)
+                    usageState.refresh()
             }
         }
     }
@@ -137,13 +143,13 @@ Pill {
     CommandJson {
         id: usageState
         command: [
-            "python3",
-            "-B",
-            Quickshell.shellDir + "/scripts/system-usage.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "usage",
             String(root.previousTotal),
             String(root.previousIdle)
         ]
-        interval: detailsPopup.visible ? 1500 : 2000
+        autoStart: !root.useStreamTelemetry
+        interval: root.useStreamTelemetry ? 0 : (detailsPopup.visible ? 1500 : 2000)
 
         onResultChanged: {
             if (!usageState.result.ok)

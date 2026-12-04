@@ -106,7 +106,7 @@ package() {
     "$pkgdir/usr/lib/lumeshell/lumeshell-cpu-boost"
   install -Dm755 "$root/system/power-profile-privileged" \
     "$pkgdir/usr/lib/lumeshell/lumeshell-power-profile"
-  install -Dm755 "$root/system/battery-charge-limit-privileged" \
+  install -Dm755 "$srcdir/lume-shell/system/lumeshell-session/target/release/lumeshell-session" \
     "$pkgdir/usr/lib/lumeshell/lumeshell-battery-charge-limit"
   install -Dm644 "$root/system/systemd/lumeshell-power-source-policy.service" \
     "$pkgdir/usr/lib/systemd/system/lumeshell-power-source-policy.service"

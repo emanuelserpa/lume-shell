@@ -117,6 +117,19 @@ is_valid_hypr_address() {
 }
 
 if [[ ":${CURRENT_DESKTOP}:" == *:hyprland:* ]] && command -v hyprctl >/dev/null 2>&1; then
+    # Use the native Rust socket dispatcher in production; fake-PATH tests still test bash logic below.
+    if [ "$ACTION" != "display-projection" ] && [ "$(command -v hyprctl 2>/dev/null || true)" = "/usr/bin/hyprctl" ]; then
+        SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+        RUST_SESSION=""
+        if [ -x /usr/lib/lume-shell/lumeshell-session ]; then
+            RUST_SESSION=/usr/lib/lume-shell/lumeshell-session
+        elif [ -x "$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session" ]; then
+            RUST_SESSION="$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session"
+        fi
+        if [ -n "$RUST_SESSION" ]; then
+            exec "$RUST_SESSION" dispatch "$@"
+        fi
+    fi
     case "$ACTION" in
         submap)
             exec hyprctl submap

@@ -252,6 +252,283 @@ pub fn parse_monitor_names(monitors_output: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn is_valid_hypr_workspace(value: &str) -> bool {
+    if value.is_empty() || value.len() > 72 {
+        return false;
+    }
+    if let Some(rest) = value.strip_prefix("special:") {
+        return !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    }
+    if value == "special" {
+        return true;
+    }
+    if let Some(rest) = value.strip_prefix("name:") {
+        return !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    }
+    if let Some(first) = value.chars().next() {
+        if first.is_ascii_digit() && value.bytes().all(|b| b.is_ascii_digit()) {
+            return value != "0";
+        }
+        if matches!(first, 'e' | 'r' | 'm' | '+' | '-') {
+            let rest = value.trim_start_matches(['e', 'r', 'm']);
+            if let Some(num) = rest.strip_prefix('+').or_else(|| rest.strip_prefix('-')) {
+                if !num.is_empty() && num != "0" && num.bytes().all(|b| b.is_ascii_digit()) {
+                    return true;
+                }
+            }
+        }
+        if first.is_ascii_alphabetic() {
+            return value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'));
+        }
+    }
+    false
+}
+
+pub fn is_valid_hypr_address(value: &str) -> bool {
+    let hex = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+        .unwrap_or(value);
+    !hex.is_empty() && hex.len() <= 32 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn dispatch_hypr_or_fallback(lua_cmd: &str, fallback_cmd: &str) -> Result<(), String> {
+    let lua_full = format!("dispatch {lua_cmd}");
+    if let Ok(resp) = CompositorClient::send_hypr(&lua_full) {
+        if resp.trim() == "ok" {
+            return Ok(());
+        }
+    }
+    let fb_full = format!("dispatch {fallback_cmd}");
+    CompositorClient::send_hypr(&fb_full)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn dispatch_compositor(args: &[String]) -> Result<Option<String>, String> {
+    let Some(action) = args.first().map(String::as_str) else {
+        return Err("Usage: lumeshell-session dispatch <workspace|window|close-window|submap|dpms> [args...]".to_string());
+    };
+    let desktop = CompositorClient::desktop_kind();
+
+    match desktop {
+        DesktopKind::Mango => match action {
+            "workspace" => {
+                let target = args.get(1).map(String::as_str).unwrap_or("1");
+                if target.len() != 1 || !matches!(target.as_bytes()[0], b'1'..=b'9') {
+                    return Err(format!(
+                        "mango: only numeric tags 1-9 are supported (got '{target}')"
+                    ));
+                }
+                let cmd_arg = match args.get(2).map(String::as_str).filter(|s| !s.is_empty()) {
+                    Some(out) => {
+                        if !out
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+                        {
+                            return Err("mango: invalid output name".to_string());
+                        }
+                        format!("viewcrossmon,{target},{out}")
+                    }
+                    None => format!("view,{target}"),
+                };
+                Command::new("mmsg")
+                    .args(["dispatch", &cmd_arg])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(None)
+            }
+            "dpms" => {
+                let state = args.get(1).map(String::as_str).unwrap_or("on");
+                if state != "on" && state != "off" {
+                    return Err("mango: dpms expects on or off".to_string());
+                }
+                CompositorClient::wlroots_dpms(state == "on");
+                Ok(None)
+            }
+            other => Err(format!("Unknown action: {other}")),
+        },
+        DesktopKind::Labwc => match action {
+            "workspace" => {
+                let mut target = args.get(1).map(String::as_str).unwrap_or("1");
+                let num: u32 = target
+                    .parse()
+                    .map_err(|_| format!("labwc: only numeric desktops supported (got '{target}')"))?;
+                if !(1..=10).contains(&num) {
+                    return Err(format!("labwc: only numeric desktops supported (got '{target}')"));
+                }
+                if target == "10" {
+                    target = "0";
+                }
+                Command::new("wtype")
+                    .args(["-M", "logo", "-k", target])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(None)
+            }
+            "dpms" => {
+                let state = args.get(1).map(String::as_str).unwrap_or("on");
+                if state != "on" && state != "off" {
+                    return Err("labwc: dpms expects on or off".to_string());
+                }
+                CompositorClient::wlroots_dpms(state == "on");
+                Ok(None)
+            }
+            "window" => Err("labwc: direct window focus unsupported".to_string()),
+            other => Err(format!("Unknown action: {other}")),
+        },
+        DesktopKind::Hyprland | DesktopKind::Other => {
+            if CompositorClient::hypr_socket_path().is_none() {
+                return Err("No supported compositor detected or command failed.".to_string());
+            }
+            match action {
+                "submap" => {
+                    let resp = CompositorClient::send_hypr("submap").map_err(|e| e.to_string())?;
+                    Ok(Some(resp))
+                }
+                "workspace" => {
+                    let target = args.get(1).map(String::as_str).unwrap_or("1");
+                    if !is_valid_hypr_workspace(target) {
+                        return Err(format!("hyprland: invalid workspace target '{target}'"));
+                    }
+                    let lua = format!("hl.dsp.focus({{ workspace = \"{target}\" }})");
+                    let fb = format!("workspace {target}");
+                    dispatch_hypr_or_fallback(&lua, &fb)?;
+                    Ok(None)
+                }
+                "window" => {
+                    let addr = args.get(1).map(String::as_str).unwrap_or("");
+                    let ws = args.get(2).map(String::as_str).unwrap_or("");
+                    if !is_valid_hypr_address(addr) {
+                        return Err(format!("hyprland: invalid window address '{addr}'"));
+                    }
+                    if !ws.is_empty() && !is_valid_hypr_workspace(ws) {
+                        return Err(format!("hyprland: invalid workspace '{ws}'"));
+                    }
+                    if !ws.is_empty() && ws != "special" && !ws.starts_with("special:") {
+                        let lua = format!(
+                            "(function() hl.dispatch(hl.dsp.focus({{ workspace = \"{ws}\" }})); return hl.dsp.focus({{ window = \"address:{addr}\" }}) end)()"
+                        );
+                        if let Ok(resp) = CompositorClient::send_hypr(&format!("dispatch {lua}")) {
+                            if resp.trim() == "ok" {
+                                return Ok(None);
+                            }
+                        }
+                        let _ = CompositorClient::send_hypr(&format!("dispatch workspace {ws}"));
+                    } else {
+                        let lua = format!("hl.dsp.focus({{ window = \"address:{addr}\" }})");
+                        if let Ok(resp) = CompositorClient::send_hypr(&format!("dispatch {lua}")) {
+                            if resp.trim() == "ok" {
+                                return Ok(None);
+                            }
+                        }
+                    }
+                    CompositorClient::send_hypr(&format!("dispatch focuswindow address:{addr}"))
+                        .map_err(|e| e.to_string())?;
+                    Ok(None)
+                }
+                "close-window" => {
+                    let addr = args.get(1).map(String::as_str).unwrap_or("");
+                    if !is_valid_hypr_address(addr) {
+                        return Err(format!("hyprland: invalid window address '{addr}'"));
+                    }
+                    CompositorClient::send_hypr(&format!("dispatch killwindow address:{addr}"))
+                        .map_err(|e| e.to_string())?;
+                    Ok(None)
+                }
+                "dpms" => {
+                    let state = args.get(1).map(String::as_str).unwrap_or("on");
+                    if state != "on" && state != "off" {
+                        return Err("hyprland: dpms expects on or off".to_string());
+                    }
+                    let lua = format!("hl.dsp.dpms({{ action = \"{state}\" }})");
+                    let fb = format!("dpms {state}");
+                    dispatch_hypr_or_fallback(&lua, &fb)?;
+                    Ok(None)
+                }
+                other => Err(format!("Unknown action: {other}")),
+            }
+        }
+    }
+}
+
+pub fn run_session_action(action: Option<&str>) -> Result<(), String> {
+    let Some(act) = action else {
+        return Err("Usage: session-action.sh <lock|suspend|logout|reboot|poweroff>".to_string());
+    };
+    let desktop = CompositorClient::desktop_kind();
+    match act {
+        "lock" => {
+            let bin = CompositorClient::lume_shell_bin();
+            if bin.exists() {
+                Command::new(bin)
+                    .arg("lock")
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            Command::new("loginctl")
+                .arg("lock-session")
+                .status()
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        "suspend" => {
+            Command::new("/usr/bin/systemctl")
+                .arg("suspend")
+                .status()
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        "logout" => match desktop {
+            DesktopKind::Labwc => {
+                Command::new("labwc")
+                    .arg("--exit")
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            DesktopKind::Mango => {
+                Command::new("mmsg")
+                    .args(["dispatch", "quit"])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            DesktopKind::Hyprland if CompositorClient::hypr_socket_path().is_some() => {
+                CompositorClient::send_hypr("dispatch exit").map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            _ => Err("Compositor sem ação de saída configurada.".to_string()),
+        },
+        "reboot" => {
+            Command::new("/usr/bin/systemctl")
+                .arg("reboot")
+                .status()
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        "poweroff" | "shutdown" => {
+            Command::new("/usr/bin/systemctl")
+                .arg("poweroff")
+                .status()
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown session action: {other}\nValid actions: lock, suspend, logout, reboot, poweroff"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +553,19 @@ Monitor DP-1 (ID 1):
         assert_eq!(detect_desktop("labwc:wlroots", ""), DesktopKind::Labwc);
         assert_eq!(detect_desktop("Hyprland", "4321"), DesktopKind::Labwc);
         assert_eq!(detect_desktop("mango", ""), DesktopKind::Mango);
+    }
+
+    #[test]
+    fn validates_hypr_workspace_and_address_selectors() {
+        assert!(is_valid_hypr_workspace("1"));
+        assert!(is_valid_hypr_workspace("e+1"));
+        assert!(is_valid_hypr_workspace("special:scratch"));
+        assert!(is_valid_hypr_workspace("name:work"));
+        assert!(!is_valid_hypr_workspace("0"));
+        assert!(!is_valid_hypr_workspace("1;rm -rf"));
+
+        assert!(is_valid_hypr_address("0x55a12bc"));
+        assert!(is_valid_hypr_address("55a12bc"));
+        assert!(!is_valid_hypr_address("bad-addr!"));
     }
 }
