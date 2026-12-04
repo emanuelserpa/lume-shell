@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.12
+
+- Refine `bar-cat-idle` and `bar-cat-run-0`..`bar-cat-run-4` silhouettes to
+  compact `24x22` CatWalk-style proportions (taller ears, chunkier torso/legs,
+  and crisp diagonal tail) for high legibility at bar icon sizes.
+
 ## 0.2.11
 
 - Replace the static CPU pill icon in `bar/SystemMonitor.qml` with a

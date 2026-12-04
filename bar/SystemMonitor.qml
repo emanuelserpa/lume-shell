@@ -57,8 +57,8 @@ Pill {
         id: catRunnerBox
         z: 1
         anchors.centerIn: parent
-        width: Math.round(root.iconSize * 1.4)
-        height: root.iconSize
+        height: root.iconSize + 1
+        width: Math.round(height * 24 / 22)
 
         TablerIcon {
             anchors.fill: parent
