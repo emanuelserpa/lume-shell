@@ -10,7 +10,9 @@ package version. Public package releases are defined by Git tags.
   native Rust helper (`libdbus-1` + `NETLINK_KOBJECT_UEVENT` for `handle-lid-switch`,
   `sleep` delay lock, `org.freedesktop.ScreenSaver`, USB-C unplug suspend, 2s CPU/RAM
   telemetry stream, sensors, root battery charge watcher, and compositor/session
-  dispatch), and tune the cat CPU pill back to CatWalk's lightweight cadence (~1.6% CPU).
+  dispatch), tune the cat CPU pill back to CatWalk's lightweight cadence (~1.6% CPU),
+  add live CPU % bar/readout to `SystemMonitorPopup`, and decouple legacy `hyprlock`
+  checks from `doctor.sh`.
 
 ## 0.2.17
 

@@ -9,6 +9,7 @@ PopupWindow {
 
     required property var theme
     required property Item target
+    property int cpuPercent: -1
     property real memoryUsedMb: 0
     property real memoryTotalMb: 0
     property int memoryPercent: 0
@@ -45,6 +46,11 @@ PopupWindow {
     readonly property color memoryColor:
         memoryPercent >= 90 ? theme.red
         : memoryPercent >= 75 ? theme.yellow
+        : theme.accent
+
+    readonly property color cpuColor:
+        cpuPercent >= 90 ? theme.red
+        : cpuPercent >= 70 ? theme.yellow
         : theme.accent
 
     onVisibleChanged: {
@@ -98,17 +104,41 @@ PopupWindow {
                     leadingIconColor: root.theme.primary
                     leadingIconPixelSize: root.theme.iconTokens.lg
                     title: "Processador"
-                    subtitle: "Frequência média"
+                    subtitle: root.cpuFrequencyMhz > 0
+                        ? "Média · " + root.cpuFrequencyMhz + " MHz"
+                        : "Frequência média"
                     subtitleColor: root.theme.surfaceVariantForeground
 
                     trailing: Component {
-                        Text {
+                        Column {
+                            width: 68
+                            spacing: root.theme.spacingTokens.micro
                             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                            text: root.cpuFrequencyMhz > 0 ? root.cpuFrequencyMhz + " MHz" : "—"
-                            color: root.cpuFrequencyMhz > 0 ? root.theme.foreground : root.theme.grey
-                            font.family: root.theme.fontFamily
-                            font.pixelSize: root.theme.typeTokens.meta
-                            font.weight: Font.DemiBold
+
+                            Text {
+                                width: parent.width
+                                text: root.cpuPercent >= 0 ? root.cpuPercent + "%" : "—"
+                                color: root.cpuPercent >= 0 ? root.theme.foreground : root.theme.grey
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.meta
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignRight
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: root.theme.spacingTokens.tight
+                                radius: root.theme.radiusSm
+                                color: root.theme.sliderTrack
+                                clip: true
+
+                                Rectangle {
+                                    width: parent.width * Math.max(0, Math.min(1, Math.max(0, root.cpuPercent) / 100))
+                                    height: parent.height
+                                    radius: parent.radius
+                                    color: root.cpuColor
+                                }
+                            }
                         }
                     }
                 }

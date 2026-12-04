@@ -198,12 +198,10 @@ optional_file() {
     fi
 }
 
-check_hyprlock_profile() {
+check_lockscreen_profile() {
     local session="$1"
-    need_command hyprlock "bloqueio de tela no perfil $session"
-    required_file "$CONFIG_HOME/hypr/hyprlock.conf" "perfil Hyprlock"
-    required_file "$CONFIG_HOME/hypr/scripts/hyprlock-battery.sh" "rótulo de bateria do Hyprlock"
-    optional_file "$HOME/.cache/hypr/hyprlock_colors.conf" "paleta inicial do Hyprlock"
+    required_file "$REPO_ROOT/lockscreen.qml" "lockscreen nativo do Lume ($session)"
+    optional_file "$HOME/.cache/hypr/hyprlock_colors.conf" "paleta opcional de compatibilidade Hyprlock"
 }
 
 check_profile_manifest() {
@@ -278,7 +276,7 @@ elif [[ "$compositor_mode" == "wayland" ]]; then
     check_profile_manifest wayland
 elif [[ "$desktop" == *hyprland* ]]; then
     check_profile_manifest hyprland
-    check_hyprlock_profile "Hyprland"
+    check_lockscreen_profile "Hyprland"
     required_file "$CONFIG_HOME/hypr/hyprland.lua" "configuração Hyprland ativa"
     optional_file "$CONFIG_HOME/hypr/monitors.lua" "layouts de monitor Hyprland"
     if command -v hyprctl >/dev/null 2>&1; then
@@ -295,7 +293,7 @@ elif [[ "$desktop" == *hyprland* ]]; then
     fi
 elif [[ "$desktop" == *labwc* ]]; then
     check_profile_manifest labwc
-    check_hyprlock_profile "labwc"
+    check_lockscreen_profile "labwc"
     rc_xml="$CONFIG_HOME/labwc/rc.xml"
     required_file "$rc_xml" "atalhos e regras da sessão labwc"
     if [[ -s "$rc_xml" ]] && python3 - "$rc_xml" <<'PY'

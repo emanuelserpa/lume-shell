@@ -110,6 +110,7 @@ Pill {
         id: detailsPopup
         theme: root.theme
         target: root.popupTarget ? root.popupTarget : root
+        cpuPercent: root.cpuPercent
         memoryUsedMb: Number(root.memory.used_mb) || 0
         memoryTotalMb: Number(root.memory.total_mb) || 0
         memoryPercent: Number(root.memory.percent) || 0
