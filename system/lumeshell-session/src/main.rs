@@ -3,6 +3,7 @@ mod dbus;
 mod netlink;
 mod policy;
 mod power_policy;
+mod status;
 mod sysfs;
 mod telemetry;
 
@@ -32,6 +33,8 @@ USAGE:
   lumeshell-session status                        Print current power, lid, and DRM external state as JSON
   lumeshell-session usage [prev_total prev_idle]  Print CPU and memory usage JSON
   lumeshell-session sensors                       Print hardware temperature and fan RPM JSON
+  lumeshell-session network-status [--scan]       Print NetworkManager status JSON via D-Bus
+  lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
   lumeshell-session dispatch <action> [args...]   Dispatch workspace/window/submap/dpms natively
   lumeshell-session session <action>              Run lock/suspend/logout/reboot/poweroff"
     );
@@ -144,6 +147,13 @@ fn main() -> ExitCode {
                 "{}",
                 telemetry::sensors_json(Path::new("/sys/class/hwmon"), Path::new("/sys/class/thermal"))
             );
+        }
+        "network-status" => {
+            let do_scan = args.iter().skip(2).any(|a| a == "--scan");
+            println!("{}", status::network_status_json(do_scan));
+        }
+        "bluetooth-status" => {
+            println!("{}", status::bluetooth_status_json());
         }
         "dispatch" => match compositor::dispatch_compositor(&args[2..]) {
             Ok(Some(out)) => print!("{out}"),

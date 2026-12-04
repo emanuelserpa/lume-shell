@@ -1,5 +1,5 @@
 use crate::compositor::Actions;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{CStr, CString};
 use std::mem::zeroed;
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -12,8 +12,99 @@ const DBUS_BUS_SYSTEM: c_int = 1;
 const DBUS_NAME_FLAG_ALLOW_REPLACEMENT: c_int = 0x1;
 const DBUS_NAME_FLAG_REPLACE_EXISTING: c_int = 0x2;
 
+const DBUS_TYPE_INVALID: c_int = 0;
+const DBUS_TYPE_BYTE: c_int = b'y' as c_int;
+const DBUS_TYPE_BOOLEAN: c_int = b'b' as c_int;
+const DBUS_TYPE_INT16: c_int = b'n' as c_int;
+const DBUS_TYPE_UINT16: c_int = b'q' as c_int;
+const DBUS_TYPE_INT32: c_int = b'i' as c_int;
 const DBUS_TYPE_UINT32: c_int = b'u' as c_int;
+const DBUS_TYPE_INT64: c_int = b'x' as c_int;
+const DBUS_TYPE_UINT64: c_int = b't' as c_int;
+const DBUS_TYPE_DOUBLE: c_int = b'd' as c_int;
 const DBUS_TYPE_STRING: c_int = b's' as c_int;
+const DBUS_TYPE_OBJECT_PATH: c_int = b'o' as c_int;
+const DBUS_TYPE_SIGNATURE: c_int = b'g' as c_int;
+const DBUS_TYPE_ARRAY: c_int = b'a' as c_int;
+const DBUS_TYPE_VARIANT: c_int = b'v' as c_int;
+const DBUS_TYPE_DICT_ENTRY: c_int = b'e' as c_int;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum DbusVal {
+    Str(String),
+    Bool(bool),
+    Byte(u8),
+    I16(i16),
+    U16(u16),
+    I32(i32),
+    U32(u32),
+    I64(i64),
+    U64(u64),
+    F64(f64),
+    Bytes(Vec<u8>),
+    Array(Vec<DbusVal>),
+    Dict(BTreeMap<String, DbusVal>),
+    Other,
+}
+
+#[allow(dead_code)]
+impl DbusVal {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            DbusVal::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            DbusVal::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+
+    pub fn as_u32(&self) -> Option<u32> {
+        match self {
+            DbusVal::U32(v) => Some(*v),
+            DbusVal::Byte(v) => Some(*v as u32),
+            DbusVal::U16(v) => Some(*v as u32),
+            DbusVal::I32(v) if *v >= 0 => Some(*v as u32),
+            DbusVal::U64(v) => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    }
+
+    pub fn as_u64(&self) -> Option<u64> {
+        match self {
+            DbusVal::U64(v) => Some(*v),
+            DbusVal::U32(v) => Some(*v as u64),
+            DbusVal::Byte(v) => Some(*v as u64),
+            DbusVal::I64(v) if *v >= 0 => Some(*v as u64),
+            _ => None,
+        }
+    }
+
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            DbusVal::Bytes(b) => Some(b.as_slice()),
+            _ => None,
+        }
+    }
+
+    pub fn as_array(&self) -> Option<&[DbusVal]> {
+        match self {
+            DbusVal::Array(arr) => Some(arr.as_slice()),
+            _ => None,
+        }
+    }
+
+    pub fn as_dict(&self) -> Option<&BTreeMap<String, DbusVal>> {
+        match self {
+            DbusVal::Dict(map) => Some(map),
+            _ => None,
+        }
+    }
+}
 
 #[repr(C)]
 struct DBusError {
@@ -413,6 +504,311 @@ pub fn run_screensaver_loop(emit: EventEmitter) {
     }
 }
 
+pub(crate) struct SystemBus {
+    conn: *mut DBusConnection,
+}
+
+fn dbus_err_string(err: &mut DBusError) -> String {
+    let detail = if !err.message.is_null() {
+        unsafe { CStr::from_ptr(err.message) }
+            .to_string_lossy()
+            .into_owned()
+    } else if !err.name.is_null() {
+        unsafe { CStr::from_ptr(err.name) }
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        "D-Bus call failed".to_string()
+    };
+    unsafe { dbus_error_free(err) };
+    detail
+}
+
+fn read_dbus_str(iter: *mut DBusMessageIter) -> String {
+    let mut p: *const c_char = ptr::null();
+    unsafe {
+        dbus_message_iter_get_basic(iter, (&mut p as *mut *const c_char).cast::<c_void>());
+    }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+}
+
+fn read_dbus_val(iter: *mut DBusMessageIter) -> DbusVal {
+    let arg_type = unsafe { dbus_message_iter_get_arg_type(iter) };
+    match arg_type {
+        DBUS_TYPE_INVALID => DbusVal::Other,
+        DBUS_TYPE_BYTE => {
+            let mut v: u8 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut u8).cast::<c_void>()) };
+            DbusVal::Byte(v)
+        }
+        DBUS_TYPE_BOOLEAN => {
+            let mut v: u32 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut u32).cast::<c_void>()) };
+            DbusVal::Bool(v != 0)
+        }
+        DBUS_TYPE_INT16 => {
+            let mut v: i16 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut i16).cast::<c_void>()) };
+            DbusVal::I16(v)
+        }
+        DBUS_TYPE_UINT16 => {
+            let mut v: u16 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut u16).cast::<c_void>()) };
+            DbusVal::U16(v)
+        }
+        DBUS_TYPE_INT32 => {
+            let mut v: i32 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut i32).cast::<c_void>()) };
+            DbusVal::I32(v)
+        }
+        DBUS_TYPE_UINT32 => {
+            let mut v: u32 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut u32).cast::<c_void>()) };
+            DbusVal::U32(v)
+        }
+        DBUS_TYPE_INT64 => {
+            let mut v: i64 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut i64).cast::<c_void>()) };
+            DbusVal::I64(v)
+        }
+        DBUS_TYPE_UINT64 => {
+            let mut v: u64 = 0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut u64).cast::<c_void>()) };
+            DbusVal::U64(v)
+        }
+        DBUS_TYPE_DOUBLE => {
+            let mut v: f64 = 0.0;
+            unsafe { dbus_message_iter_get_basic(iter, (&mut v as *mut f64).cast::<c_void>()) };
+            DbusVal::F64(v)
+        }
+        DBUS_TYPE_STRING | DBUS_TYPE_OBJECT_PATH | DBUS_TYPE_SIGNATURE => {
+            DbusVal::Str(read_dbus_str(iter))
+        }
+        DBUS_TYPE_VARIANT => {
+            let mut sub: DBusMessageIter = unsafe { zeroed() };
+            unsafe { dbus_message_iter_recurse(iter, &mut sub) };
+            read_dbus_val(&mut sub)
+        }
+        DBUS_TYPE_ARRAY => {
+            let elem_type = unsafe { dbus_message_iter_get_element_type(iter) };
+            let mut sub: DBusMessageIter = unsafe { zeroed() };
+            unsafe { dbus_message_iter_recurse(iter, &mut sub) };
+            if elem_type == DBUS_TYPE_BYTE {
+                let mut bytes = Vec::new();
+                while unsafe { dbus_message_iter_get_arg_type(&mut sub) } != DBUS_TYPE_INVALID {
+                    let mut v: u8 = 0;
+                    unsafe {
+                        dbus_message_iter_get_basic(&mut sub, (&mut v as *mut u8).cast::<c_void>());
+                        dbus_message_iter_next(&mut sub);
+                    }
+                    bytes.push(v);
+                }
+                DbusVal::Bytes(bytes)
+            } else if elem_type == DBUS_TYPE_DICT_ENTRY {
+                let mut map = BTreeMap::new();
+                while unsafe { dbus_message_iter_get_arg_type(&mut sub) } != DBUS_TYPE_INVALID {
+                    let mut entry: DBusMessageIter = unsafe { zeroed() };
+                    unsafe { dbus_message_iter_recurse(&mut sub, &mut entry) };
+                    let key = match read_dbus_val(&mut entry) {
+                        DbusVal::Str(s) => s,
+                        _ => String::new(),
+                    };
+                    let val = if unsafe { dbus_message_iter_next(&mut entry) } != 0 {
+                        read_dbus_val(&mut entry)
+                    } else {
+                        DbusVal::Other
+                    };
+                    if !key.is_empty() {
+                        map.insert(key, val);
+                    }
+                    unsafe { dbus_message_iter_next(&mut sub) };
+                }
+                DbusVal::Dict(map)
+            } else {
+                let mut arr = Vec::new();
+                while unsafe { dbus_message_iter_get_arg_type(&mut sub) } != DBUS_TYPE_INVALID {
+                    arr.push(read_dbus_val(&mut sub));
+                    unsafe { dbus_message_iter_next(&mut sub) };
+                }
+                DbusVal::Array(arr)
+            }
+        }
+        _ => DbusVal::Other,
+    }
+}
+
+impl SystemBus {
+    pub fn connect() -> Result<Self, String> {
+        let mut err: DBusError = unsafe { zeroed() };
+        unsafe { dbus_error_init(&mut err) };
+        let conn = unsafe { dbus_bus_get(DBUS_BUS_SYSTEM, &mut err) };
+        if conn.is_null() {
+            return Err(dbus_err_string(&mut err));
+        }
+        Ok(Self { conn })
+    }
+
+    fn send_and_read(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        method: &str,
+        append_fn: impl FnOnce(&mut DBusMessageIter),
+        timeout_ms: i32,
+    ) -> Result<Option<DbusVal>, String> {
+        let c_dest = cstr(dest);
+        let c_path = cstr(path);
+        let c_iface = cstr(iface);
+        let c_method = cstr(method);
+        let msg = unsafe {
+            dbus_message_new_method_call(
+                c_dest.as_ptr(),
+                c_path.as_ptr(),
+                c_iface.as_ptr(),
+                c_method.as_ptr(),
+            )
+        };
+        if msg.is_null() {
+            return Err("failed to allocate D-Bus message".to_string());
+        }
+        let _msg_guard = RawMsg(msg);
+
+        let mut app_iter: DBusMessageIter = unsafe { zeroed() };
+        unsafe { dbus_message_iter_init_append(msg, &mut app_iter) };
+        append_fn(&mut app_iter);
+
+        let mut err: DBusError = unsafe { zeroed() };
+        unsafe { dbus_error_init(&mut err) };
+        let reply = unsafe {
+            dbus_connection_send_with_reply_and_block(self.conn, msg, timeout_ms, &mut err)
+        };
+        if reply.is_null() {
+            return Err(dbus_err_string(&mut err));
+        }
+        let _reply_guard = RawMsg(reply);
+
+        let mut reply_iter: DBusMessageIter = unsafe { zeroed() };
+        if unsafe { dbus_message_iter_init(reply, &mut reply_iter) } == 0 {
+            return Ok(None);
+        }
+        Ok(Some(read_dbus_val(&mut reply_iter)))
+    }
+
+    pub fn call_no_args(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        method: &str,
+        timeout_ms: i32,
+    ) -> Result<Option<DbusVal>, String> {
+        self.send_and_read(dest, path, iface, method, |_| {}, timeout_ms)
+    }
+
+    pub fn call_one_str(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        method: &str,
+        arg: &str,
+        timeout_ms: i32,
+    ) -> Result<Option<DbusVal>, String> {
+        let c_arg = cstr(arg);
+        self.send_and_read(
+            dest,
+            path,
+            iface,
+            method,
+            |iter| {
+                let mut p = c_arg.as_ptr();
+                unsafe {
+                    dbus_message_iter_append_basic(
+                        iter,
+                        DBUS_TYPE_STRING,
+                        (&mut p as *mut *const c_char).cast::<c_void>(),
+                    );
+                }
+            },
+            timeout_ms,
+        )
+    }
+
+    pub fn call_empty_vardict(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        method: &str,
+        timeout_ms: i32,
+    ) -> Result<(), String> {
+        let sig = cstr("{sv}");
+        let _ = self.send_and_read(
+            dest,
+            path,
+            iface,
+            method,
+            |iter| {
+                let mut sub: DBusMessageIter = unsafe { zeroed() };
+                unsafe {
+                    dbus_message_iter_open_container(
+                        iter,
+                        DBUS_TYPE_ARRAY,
+                        sig.as_ptr(),
+                        &mut sub,
+                    );
+                    dbus_message_iter_close_container(iter, &mut sub);
+                }
+            },
+            timeout_ms,
+        )?;
+        Ok(())
+    }
+
+    pub fn get_managed_objects(
+        &self,
+        dest: &str,
+        path: &str,
+        timeout_ms: i32,
+    ) -> Result<BTreeMap<String, DbusVal>, String> {
+        match self.call_no_args(
+            dest,
+            path,
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+            timeout_ms,
+        )? {
+            Some(DbusVal::Dict(map)) => Ok(map),
+            _ => Err("unexpected GetManagedObjects response".to_string()),
+        }
+    }
+
+    pub fn get_all_props(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        timeout_ms: i32,
+    ) -> Result<BTreeMap<String, DbusVal>, String> {
+        match self.call_one_str(
+            dest,
+            path,
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            iface,
+            timeout_ms,
+        )? {
+            Some(DbusVal::Dict(map)) => Ok(map),
+            _ => Err("unexpected Properties.GetAll response".to_string()),
+        }
+    }
+}
+
 #[link(name = "dbus-1")]
 extern "C" {
     fn dbus_threads_init_default() -> c_int;
@@ -461,12 +857,25 @@ extern "C" {
     ) -> c_int;
     fn dbus_message_iter_init(msg: *mut DBusMessage, iter: *mut DBusMessageIter) -> c_int;
     fn dbus_message_iter_next(iter: *mut DBusMessageIter) -> c_int;
+    fn dbus_message_iter_get_arg_type(iter: *mut DBusMessageIter) -> c_int;
+    fn dbus_message_iter_get_element_type(iter: *mut DBusMessageIter) -> c_int;
+    fn dbus_message_iter_recurse(iter: *mut DBusMessageIter, sub: *mut DBusMessageIter);
     fn dbus_message_iter_get_basic(iter: *mut DBusMessageIter, value: *mut c_void);
     fn dbus_message_iter_init_append(msg: *mut DBusMessage, iter: *mut DBusMessageIter);
     fn dbus_message_iter_append_basic(
         iter: *mut DBusMessageIter,
         type_code: c_int,
         value: *const c_void,
+    ) -> c_int;
+    fn dbus_message_iter_open_container(
+        iter: *mut DBusMessageIter,
+        type_code: c_int,
+        contained_signature: *const c_char,
+        sub: *mut DBusMessageIter,
+    ) -> c_int;
+    fn dbus_message_iter_close_container(
+        iter: *mut DBusMessageIter,
+        sub: *mut DBusMessageIter,
     ) -> c_int;
 }
 
