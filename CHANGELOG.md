@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.14
+
+- Redraw all 10 MIT cat sprites (`bar-cat-idle`, `bar-cat-walk-0..3`,
+  `bar-cat-run-0..4`) with chubby CatWalk-like proportions and match CatWalk's
+  `ceil(5000 / sqrt(cpu + 35) - 400)` ms speed curve with 2s bar polling.
+
 ## 0.2.13
 
 - Add a dedicated 4-frame walking animation (`bar-cat-walk-0`..`bar-cat-walk-3`)

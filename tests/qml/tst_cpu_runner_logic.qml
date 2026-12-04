@@ -20,16 +20,17 @@ TestCase {
         compare(RunnerLogic.frameIconName(50, 4), "bar-cat-run-4")
     }
 
-    function test_intervalSpeedsUpMonotonicallyFromZeroToHundred() {
+    function test_intervalFollowsCatWalkInverseSqrtCurve() {
         const zero = RunnerLogic.intervalMs(0)
         const lowWalk = RunnerLogic.intervalMs(12)
         const slowRun = RunnerLogic.intervalMs(15)
         const midRun = RunnerLogic.intervalMs(50)
         const highRun = RunnerLogic.intervalMs(100)
 
-        compare(zero, RunnerLogic.WALK_MAX_INTERVAL_MS)
-        compare(slowRun, RunnerLogic.RUN_MAX_INTERVAL_MS)
-        compare(highRun, RunnerLogic.RUN_MIN_INTERVAL_MS)
+        compare(zero, Math.ceil(5000 / Math.sqrt(35) - 400))
+        compare(slowRun, Math.ceil(5000 / Math.sqrt(50) - 400))
+        compare(midRun, Math.ceil(5000 / Math.sqrt(85) - 400))
+        compare(highRun, Math.ceil(5000 / Math.sqrt(135) - 400))
         verify(zero > lowWalk)
         verify(lowWalk > slowRun)
         verify(slowRun > midRun)

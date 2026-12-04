@@ -3,10 +3,7 @@
 const RUN_THRESHOLD = 15
 const WALK_FRAME_COUNT = 4
 const RUN_FRAME_COUNT = 5
-const WALK_MAX_INTERVAL_MS = 290
-const WALK_MIN_INTERVAL_MS = 210
-const RUN_MAX_INTERVAL_MS = 185
-const RUN_MIN_INTERVAL_MS = 48
+const MIN_INTERVAL_MS = 30
 
 function modeFor(cpuPercent) {
     const value = Number(cpuPercent)
@@ -29,16 +26,11 @@ function frameCountFor(cpuPercent) {
 }
 
 function intervalMs(cpuPercent) {
-    const mode = modeFor(cpuPercent)
-    if (mode === "idle")
+    if (!isRunning(cpuPercent))
         return 0
     const clamped = Math.max(0, Math.min(100, Number(cpuPercent)))
-    if (mode === "walk") {
-        const progress = clamped / RUN_THRESHOLD
-        return Math.round(WALK_MAX_INTERVAL_MS - (WALK_MAX_INTERVAL_MS - WALK_MIN_INTERVAL_MS) * progress)
-    }
-    const progress = (clamped - RUN_THRESHOLD) / (100 - RUN_THRESHOLD)
-    return Math.round(RUN_MAX_INTERVAL_MS - (RUN_MAX_INTERVAL_MS - RUN_MIN_INTERVAL_MS) * Math.pow(progress, 0.68))
+    // CatWalk timing curve: calm at low load, fast inverse-sqrt sprint at 100%.
+    return Math.max(MIN_INTERVAL_MS, Math.ceil(5000 / Math.sqrt(clamped + 35) - 400))
 }
 
 function nextFrame(currentFrame, cpuPercent) {

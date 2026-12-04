@@ -92,7 +92,7 @@ Pill {
 
     Timer {
         id: catRunnerTimer
-        interval: Math.max(40, root.catIntervalMs)
+        interval: Math.max(30, root.catIntervalMs)
         repeat: true
         running: root.catMoving && root.theme.qmlAnimationsEnabled
         onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame, root.cpuPercent)
@@ -143,7 +143,7 @@ Pill {
             String(root.previousTotal),
             String(root.previousIdle)
         ]
-        interval: detailsPopup.visible ? 2000 : 3000
+        interval: detailsPopup.visible ? 1500 : 2000
 
         onResultChanged: {
             if (!usageState.result.ok)
