@@ -15,9 +15,9 @@ TestCase {
 
         compare(RunnerLogic.intervalMs(-1), 0)
         compare(RunnerLogic.frameIconName(-1, 2), "bar-cat-idle")
-        compare(RunnerLogic.frameIconName(5, 3), "bar-cat-walk-3")
-        compare(RunnerLogic.frameIconName(5, 5), "bar-cat-walk-1")
-        compare(RunnerLogic.frameIconName(50, 4), "bar-cat-run-4")
+        compare(RunnerLogic.frameIconName(5, 7), "bar-cat-walk-7")
+        compare(RunnerLogic.frameIconName(5, 9), "bar-cat-walk-1")
+        compare(RunnerLogic.frameIconName(50, 5), "bar-cat-run-5")
     }
 
     function test_intervalFollowsCatWalkInverseSqrtCurve() {
@@ -39,9 +39,9 @@ TestCase {
 
     function test_nextFrameWrapsPerActiveAnimationMode() {
         compare(RunnerLogic.nextFrame(0, -1), 0)
-        compare(RunnerLogic.nextFrame(2, 5), 3)
-        compare(RunnerLogic.nextFrame(3, 5), 0)
-        compare(RunnerLogic.nextFrame(3, 40), 4)
-        compare(RunnerLogic.nextFrame(4, 40), 0)
+        compare(RunnerLogic.nextFrame(6, 5), 7)
+        compare(RunnerLogic.nextFrame(7, 5), 0)
+        compare(RunnerLogic.nextFrame(4, 40), 5)
+        compare(RunnerLogic.nextFrame(5, 40), 0)
     }
 }

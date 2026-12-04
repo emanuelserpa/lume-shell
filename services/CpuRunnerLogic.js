@@ -1,8 +1,8 @@
 .pragma library
 
 const RUN_THRESHOLD = 15
-const WALK_FRAME_COUNT = 4
-const RUN_FRAME_COUNT = 5
+const WALK_FRAME_COUNT = 8
+const RUN_FRAME_COUNT = 6
 const MIN_INTERVAL_MS = 30
 
 function modeFor(cpuPercent) {

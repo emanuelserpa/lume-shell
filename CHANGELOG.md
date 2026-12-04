@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.15
+
+- Upgrade the cat CPU indicator to crisp `20x18` pixel-art MIT sprites with an
+  8-frame diagonal walk (`bar-cat-walk-0..7`), a 6-frame asymmetric suspension
+  gallop (`bar-cat-run-0..5`), and a 1:1 `20x18` container in `SystemMonitor`.
+
 ## 0.2.14
 
 - Redraw all 10 MIT cat sprites (`bar-cat-idle`, `bar-cat-walk-0..3`,

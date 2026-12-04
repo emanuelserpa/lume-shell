@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="22" viewBox="0 0 24 22">
-  <!-- Chubby walk frame 0 -->
-  <path fill="#ffffff" d="M14.3 4.2 L16.0 6.5 C17.0 6.1 18.2 6.1 19.2 6.6 L20.8 4.2 C21.2 4.0 21.7 4.3 21.7 4.9 L22.0 7.8 C22.9 8.8 23.3 10.1 23.0 11.4 C22.7 12.8 21.4 13.7 19.7 13.8 L20.9 19.6 C21.1 20.7 19.3 21.1 18.8 20.0 L17.6 16.3 L17.0 19.8 C16.9 20.9 15.1 20.9 15.1 19.7 L15.1 16.2 C13.2 16.6 11.1 16.6 9.5 16.3 L9.0 19.8 C8.8 20.9 7.0 20.8 7.1 19.6 L7.3 16.1 L6.4 15.9 L5.2 19.8 C4.8 20.9 3.1 20.5 3.5 19.3 L5.1 12.8 C5.8 10.2 9.4 9.0 13.6 9.4 L13.8 7.9 C13.6 6.7 13.7 5.4 14.0 4.5 C14.1 4.2 14.2 4.1 14.3 4.2 Z"/>
-  <path fill="none" stroke="#ffffff" stroke-width="2.9" stroke-linecap="round" d="M5.7 12.0 C3.6 11.1 2.4 9.1 1.8 6.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="18" viewBox="0 0 20 18" shape-rendering="crispEdges">
+  <path fill="#ffffff" d="M12 2h1v1h-1zM15 2h1v1h-1zM12 3h4v1h-4zM11 4h6v1h-6zM1 5h2v1h-2zM11 5h7v1h-7zM2 6h2v1h-2zM11 6h6v1h-6zM2 7h3v1h-3zM8 7h8v1h-8zM3 8h13v1h-13zM4 9h12v1h-12zM4 10h12v1h-12zM4 11h12v1h-12zM5 12h10v1h-10zM5 13h3v1h-3zM12 13h4v1h-4zM4 14h2v1h-2zM7 14h2v1h-2zM12 14h2v1h-2zM15 14h2v1h-2zM4 15h2v1h-2zM8 15h1v1h-1zM12 15h2v1h-2zM15 15h2v1h-2zM4 16h2v1h-2zM13 16h1v1h-1zM16 16h2v1h-2z"/>
 </svg>
