@@ -16,8 +16,8 @@ bar and its popup remains reachable from Quick Settings.
 The pill polls `scripts/system-usage.py` every 2 seconds while the bar is
 mounted (every 1.5 seconds while the details popup is open). CPU load becomes
 available after the second sample because it is calculated from counter deltas.
-The bar indicator renders a chubby 20x18 pixel-art theme-tinted animated cat
-(`bar-cat-walk-0`..`bar-cat-walk-7` 8-frame diagonal walk at `0%–14%` CPU load,
+The bar indicator renders a chubby theme-tinted animated cat
+(`bar-cat-walk-0`..`bar-cat-walk-7` 8-frame feline walk at `0%–14%` CPU load,
 switching to `bar-cat-run-0`..`bar-cat-run-5` 6-frame suspension gallop at
 `15%–100%` along CatWalk's `ceil(5000 / sqrt(cpu + 35) - 400)` ms timing curve,
 falling back to `bar-cat-idle` while CPU telemetry is unavailable): neutral at normal load,

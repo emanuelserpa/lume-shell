@@ -1,3 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="20" height="18" viewBox="0 0 20 18" shape-rendering="crispEdges">
-  <path fill="#ffffff" d="M12 2h1v1h-1zM15 2h1v1h-1zM12 3h4v1h-4zM11 4h6v1h-6zM2 5h2v1h-2zM11 5h7v1h-7zM2 6h2v1h-2zM11 6h6v1h-6zM3 7h2v1h-2zM8 7h8v1h-8zM3 8h13v1h-13zM4 9h12v1h-12zM4 10h12v1h-12zM4 11h12v1h-12zM5 12h10v1h-10zM5 13h3v1h-3zM12 13h3v1h-3zM5 14h3v1h-3zM12 14h3v1h-3zM5 15h2v1h-2zM13 15h2v1h-2zM5 16h2v1h-2zM13 16h2v1h-2z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="22" viewBox="0 0 24 22">
+  <!-- Smooth chubby 8-frame walk 2/7 -->
+  <path fill="#ffffff" d="M16.20 9.56 C13.80 9.11 10.20 9.11 8.60 9.66 C5.80 9.86 5.20 13.26 6.90 15.56 C8.10 16.36 10.50 16.71 15.80 15.76 C18.20 15.66 18.80 11.66 16.20 9.56 Z"/>
+  <path fill="#ffffff" d="M14.30 4.38 L16.00 6.68 C17.00 6.28 18.20 6.28 19.20 6.78 L20.80 4.38 C21.20 4.18 21.70 4.48 21.70 5.08 L22.00 7.98 C22.90 8.98 23.30 10.28 23.00 11.58 C22.70 12.98 21.40 13.88 19.70 13.98 C17.60 14.48 15.00 13.78 13.70 11.68 L13.80 8.08 C13.60 6.88 13.70 5.58 14.00 4.68 C14.10 4.38 14.20 4.28 14.30 4.38 Z"/>
+  <path fill="none" stroke="#ffffff" stroke-width="2.70" stroke-linecap="round" d="M6.60 12.06 C4.40 12.29 3.00 10.16 2.00 7.43"/>
+<path fill="none" stroke="#ffffff" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" d="M7.10 13.06 Q7.50 16.28 9.30 20.10 L9.85 20.10"/>
+  <path fill="none" stroke="#ffffff" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" d="M9.00 13.06 Q7.30 16.28 6.80 20.10 L7.35 20.10"/>
+  <path fill="none" stroke="#ffffff" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" d="M14.50 13.06 Q14.00 15.70 14.50 17.95 L15.05 17.95"/>
+  <path fill="none" stroke="#ffffff" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" d="M16.50 13.06 Q16.10 16.78 16.50 20.10 L17.05 20.10"/>
 </svg>

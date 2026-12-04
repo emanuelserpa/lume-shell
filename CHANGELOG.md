@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.16
+
+- Restore the smooth `24x22` rounded chubby vector cat silhouette while keeping
+  the biomechanically accurate 8-frame walk (`bar-cat-walk-0..7`) and 6-frame
+  suspension gallop (`bar-cat-run-0..5`).
+
 ## 0.2.15
 
 - Upgrade the cat CPU indicator to crisp `20x18` pixel-art MIT sprites with an
