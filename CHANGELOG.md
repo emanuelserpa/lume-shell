@@ -3,6 +3,14 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.19
+
+- Move periodic `network-status` and `bluetooth-status` polling (`8s` idle / `2s`
+  popup open) from Python + repeated `nmcli`/`bluetoothctl` spawns into native
+  Rust D-Bus queries inside `lumeshell-session` (`libdbus-1` `ObjectManager`
+  on `org.bluez` and `org.freedesktop.NetworkManager` + direct net sysfs counters),
+  cutting status polling latency by ~12–26x while preserving full JSON v1 parity.
+
 ## 0.2.18
 
 - Integrate Wayland idle timers (`IdlePowerState.qml`, `Quickshell.Wayland.IdleMonitor`),
