@@ -1,5 +1,6 @@
 module qs.services
 singleton IdleState 1.0 IdleState.qml
+singleton IdlePowerState 1.0 IdlePowerState.qml
 singleton MediaState 1.0 MediaState.qml
 singleton NotificationState 1.0 NotificationState.qml
 singleton BatteryAlertState 1.0 BatteryAlertState.qml

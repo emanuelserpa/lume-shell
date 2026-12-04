@@ -12,7 +12,7 @@ CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-}"
 CURRENT_DESKTOP="${CURRENT_DESKTOP,,}"
 
 if [ -z "$ACTION" ]; then
-    echo "Usage: compositor-dispatch.sh <workspace|window|close-window|submap|display-projection> [args...]" >&2
+    echo "Usage: compositor-dispatch.sh <workspace|window|close-window|submap|display-projection|dpms> [args...]" >&2
     exit 1
 fi
 
@@ -40,6 +40,17 @@ if [[ ":${CURRENT_DESKTOP}:" == *:mango:* ]]; then
                 exec mmsg dispatch "viewcrossmon,$TARGET,$OUTPUT"
             fi
             exec mmsg dispatch "view,$TARGET"
+            ;;
+        dpms)
+            STATE="${2:-on}"
+            if [ "$STATE" != "on" ] && [ "$STATE" != "off" ]; then
+                echo "mango: dpms expects on or off" >&2
+                exit 1
+            fi
+            if command -v wlopm >/dev/null 2>&1; then
+                exec wlopm "--$STATE" '*'
+            fi
+            exit 0
             ;;
         *)
             echo "Unknown action: $ACTION" >&2
@@ -71,6 +82,20 @@ if [ -n "${LABWC_PID:-}" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *labwc* ]]; then
         window)
             echo "labwc: direct window focus unsupported" >&2
             exit 1
+            ;;
+        dpms)
+            STATE="${2:-on}"
+            if [ "$STATE" != "on" ] && [ "$STATE" != "off" ]; then
+                echo "labwc: dpms expects on or off" >&2
+                exit 1
+            fi
+            if command -v wlopm >/dev/null 2>&1; then
+                exec wlopm "--$STATE" '*'
+            fi
+            if command -v wlr-randr >/dev/null 2>&1; then
+                exec wlr-randr --output eDP-1 "--$STATE"
+            fi
+            exit 0
             ;;
         *)
             echo "Unknown action: $ACTION" >&2
@@ -155,6 +180,18 @@ if [[ ":${CURRENT_DESKTOP}:" == *:hyprland:* ]] && command -v hyprctl >/dev/null
                 exit 1
             fi
             exec hyprctl dispatch killwindow "address:$ADDR"
+            ;;
+
+        dpms)
+            STATE="${2:-on}"
+            if [ "$STATE" != "on" ] && [ "$STATE" != "off" ]; then
+                echo "hyprland: dpms expects on or off" >&2
+                exit 1
+            fi
+            if hyprctl dispatch "hl.dsp.dpms({ action = \"$STATE\" })" >/dev/null 2>&1; then
+                exit 0
+            fi
+            exec hyprctl dispatch dpms "$STATE"
             ;;
 
         *)

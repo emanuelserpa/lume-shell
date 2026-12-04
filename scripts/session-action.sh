@@ -31,10 +31,20 @@ is_mango() {
 
 case "$ACTION" in
     lock)
-        if [ -n "${LABWC_PID:-}" ] || [[ ":${CURRENT_DESKTOP}:" == *:labwc:* ]]; then
-            exec hyprlock
-        elif is_mango; then
-            exec hyprlock
+        LUME_BIN="${LUME_SHELL_BIN:-/usr/bin/lume-shell}"
+        if [ -x "$LUME_BIN" ]; then
+            exec "$LUME_BIN" lock
+        fi
+        SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+        LOCKSCREEN_QML="$SCRIPT_DIR/../lockscreen.qml"
+        if [ -r "$LOCKSCREEN_QML" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && command -v quickshell >/dev/null 2>&1; then
+            if flock -n -E 75 "$XDG_RUNTIME_DIR/lume-shell-lock.lock" quickshell --path "$LOCKSCREEN_QML"; then
+                exit 0
+            else
+                rc=$?
+                [ "$rc" -eq 75 ] && exit 0
+                exit "$rc"
+            fi
         fi
         exec loginctl lock-session
         ;;

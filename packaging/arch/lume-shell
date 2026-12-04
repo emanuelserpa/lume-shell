@@ -6,6 +6,7 @@ usage() {
 Uso:
   lume-shell [run] [argumentos do Quickshell]  Inicia a shell
   lume-shell lock                             Bloqueia a sessão com o lockscreen do Lume
+  lume-shell lid <close|open|status>          Gerencia tampa, clamshell e energia da sessão
   lume-shell greeter install [--restart]      Instala a integração opcional do ReGreet
   lume-shell spotlight <comando>              Controla o Spotlight em execução
 
@@ -84,6 +85,27 @@ case "$1" in
       exit 2
     fi
     exec /usr/lib/lume-shell/setup-regreet.sh "$@"
+    ;;
+  lid)
+    shift
+    case "${1:-}" in
+      close)
+        [ "$#" -eq 1 ] || { printf 'Uso: lume-shell lid <close|open|status>\n' >&2; exit 2; }
+        exec /usr/lib/lume-shell/lumeshell-session lid-close
+        ;;
+      open)
+        [ "$#" -eq 1 ] || { printf 'Uso: lume-shell lid <close|open|status>\n' >&2; exit 2; }
+        exec /usr/lib/lume-shell/lumeshell-session lid-open
+        ;;
+      status)
+        [ "$#" -eq 1 ] || { printf 'Uso: lume-shell lid <close|open|status>\n' >&2; exit 2; }
+        exec /usr/lib/lume-shell/lumeshell-session status
+        ;;
+      *)
+        printf 'Uso: lume-shell lid <close|open|status>\n' >&2
+        exit 2
+        ;;
+    esac
     ;;
   spotlight)
     shift

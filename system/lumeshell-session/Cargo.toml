@@ -1,0 +1,12 @@
+[package]
+name = "lumeshell-session"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lume Shell native D-Bus inhibitor, ScreenSaver, lid clamshell, and USB-C unplug helper"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
