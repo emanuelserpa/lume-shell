@@ -3,6 +3,15 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.18
+
+- Integrate Wayland idle timers (`IdlePowerState.qml`, `Quickshell.Wayland.IdleMonitor`),
+  `lume-shell lock` synchronization (`WlSessionLock.secure`), `lumeshell-session`
+  native Rust helper (`libdbus-1` + `NETLINK_KOBJECT_UEVENT` for `handle-lid-switch`,
+  `sleep` delay lock, `org.freedesktop.ScreenSaver`, USB-C unplug suspend, 2s CPU/RAM
+  telemetry stream, sensors, root battery charge watcher, and compositor/session
+  dispatch), and tune the cat CPU pill back to CatWalk's lightweight cadence (~1.6% CPU).
+
 ## 0.2.17
 
 - Center the cat SVG sprites vertically to align pixel-for-pixel with sibling bar
