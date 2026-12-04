@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="22" viewBox="0 0 24 22">
-  <!-- Smooth chubby 6-frame gallop 3/5 -->
-  <path fill="#ffffff" d="M17.00 9.70 C13.90 8.90 10.30 8.90 8.00 9.20 C5.20 9.40 4.60 12.80 6.30 15.10 C7.50 15.90 10.60 16.50 16.60 15.90 C19.00 15.80 19.60 11.80 17.00 9.70 Z"/>
-  <path fill="#ffffff" d="M14.52 4.53 L16.30 6.76 C17.29 6.33 18.48 6.29 19.50 6.75 L21.02 4.30 C21.41 4.08 21.92 4.37 21.94 4.97 L22.34 7.85 C23.28 8.82 23.72 10.11 23.47 11.42 C23.22 12.83 21.95 13.77 20.25 13.93 C18.17 14.50 15.55 13.90 14.18 11.84 L14.15 8.24 C13.91 7.05 13.96 5.75 14.23 4.84 C14.32 4.53 14.42 4.43 14.52 4.53 Z"/>
-  <path fill="none" stroke="#ffffff" stroke-width="2.70" stroke-linecap="round" d="M6.00 11.60 C3.90 10.40 2.50 8.50 1.40 6.40"/>
-<path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M6.40 12.60 Q4.80 15.50 3.40 18.20 L3.95 18.20"/>
-  <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M7.90 12.70 Q6.40 15.90 5.40 18.90 L5.95 18.90"/>
-  <path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M15.30 13.10 Q16.70 16.30 18.20 19.20 L18.75 19.20"/>
-  <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M17.10 13.20 Q18.90 16.60 20.80 20.20 L21.35 20.20"/>
+  <!-- Smooth chubby 12-frame gallop 3/11 -->
+  <g transform="translate(0, -1.25)">
+    <path fill="#ffffff" d="M17.40 8.65 C13.92 8.42 10.32 8.42 7.65 9.00 C4.85 9.20 4.25 12.60 5.95 14.90 C7.15 15.70 10.62 15.74 17.00 14.85 C19.40 14.75 20.00 10.75 17.40 8.65 Z"/>
+    <path fill="#ffffff" d="M15.07 3.60 L16.68 5.97 C17.69 5.60 18.89 5.65 19.87 6.19 L21.56 3.85 C21.97 3.67 22.46 3.99 22.44 4.59 L22.63 7.49 C23.49 8.53 23.84 9.84 23.49 11.13 C23.13 12.52 21.80 13.37 20.10 13.40 C17.98 13.82 15.41 13.02 14.19 10.87 L14.43 7.28 C14.27 6.07 14.42 4.78 14.76 3.89 C14.87 3.59 14.97 3.50 15.07 3.60 Z"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.70" stroke-linecap="round" d="M5.65 11.46 C3.62 10.07 2.28 8.12 1.14 6.01"/>
+    <path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M6.10 12.46 Q4.14 15.61 1.96 18.36 L2.51 18.36"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M7.60 12.51 Q5.69 15.93 3.77 18.84 L4.32 18.84"/>
+    <path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M15.74 12.16 Q18.13 14.51 20.46 16.73 L21.01 16.73"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M17.38 12.04 Q19.84 13.83 22.19 15.38 L22.74 15.38"/>
+  </g>
 </svg>

@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.17
+
+- Center the cat SVG sprites vertically to align pixel-for-pixel with sibling bar
+  icons (`y=18.0` centerline) and increase animation fluidity to 20 walk frames
+  (`bar-cat-walk-0..19`) and 12 spline-interpolated gallop frames
+  (`bar-cat-run-0..11`) down to `16ms` frames while preserving CatWalk's stride cadence.
+
 ## 0.2.16
 
 - Restore the smooth `24x22` rounded chubby vector cat silhouette while keeping

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="22" viewBox="0 0 24 22">
+  <!-- Smooth chubby 12-frame gallop 11/11 -->
+  <g transform="translate(0, -1.25)">
+    <path fill="#ffffff" d="M15.96 9.50 C13.98 7.61 10.38 7.61 9.20 9.73 C6.40 9.93 5.80 13.33 7.50 15.63 C8.70 16.43 10.68 16.22 15.56 15.70 C17.96 15.60 18.56 11.60 15.96 9.50 Z"/>
+    <path fill="#ffffff" d="M13.53 4.54 L15.32 6.78 C16.30 6.34 17.50 6.29 18.52 6.75 L20.03 4.30 C20.42 4.08 20.93 4.36 20.95 4.96 L21.36 7.85 C22.30 8.81 22.75 10.10 22.50 11.41 C22.25 12.82 20.99 13.77 19.29 13.93 C17.21 14.51 14.59 13.91 13.21 11.86 L13.17 8.26 C12.93 7.07 12.98 5.76 13.24 4.85 C13.33 4.55 13.43 4.45 13.53 4.54 Z"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.70" stroke-linecap="round" d="M7.20 12.18 C4.93 11.36 3.32 9.36 1.95 7.32"/>
+    <path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M7.59 13.02 Q9.30 16.51 11.52 19.52 L12.07 19.52"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M9.15 13.02 Q10.96 16.48 13.10 20.15 L13.65 20.15"/>
+    <path fill="none" stroke="#ffffff" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" d="M14.42 12.95 Q13.40 16.11 14.34 18.56 L14.89 18.56"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round" d="M16.17 12.95 Q15.29 16.26 16.39 18.96 L16.94 18.96"/>
+  </g>
+</svg>

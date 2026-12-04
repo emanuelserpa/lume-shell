@@ -1,9 +1,11 @@
 .pragma library
 
 const RUN_THRESHOLD = 15
-const WALK_FRAME_COUNT = 8
-const RUN_FRAME_COUNT = 6
-const MIN_INTERVAL_MS = 30
+const WALK_FRAME_COUNT = 20
+const RUN_FRAME_COUNT = 12
+const BASE_CURVE_FRAMES = 5
+const WALK_CADENCE_SCALE = 1.15
+const MIN_INTERVAL_MS = 16
 
 function modeFor(cpuPercent) {
     const value = Number(cpuPercent)
@@ -26,11 +28,16 @@ function frameCountFor(cpuPercent) {
 }
 
 function intervalMs(cpuPercent) {
-    if (!isRunning(cpuPercent))
+    const mode = modeFor(cpuPercent)
+    if (mode === "idle")
         return 0
     const clamped = Math.max(0, Math.min(100, Number(cpuPercent)))
-    // CatWalk timing curve: calm at low load, fast inverse-sqrt sprint at 100%.
-    return Math.max(MIN_INTERVAL_MS, Math.ceil(5000 / Math.sqrt(clamped + 35) - 400))
+    // CatWalk cadence scaled across higher-resolution 20-frame walk and 12-frame gallop.
+    const catWalkFrameMs = Math.ceil(5000 / Math.sqrt(clamped + 35) - 400)
+    const cycleScale = mode === "walk"
+        ? (BASE_CURVE_FRAMES * WALK_CADENCE_SCALE) / WALK_FRAME_COUNT
+        : BASE_CURVE_FRAMES / RUN_FRAME_COUNT
+    return Math.max(MIN_INTERVAL_MS, Math.ceil(catWalkFrameMs * cycleScale))
 }
 
 function nextFrame(currentFrame, cpuPercent) {
