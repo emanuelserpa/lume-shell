@@ -1,6 +1,9 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.components
+import "../services/CpuRunnerLogic.js" as RunnerLogic
 
 Pill {
     id: root
@@ -17,11 +20,14 @@ Pill {
     readonly property var fanData: sensors.fan ?? ({})
     property double previousTotal: 0
     property double previousIdle: 0
+    property int catFrame: 0
     readonly property int cpuPercent: {
         if (!usageState.result.ok || cpu.percent === null || cpu.percent === undefined)
             return -1
         return Math.max(0, Math.min(100, Math.round(Number(cpu.percent))))
     }
+    readonly property bool catRunning: RunnerLogic.isRunning(root.cpuPercent)
+    readonly property int catIntervalMs: RunnerLogic.intervalMs(root.cpuPercent)
     readonly property string cpuText: cpuPercent >= 0 ? cpuPercent + "%" : "--"
     readonly property color cpuUsageColor: cpuPercent >= 90 ? root.theme.red
                                            : cpuPercent >= 70 ? root.theme.yellow
@@ -31,8 +37,9 @@ Pill {
                                              : "normal"
     readonly property int cpuFrequencyMhz: Number(cpu.frequency_mhz) || 0
 
-    tablerIcon: "bar-cpu"
+    tablerIcon: ""
     iconSize: root.theme.barIconSize
+    implicitWidth: catRunnerBox.width + 10
     textColor: root.theme.surfaceForeground
     iconColor: cpuPercent >= 0 ? root.cpuUsageColor : root.theme.surfaceVariantForeground
     text: ""
@@ -40,6 +47,46 @@ Pill {
     tooltipText: cpuPercent >= 0
         ? "Uso da CPU " + root.cpuUsageLabel + ": " + root.cpuText
         : "Uso da CPU indisponível"
+
+    onCatRunningChanged: {
+        if (!catRunning)
+            catFrame = 0
+    }
+
+    Item {
+        id: catRunnerBox
+        z: 1
+        anchors.centerIn: parent
+        width: Math.round(root.iconSize * 1.4)
+        height: root.iconSize
+
+        TablerIcon {
+            anchors.fill: parent
+            visible: !root.catRunning
+            iconName: "bar-cat-idle"
+            iconColor: root.iconColor
+        }
+
+        Repeater {
+            model: RunnerLogic.FRAME_COUNT
+
+            delegate: TablerIcon {
+                required property int index
+                anchors.fill: parent
+                visible: root.catRunning && root.catFrame === index
+                iconName: "bar-cat-run-" + String(index)
+                iconColor: root.iconColor
+            }
+        }
+    }
+
+    Timer {
+        id: catRunnerTimer
+        interval: Math.max(40, root.catIntervalMs)
+        repeat: true
+        running: root.catRunning && root.theme.qmlAnimationsEnabled
+        onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame)
+    }
 
     mouseArea.onClicked: function(mouse) {
         if (mouse.button === Qt.LeftButton)
@@ -86,7 +133,7 @@ Pill {
             String(root.previousTotal),
             String(root.previousIdle)
         ]
-        interval: detailsPopup.visible ? 2000 : 15000
+        interval: detailsPopup.visible ? 2000 : 3000
 
         onResultChanged: {
             if (!usageState.result.ok)

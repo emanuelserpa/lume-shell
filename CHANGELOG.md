@@ -3,6 +3,13 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.11
+
+- Replace the static CPU pill icon in `bar/SystemMonitor.qml` with a
+  RunCat-style animated cat indicator (`bar-cat-idle` sitting below 10% CPU and
+  `bar-cat-run-0`..`bar-cat-run-4` accelerating monotonically from 10% to 100%
+  via `services/CpuRunnerLogic.js`).
+
 ## 0.2.10
 
 - Keep kernel `deep` sleep selected on both AC and battery in
