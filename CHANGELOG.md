@@ -3,6 +3,12 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.13
+
+- Add a dedicated 4-frame walking animation (`bar-cat-walk-0`..`bar-cat-walk-3`)
+  for low CPU load (`0%–14%`) before switching to the 5-frame running gallop at
+  `15%+`, reserving `bar-cat-idle` only for unavailable telemetry.
+
 ## 0.2.12
 
 - Refine `bar-cat-idle` and `bar-cat-run-0`..`bar-cat-run-4` silhouettes to

@@ -16,11 +16,12 @@ bar and its popup remains reachable from Quick Settings.
 The pill polls `scripts/system-usage.py` every 3 seconds while the bar is
 mounted (every 2 seconds while the details popup is open). CPU load becomes
 available after the second sample because it is calculated from counter deltas.
-The bar indicator renders a theme-tinted running cat (`bar-cat-idle` sitting
-below 10%, `bar-cat-run-0`..`bar-cat-run-4` accelerating monotonically from 10%
-to 100%): neutral at normal load, yellow from 70%, and red from 90%; its
-tooltip gives the exact percentage and label, while the popup shows the other
-metrics.
+The bar indicator renders a theme-tinted animated cat (`bar-cat-walk-0`..`bar-cat-walk-3`
+calmly walking at `0%–14%` CPU load, switching to `bar-cat-run-0`..`bar-cat-run-4`
+and accelerating from `15%` to `100%`, falling back to `bar-cat-idle` while
+CPU telemetry is unavailable): neutral at normal load, yellow from 70%, and red
+from 90%; its tooltip gives the exact percentage and label, while the popup
+shows the other metrics.
 
 The calendar dashboard keeps its holiday pills and does not start telemetry
 polling. `scripts/hardware-sensors.py` discovers temperature and fan sensors in

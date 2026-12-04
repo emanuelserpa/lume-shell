@@ -26,7 +26,8 @@ Pill {
             return -1
         return Math.max(0, Math.min(100, Math.round(Number(cpu.percent))))
     }
-    readonly property bool catRunning: RunnerLogic.isRunning(root.cpuPercent)
+    readonly property string catMode: RunnerLogic.modeFor(root.cpuPercent)
+    readonly property bool catMoving: root.catMode !== "idle"
     readonly property int catIntervalMs: RunnerLogic.intervalMs(root.cpuPercent)
     readonly property string cpuText: cpuPercent >= 0 ? cpuPercent + "%" : "--"
     readonly property color cpuUsageColor: cpuPercent >= 90 ? root.theme.red
@@ -48,10 +49,7 @@ Pill {
         ? "Uso da CPU " + root.cpuUsageLabel + ": " + root.cpuText
         : "Uso da CPU indisponível"
 
-    onCatRunningChanged: {
-        if (!catRunning)
-            catFrame = 0
-    }
+    onCatModeChanged: catFrame = 0
 
     Item {
         id: catRunnerBox
@@ -62,18 +60,30 @@ Pill {
 
         TablerIcon {
             anchors.fill: parent
-            visible: !root.catRunning
+            visible: root.catMode === "idle"
             iconName: "bar-cat-idle"
             iconColor: root.iconColor
         }
 
         Repeater {
-            model: RunnerLogic.FRAME_COUNT
+            model: RunnerLogic.WALK_FRAME_COUNT
 
             delegate: TablerIcon {
                 required property int index
                 anchors.fill: parent
-                visible: root.catRunning && root.catFrame === index
+                visible: root.catMode === "walk" && root.catFrame === index
+                iconName: "bar-cat-walk-" + String(index)
+                iconColor: root.iconColor
+            }
+        }
+
+        Repeater {
+            model: RunnerLogic.RUN_FRAME_COUNT
+
+            delegate: TablerIcon {
+                required property int index
+                anchors.fill: parent
+                visible: root.catMode === "run" && root.catFrame === index
                 iconName: "bar-cat-run-" + String(index)
                 iconColor: root.iconColor
             }
@@ -84,8 +94,8 @@ Pill {
         id: catRunnerTimer
         interval: Math.max(40, root.catIntervalMs)
         repeat: true
-        running: root.catRunning && root.theme.qmlAnimationsEnabled
-        onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame)
+        running: root.catMoving && root.theme.qmlAnimationsEnabled
+        onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame, root.cpuPercent)
     }
 
     mouseArea.onClicked: function(mouse) {
