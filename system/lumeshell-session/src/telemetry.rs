@@ -27,7 +27,7 @@ fn format_one_decimal(val: f64) -> String {
     format!("{rounded:.1}")
 }
 
-fn escape_json(input: &str) -> String {
+pub(crate) fn escape_json(input: &str) -> String {
     let mut out = String::with_capacity(input.len() + 8);
     for ch in input.chars() {
         match ch {

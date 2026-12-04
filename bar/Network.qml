@@ -66,7 +66,7 @@ Item {
     // Dynamic interval: 2s when popup is open for live telemetry, 8s when closed.
     CommandJson {
         id: networkState
-        command: ["python3", Quickshell.shellDir + "/scripts/network-status.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "network-status"]
         interval: popup.visible ? 2000 : 8000
     }
 
@@ -74,8 +74,8 @@ Item {
     CommandJson {
         id: networkScan
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/network-status.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "network-status",
             "--scan"
         ]
         interval: 0

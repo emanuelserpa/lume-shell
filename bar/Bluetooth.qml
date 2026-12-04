@@ -27,8 +27,8 @@ Item {
     CommandJson {
         id: bluetoothState
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/bluetooth-status.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "bluetooth-status"
         ]
         interval: popup.visible ? 2000 : 8000
     }
