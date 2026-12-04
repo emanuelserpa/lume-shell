@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import qs.components
 import qs.services
@@ -64,60 +63,33 @@ Pill {
         height: root.iconSize + 1
         width: Math.round(height * 24 / 22)
 
-        Item {
-            id: catSpriteSource
+        TablerIcon {
             anchors.fill: parent
-            visible: false
+            iconName: RunnerLogic.frameIconName(root.cpuPercent, root.catFrame)
+            iconColor: root.iconColor
+        }
 
-            Image {
-                anchors.fill: parent
-                visible: root.catMode === "idle"
-                source: Qt.resolvedUrl("../assets/tabler/bar-cat-idle.svg")
+        // Pre-warm Qt's pixmap cache so frame transitions stay flicker-free with a single TablerIcon.
+        Repeater {
+            model: [
+                "bar-cat-idle",
+                "bar-cat-walk-0", "bar-cat-walk-1", "bar-cat-walk-2", "bar-cat-walk-3",
+                "bar-cat-walk-4", "bar-cat-walk-5", "bar-cat-walk-6", "bar-cat-walk-7",
+                "bar-cat-run-0", "bar-cat-run-1", "bar-cat-run-2", "bar-cat-run-3",
+                "bar-cat-run-4", "bar-cat-run-5"
+            ]
+
+            delegate: Image {
+                required property string modelData
+                width: 1
+                height: 1
+                visible: false
+                source: Qt.resolvedUrl("../assets/tabler/" + modelData + ".svg")
                 sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
                 sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                smooth: true
             }
-
-            Repeater {
-                model: RunnerLogic.WALK_FRAME_COUNT
-
-                delegate: Image {
-                    required property int index
-                    anchors.fill: parent
-                    visible: root.catMode === "walk" && root.catFrame === index
-                    source: Qt.resolvedUrl("../assets/tabler/bar-cat-walk-" + String(index) + ".svg")
-                    sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
-                    sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    smooth: true
-                }
-            }
-
-            Repeater {
-                model: RunnerLogic.RUN_FRAME_COUNT
-
-                delegate: Image {
-                    required property int index
-                    anchors.fill: parent
-                    visible: root.catMode === "run" && root.catFrame === index
-                    source: Qt.resolvedUrl("../assets/tabler/bar-cat-run-" + String(index) + ".svg")
-                    sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
-                    sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    smooth: true
-                }
-            }
-        }
-
-        MultiEffect {
-            anchors.fill: parent
-            source: catSpriteSource
-            colorization: 1.0
-            colorizationColor: root.iconColor
         }
     }
 
