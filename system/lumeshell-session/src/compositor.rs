@@ -1,4 +1,4 @@
-use crate::sysfs::{is_lume_lock_held, runtime_dir};
+use crate::sysfs::{is_lume_lock_held, is_lume_lock_ready, runtime_dir};
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
@@ -210,20 +210,20 @@ impl Actions for CompositorClient {
     }
 
     fn lock_and_wait_for_sleep(&self) {
-        let already_locked = is_lume_lock_held();
-        self.pause_media_and_lock();
-        if already_locked {
+        if is_lume_lock_ready() {
             return;
         }
+        self.pause_media_and_lock();
 
-        let deadline = Instant::now() + Duration::from_millis(1600);
+        // Wait until WlSessionLock.secure signals that the lock surface is active
+        // on the compositor, staying inside systemd-logind's 5s sleep delay budget.
+        let deadline = Instant::now() + Duration::from_millis(4300);
         while Instant::now() < deadline {
-            if is_lume_lock_held() {
-                // Give Quickshell lock surface a short frame window to commit ext_session_lock_v1.
-                thread::sleep(Duration::from_millis(250));
+            if is_lume_lock_ready() {
+                thread::sleep(Duration::from_millis(80));
                 return;
             }
-            thread::sleep(Duration::from_millis(30));
+            thread::sleep(Duration::from_millis(25));
         }
     }
 

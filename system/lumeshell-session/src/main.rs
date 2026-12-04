@@ -122,6 +122,8 @@ fn main() -> ExitCode {
         "lid-close" | "close" => policy::handle_lid_close(sys.as_ref(), actions.as_ref()),
         "lid-open" | "open" => policy::handle_lid_open(sys.as_ref(), actions.as_ref()),
         "idle-suspend" => policy::handle_idle_suspend(sys.as_ref(), actions.as_ref()),
+        "mark-locked" => sysfs::mark_lock_ready(),
+        "clear-locked" => sysfs::clear_lock_ready(),
         "status" => {
             println!(
                 r#"{{"on_ac":{},"lid_closed":{},"external_drm":{}}}"#,

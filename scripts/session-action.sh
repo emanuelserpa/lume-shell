@@ -47,7 +47,9 @@ case "$ACTION" in
         SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
         LOCKSCREEN_QML="$SCRIPT_DIR/../lockscreen.qml"
         if [ -r "$LOCKSCREEN_QML" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && command -v quickshell >/dev/null 2>&1; then
-            if flock -n -E 75 "$XDG_RUNTIME_DIR/lume-shell-lock.lock" quickshell --path "$LOCKSCREEN_QML"; then
+            if flock -n -E 75 "$XDG_RUNTIME_DIR/lume-shell-lock.lock" \
+                /bin/sh -c 'rm -f "$1/lume-shell-lock.ready" && exec quickshell --path "$2"' \
+                sh "$XDG_RUNTIME_DIR" "$LOCKSCREEN_QML"; then
                 exit 0
             else
                 rc=$?

@@ -83,6 +83,22 @@ pub fn runtime_dir() -> PathBuf {
     PathBuf::from(format!("/run/user/{uid}"))
 }
 
+pub fn lock_ready_path() -> PathBuf {
+    runtime_dir().join("lume-shell-lock.ready")
+}
+
+pub fn mark_lock_ready() {
+    let _ = fs::write(lock_ready_path(), b"1\n");
+}
+
+pub fn clear_lock_ready() {
+    let _ = fs::remove_file(lock_ready_path());
+}
+
+pub fn is_lume_lock_ready() -> bool {
+    is_lume_lock_held() && lock_ready_path().exists()
+}
+
 pub fn is_lume_lock_held() -> bool {
     let lock_path = runtime_dir().join("lume-shell-lock.lock");
     let Ok(file) = fs::File::open(lock_path) else {

@@ -69,7 +69,8 @@ case "$1" in
     fi
 
     if /usr/bin/flock -n -E 75 "$XDG_RUNTIME_DIR/lume-shell-lock.lock" \
-      /usr/bin/quickshell --path "$lockscreen_path"; then
+      /bin/sh -c 'rm -f "$1/lume-shell-lock.ready" && exec /usr/bin/quickshell --path "$2"' \
+      sh "$XDG_RUNTIME_DIR" "$lockscreen_path"; then
       exit 0
     else
       status=$?
