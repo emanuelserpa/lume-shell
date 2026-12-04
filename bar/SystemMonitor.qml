@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 import "../services/CpuRunnerLogic.js" as RunnerLogic
 
 Pill {
@@ -12,7 +13,10 @@ Pill {
     plain: true
     function openPopup() { detailsPopup.visible = true }
 
-    readonly property var usage: usageState.result.data
+    readonly property bool useStreamTelemetry:
+        IdlePowerState.active && IdlePowerState.usagePayload !== null
+    readonly property var usage:
+        useStreamTelemetry ? IdlePowerState.usagePayload : usageState.result.data
     readonly property var cpu: usage.cpu ?? ({})
     readonly property var memory: usage.memory ?? ({})
     readonly property var sensors: sensorState.result.data ?? ({})
@@ -22,7 +26,8 @@ Pill {
     property double previousIdle: 0
     property int catFrame: 0
     readonly property int cpuPercent: {
-        if (!usageState.result.ok || cpu.percent === null || cpu.percent === undefined)
+        const usageOk = useStreamTelemetry || usageState.result.ok
+        if (!usageOk || cpu.percent === null || cpu.percent === undefined)
             return -1
         return Math.max(0, Math.min(100, Math.round(Number(cpu.percent))))
     }
@@ -60,39 +65,37 @@ Pill {
 
         TablerIcon {
             anchors.fill: parent
-            visible: root.catMode === "idle"
-            iconName: "bar-cat-idle"
+            iconName: RunnerLogic.frameIconName(root.cpuPercent, root.catFrame)
             iconColor: root.iconColor
         }
 
+        // Pre-warm Qt's pixmap cache so frame transitions stay flicker-free with a single TablerIcon.
         Repeater {
-            model: RunnerLogic.WALK_FRAME_COUNT
+            model: [
+                "bar-cat-idle",
+                "bar-cat-walk-0", "bar-cat-walk-1", "bar-cat-walk-2", "bar-cat-walk-3",
+                "bar-cat-walk-4", "bar-cat-walk-5", "bar-cat-walk-6", "bar-cat-walk-7",
+                "bar-cat-run-0", "bar-cat-run-1", "bar-cat-run-2", "bar-cat-run-3",
+                "bar-cat-run-4", "bar-cat-run-5"
+            ]
 
-            delegate: TablerIcon {
-                required property int index
-                anchors.fill: parent
-                visible: root.catMode === "walk" && root.catFrame === index
-                iconName: "bar-cat-walk-" + String(index)
-                iconColor: root.iconColor
-            }
-        }
-
-        Repeater {
-            model: RunnerLogic.RUN_FRAME_COUNT
-
-            delegate: TablerIcon {
-                required property int index
-                anchors.fill: parent
-                visible: root.catMode === "run" && root.catFrame === index
-                iconName: "bar-cat-run-" + String(index)
-                iconColor: root.iconColor
+            delegate: Image {
+                required property string modelData
+                width: 1
+                height: 1
+                visible: false
+                source: Qt.resolvedUrl("../assets/tabler/" + modelData + ".svg")
+                sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
+                sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
             }
         }
     }
 
     Timer {
         id: catRunnerTimer
-        interval: Math.max(16, root.catIntervalMs)
+        interval: Math.max(65, root.catIntervalMs)
         repeat: true
         running: root.catMoving && root.theme.qmlAnimationsEnabled
         onTriggered: root.catFrame = RunnerLogic.nextFrame(root.catFrame, root.cpuPercent)
@@ -119,7 +122,7 @@ Pill {
 
     CommandJson {
         id: sensorState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/hardware-sensors.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "sensors"]
         autoStart: detailsPopup.visible
         interval: detailsPopup.visible ? 3000 : 0
     }
@@ -129,7 +132,8 @@ Pill {
         function onVisibleChanged() {
             if (detailsPopup.visible) {
                 sensorState.refresh()
-                usageState.refresh()
+                if (!root.useStreamTelemetry)
+                    usageState.refresh()
             }
         }
     }
@@ -137,13 +141,13 @@ Pill {
     CommandJson {
         id: usageState
         command: [
-            "python3",
-            "-B",
-            Quickshell.shellDir + "/scripts/system-usage.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "usage",
             String(root.previousTotal),
             String(root.previousIdle)
         ]
-        interval: detailsPopup.visible ? 1500 : 2000
+        autoStart: !root.useStreamTelemetry
+        interval: root.useStreamTelemetry ? 0 : (detailsPopup.visible ? 1500 : 2000)
 
         onResultChanged: {
             if (!usageState.result.ok)

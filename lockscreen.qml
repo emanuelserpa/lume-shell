@@ -30,8 +30,13 @@ ShellRoot {
         locked: true
 
         onSecureChanged: {
-            if (secure)
+            if (secure) {
+                Quickshell.execDetached([
+                    Quickshell.shellDir + "/scripts/session-daemon.sh",
+                    "mark-locked"
+                ])
                 authenticationStartDelay.restart()
+            }
         }
 
         LockSessionSurface {
@@ -42,7 +47,19 @@ ShellRoot {
 
     Component.onCompleted: {
         Quickshell.watchFiles = false
-        if (lockController.secure)
+        if (lockController.secure) {
+            Quickshell.execDetached([
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "mark-locked"
+            ])
             authenticationStartDelay.start()
+        }
+    }
+
+    Component.onDestruction: {
+        Quickshell.execDetached([
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "clear-locked"
+        ])
     }
 }

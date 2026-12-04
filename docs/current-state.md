@@ -42,7 +42,7 @@ are not mounted in the current bar.
 | Hardware monitoring | `bar/SystemMonitor.qml`, `bar/SystemMonitorPopup.qml` | [System monitor](guides/system-monitor.md) |
 | Updates | `bar/UpdateControl.qml`, `bar/SystemUpdatePopup.qml`, `services/UpdateState.qml`, `services/UpdateAvailability.js`, `scripts/update_status_json.py`, `scripts/update-log.py` | Arch, AUR, Flatpak, Homebrew, Gear Lever AppImages; result/log recovery |
 | Games and downloads | `scripts/game-status.py`, `launcher/DownloadPanel.qml`, `services/DownloadState.qml` | [Downloads](guides/ytdlp-downloads.md); active games appear in Quick Settings |
-| Lockscreen | `lockscreen.qml`, `lockscreen/LockscreenIsland.qml` | [Lockscreen](guides/lockscreen-prototype.md) |
+| Lockscreen & Idle | `lockscreen.qml`, `lockscreen/LockscreenIsland.qml`, `services/IdlePowerState.qml`, `services/IdlePowerPolicy.js`, `system/lumeshell-session/` | [Lockscreen](guides/lockscreen-prototype.md) |
 | Compositors | `services/CompositorState.qml`, `services/MangoState.qml`, `scripts/compositor-dispatch.sh` | [Integration](setup/compositor-integration.md) |
 | Display projection | `services/DisplayProjectionState.qml`, `scripts/display-projection.py` | [Projection](guides/display-projection.md), currently Hyprland only |
 | Shared UI and helpers | `components/`, `services/CommandResult.js`, `components/CommandActionResult.js`, `services/CommandProcessLifecycle.js` | [Architecture](architecture.md) |

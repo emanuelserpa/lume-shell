@@ -23,3 +23,4 @@ workspaces.json
 *.bundle
 /packaging/arch/src/
 /packaging/arch/pkg/
+/system/lumeshell-session/target/

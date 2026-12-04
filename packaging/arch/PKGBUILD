@@ -33,7 +33,7 @@ optdepends=(
   'greetd-regreet: optional ReGreet login screen integration'
   'cage: Wayland compositor for the ReGreet login screen'
 )
-makedepends=('git' 'tar')
+makedepends=('git' 'tar' 'rust')
 backup=('etc/pam.d/lumeshell-lock' 'etc/pam.d/lumeshell-lock-password')
 install=lume-shell.install
 options=('!strip')
@@ -59,10 +59,18 @@ prepare() {
       --exclude='./.git' --exclude='./.pytest_cache' --exclude='./.cache' \
       --exclude='__pycache__' \
       --exclude='./packaging/arch/src' --exclude='./packaging/arch/pkg' \
+      --exclude='./system/lumeshell-session/target' \
       --exclude='*.pkg.tar.*' --exclude='*.src.tar.*' --exclude='*.bundle' \
       --exclude='./power/cpu-boost.json' --exclude='./state' \
       -cf - . | tar -C "$srcdir/lume-shell" -xf -
   fi
+}
+
+build() {
+  cargo build \
+    --manifest-path "$srcdir/lume-shell/system/lumeshell-session/Cargo.toml" \
+    --release \
+    --offline
 }
 
 package() {
@@ -84,6 +92,8 @@ package() {
   install -Dm755 "$startdir/lume-shell" "$pkgdir/usr/bin/lume-shell"
   install -Dm755 "$startdir/setup-regreet.sh" \
     "$pkgdir/usr/lib/lume-shell/setup-regreet.sh"
+  install -Dm755 "$srcdir/lume-shell/system/lumeshell-session/target/release/lumeshell-session" \
+    "$pkgdir/usr/lib/lume-shell/lumeshell-session"
   install -Dm644 "$root/packaging/arch/greetd/config.toml" \
     "$share/greetd/config.toml"
   install -Dm644 "$root/packaging/arch/greetd/regreet.toml" \
@@ -96,7 +106,7 @@ package() {
     "$pkgdir/usr/lib/lumeshell/lumeshell-cpu-boost"
   install -Dm755 "$root/system/power-profile-privileged" \
     "$pkgdir/usr/lib/lumeshell/lumeshell-power-profile"
-  install -Dm755 "$root/system/battery-charge-limit-privileged" \
+  install -Dm755 "$srcdir/lume-shell/system/lumeshell-session/target/release/lumeshell-session" \
     "$pkgdir/usr/lib/lumeshell/lumeshell-battery-charge-limit"
   install -Dm644 "$root/system/systemd/lumeshell-power-source-policy.service" \
     "$pkgdir/usr/lib/systemd/system/lumeshell-power-source-policy.service"

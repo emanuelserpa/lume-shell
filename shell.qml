@@ -12,6 +12,7 @@ import qs.services
 ShellRoot {
     Component.onCompleted: {
         BatteryAlertState.start()
+        IdlePowerState.start()
         NightLightState.syncSession()
     }
 

@@ -84,8 +84,8 @@ fallback, so generic OSD/bar placement uses the first screen when needed.
 Without the IPC signature, generic workspaces still work when advertised, but
 focused-output placement falls back to the first screen. Mango-specific layout,
 overview and multi-tag semantics still need live-session validation. The
-session action adapter uses `mmsg dispatch quit` for logout and `hyprlock` for
-locking.
+session action adapter uses `mmsg dispatch quit` for logout and `lume-shell lock`
+for locking.
 
 ## Capability matrix
 

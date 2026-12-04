@@ -17,6 +17,15 @@ if [ -z "$ACTION" ]; then
     exit 1
 fi
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${LUME_SESSION_FORCE_SH:-}" != "1" ]; then
+    if [ -x /usr/lib/lume-shell/lumeshell-session ]; then
+        exec /usr/lib/lume-shell/lumeshell-session session "$ACTION"
+    elif [ -x "$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session" ]; then
+        exec "$SCRIPT_DIR/../system/lumeshell-session/target/release/lumeshell-session" session "$ACTION"
+    fi
+fi
+
 has_cmd() {
     command -v "$1" >/dev/null 2>&1
 }
@@ -31,10 +40,22 @@ is_mango() {
 
 case "$ACTION" in
     lock)
-        if [ -n "${LABWC_PID:-}" ] || [[ ":${CURRENT_DESKTOP}:" == *:labwc:* ]]; then
-            exec hyprlock
-        elif is_mango; then
-            exec hyprlock
+        LUME_BIN="${LUME_SHELL_BIN:-/usr/bin/lume-shell}"
+        if [ -x "$LUME_BIN" ]; then
+            exec "$LUME_BIN" lock
+        fi
+        SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+        LOCKSCREEN_QML="$SCRIPT_DIR/../lockscreen.qml"
+        if [ -r "$LOCKSCREEN_QML" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && command -v quickshell >/dev/null 2>&1; then
+            if flock -n -E 75 "$XDG_RUNTIME_DIR/lume-shell-lock.lock" \
+                /bin/sh -c 'rm -f "$1/lume-shell-lock.ready" && exec quickshell --path "$2"' \
+                sh "$XDG_RUNTIME_DIR" "$LOCKSCREEN_QML"; then
+                exit 0
+            else
+                rc=$?
+                [ "$rc" -eq 75 ] && exit 0
+                exit "$rc"
+            fi
         fi
         exec loginctl lock-session
         ;;

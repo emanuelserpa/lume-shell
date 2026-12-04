@@ -1,0 +1,175 @@
+mod compositor;
+mod dbus;
+mod netlink;
+mod policy;
+mod power_policy;
+mod sysfs;
+mod telemetry;
+
+use compositor::CompositorClient;
+use std::env;
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use sysfs::{LinuxSysfs, SystemState};
+
+const PR_SET_PDEATHSIG: i32 = 1;
+const SIGTERM: usize = 15;
+
+fn print_usage() {
+    eprintln!(
+        "\
+lumeshell-session - Lume Shell native session power, telemetry, ScreenSaver, and clamshell helper
+
+USAGE:
+  lumeshell-session daemon                        Run D-Bus inhibitors, ScreenSaver, telemetry, and uevent monitor
+  lumeshell-session lid-close                     Handle laptop lid close (clamshell / lock+dpms / suspend)
+  lumeshell-session lid-open                      Handle laptop lid open (restore internal output / dpms on)
+  lumeshell-session idle-suspend                  Suspend only if currently running on battery
+  lumeshell-session status                        Print current power, lid, and DRM external state as JSON
+  lumeshell-session usage [prev_total prev_idle]  Print CPU and memory usage JSON
+  lumeshell-session sensors                       Print hardware temperature and fan RPM JSON
+  lumeshell-session dispatch <action> [args...]   Dispatch workspace/window/submap/dpms natively
+  lumeshell-session session <action>              Run lock/suspend/logout/reboot/poweroff"
+    );
+}
+
+fn run_daemon(sys: Arc<LinuxSysfs>, actions: Arc<CompositorClient>) -> io::Result<()> {
+    // Exit automatically if the parent lume-shell process terminates or restarts.
+    unsafe {
+        prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
+    }
+
+    dbus::init_threads();
+    let stdout_lock = Arc::new(Mutex::new(io::stdout()));
+    let emit: dbus::EventEmitter = Arc::new(move |line: &str| {
+        if let Ok(mut out) = stdout_lock.lock() {
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+    });
+
+    let sys_emit = Arc::clone(&emit);
+    let sys_actions = Arc::clone(&actions);
+    thread::Builder::new()
+        .name("lume-dbus-system".to_string())
+        .spawn(move || {
+            dbus::run_system_bus_loop(sys_actions, sys_emit);
+        })?;
+
+    let ss_emit = Arc::clone(&emit);
+    thread::Builder::new()
+        .name("lume-dbus-screensaver".to_string())
+        .spawn(move || {
+            dbus::run_screensaver_loop(ss_emit);
+        })?;
+
+    let usage_emit = Arc::clone(&emit);
+    thread::Builder::new()
+        .name("lume-usage-telemetry".to_string())
+        .spawn(move || {
+            let proc_root = Path::new("/proc");
+            let sys_root = Path::new("/sys");
+            let (first_json, mut prev_total, mut prev_idle) =
+                telemetry::usage_json(proc_root, sys_root, 0, 0, Some("usage"));
+            usage_emit(&first_json);
+            loop {
+                thread::sleep(Duration::from_secs(2));
+                let (json, total, idle) =
+                    telemetry::usage_json(proc_root, sys_root, prev_total, prev_idle, Some("usage"));
+                prev_total = total;
+                prev_idle = idle;
+                usage_emit(&json);
+            }
+        })?;
+
+    policy::run_netlink_loop(sys.as_ref(), actions.as_ref(), &|line| emit(line))
+}
+
+fn invoked_as_charge_limit(arg0: &str) -> bool {
+    Path::new(arg0)
+        .file_name()
+        .and_then(|n| n.to_str())
+        == Some("lumeshell-battery-charge-limit")
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().collect();
+    if let Some(arg0) = args.first() {
+        if invoked_as_charge_limit(arg0) {
+            return power_policy::run_charge_limit_cli(&args[1..]);
+        }
+    }
+
+    let Some(cmd) = args.get(1).map(String::as_str) else {
+        print_usage();
+        return ExitCode::from(2);
+    };
+
+    let sys = Arc::new(LinuxSysfs);
+    let actions = Arc::new(CompositorClient);
+
+    match cmd {
+        "daemon" => {
+            if let Err(err) = run_daemon(sys, actions) {
+                eprintln!("lumeshell-session daemon failed: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+        "lid-close" | "close" => policy::handle_lid_close(sys.as_ref(), actions.as_ref()),
+        "lid-open" | "open" => policy::handle_lid_open(sys.as_ref(), actions.as_ref()),
+        "idle-suspend" => policy::handle_idle_suspend(sys.as_ref(), actions.as_ref()),
+        "mark-locked" => sysfs::mark_lock_ready(),
+        "clear-locked" => sysfs::clear_lock_ready(),
+        "status" => {
+            println!(
+                r#"{{"on_ac":{},"lid_closed":{},"external_drm":{}}}"#,
+                sys.is_on_ac(),
+                sys.is_lid_closed(),
+                sys.has_external_drm()
+            );
+        }
+        "usage" => {
+            let prev_total = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let prev_idle = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let (json, _, _) =
+                telemetry::usage_json(Path::new("/proc"), Path::new("/sys"), prev_total, prev_idle, None);
+            println!("{json}");
+        }
+        "sensors" => {
+            println!(
+                "{}",
+                telemetry::sensors_json(Path::new("/sys/class/hwmon"), Path::new("/sys/class/thermal"))
+            );
+        }
+        "dispatch" => match compositor::dispatch_compositor(&args[2..]) {
+            Ok(Some(out)) => print!("{out}"),
+            Ok(None) => {}
+            Err(err) => {
+                eprintln!("{err}");
+                return ExitCode::from(1);
+            }
+        },
+        "session" => {
+            if let Err(err) = compositor::run_session_action(args.get(2).map(String::as_str)) {
+                eprintln!("{err}");
+                return ExitCode::from(1);
+            }
+        }
+        "-h" | "--help" | "help" => print_usage(),
+        other => {
+            eprintln!("unknown subcommand: {other}");
+            print_usage();
+            return ExitCode::from(2);
+        }
+    }
+
+    ExitCode::SUCCESS
+}
+
+extern "C" {
+    fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
+}

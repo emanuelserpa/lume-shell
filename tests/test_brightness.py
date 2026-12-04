@@ -58,6 +58,17 @@ class TestBrightnessContracts(unittest.TestCase):
         self.assertEqual(result["brightness"], 67)
         run.assert_called_once_with(["brightnessctl", "set", "67%"], timeout=12, timeout_code=None)
 
+    def test_dim_and_restore_use_brightnessctl_snapshot_flags(self):
+        with patch.object(action_mod, "run_command", return_value=(0, "", "")) as run:
+            dim_res, dim_code = action_mod.dim_brightness("10")
+            rst_res, rst_code = action_mod.restore_brightness()
+        self.assertEqual(dim_code, 0)
+        self.assertTrue(dim_res["ok"])
+        self.assertEqual(rst_code, 0)
+        self.assertTrue(rst_res["ok"])
+        run.assert_any_call(["brightnessctl", "-s", "set", "10%"], timeout=12, timeout_code=None)
+        run.assert_any_call(["brightnessctl", "-r"], timeout=12, timeout_code=None)
+
 
 if __name__ == "__main__":
     unittest.main()
