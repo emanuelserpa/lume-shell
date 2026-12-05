@@ -139,7 +139,7 @@ PopupWindow {
     // ==========================================
     CommandJson {
         id: brightnessState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/brightness-status.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-status"]
         interval: root.popupOpen ? 2500 : 0
         autoStart: false
         onPayloadChanged: {
@@ -152,7 +152,7 @@ PopupWindow {
 
     CommandJson {
         id: gameState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/game-status.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "game-status"]
         interval: root.popupOpen ? 5000 : 0
         autoStart: false
     }
@@ -173,7 +173,7 @@ PopupWindow {
 
     CommandAction {
         id: brightnessSetAction
-        baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/brightness-action.py"]
+        baseCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action"]
         fallbackError: "Não foi possível alterar o brilho."
     }
 

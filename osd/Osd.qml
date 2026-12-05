@@ -241,8 +241,8 @@ PanelWindow {
     CommandJson {
         id: discoverBacklight
         command: [
-            "python3", "-B",
-            Quickshell.shellDir + "/scripts/brightness-status.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "brightness-status"
         ]
         interval: 0
         onPayloadChanged: {

@@ -46,9 +46,8 @@ Pill {
     CommandJson {
         id: chargeLimitState
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/battery-charge-limit.py",
-            "status"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "battery-charge-limit-status"
         ]
         interval: popup.visible ? 8000 : 0
         autoStart: false
@@ -56,16 +55,15 @@ Pill {
 
     CommandJson {
         id: batteryHealthState
-        command: ["python3", Quickshell.shellDir + "/scripts/battery-health.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "battery-health"]
         autoStart: !root.nativeHealthAvailable
     }
 
     CommandJson {
         id: cpuBoostState
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/cpu-boost.py",
-            "status"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "cpu-boost-status"
         ]
         interval: popup.visible ? 8000 : 0
         autoStart: false

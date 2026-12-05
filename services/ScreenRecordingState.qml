@@ -55,7 +55,7 @@ Item {
 
     CommandJson {
         id: recordingState
-        command: ["python3", Quickshell.shellDir + "/scripts/screen-recording.py", "status"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "recording-status"]
         // Catch recordings started outside Lume without waking the shell too
         // often while idle. UI actions refresh this immediately; while a
         // recording is active, keep the elapsed/status updates responsive.

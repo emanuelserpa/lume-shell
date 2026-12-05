@@ -23,8 +23,8 @@ Item {
     CommandJson {
         id: phoneState
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/kdeconnect-status.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "kdeconnect-status"
         ]
         interval: popup.visible ? 5000 : 15000
     }

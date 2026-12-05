@@ -74,6 +74,17 @@ impl DbusVal {
         }
     }
 
+    pub fn as_i32(&self) -> Option<i32> {
+        match self {
+            DbusVal::I32(v) => Some(*v),
+            DbusVal::Byte(v) => Some(*v as i32),
+            DbusVal::I16(v) => Some(*v as i32),
+            DbusVal::U16(v) => Some(*v as i32),
+            DbusVal::U32(v) => i32::try_from(*v).ok(),
+            _ => None,
+        }
+    }
+
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             DbusVal::U64(v) => Some(*v),
@@ -642,14 +653,22 @@ fn read_dbus_val(iter: *mut DBusMessageIter) -> DbusVal {
 }
 
 impl SystemBus {
-    pub fn connect() -> Result<Self, String> {
+    fn connect_bus(bus_type: c_int) -> Result<Self, String> {
         let mut err: DBusError = unsafe { zeroed() };
         unsafe { dbus_error_init(&mut err) };
-        let conn = unsafe { dbus_bus_get(DBUS_BUS_SYSTEM, &mut err) };
+        let conn = unsafe { dbus_bus_get(bus_type, &mut err) };
         if conn.is_null() {
             return Err(dbus_err_string(&mut err));
         }
         Ok(Self { conn })
+    }
+
+    pub fn connect() -> Result<Self, String> {
+        Self::connect_bus(DBUS_BUS_SYSTEM)
+    }
+
+    pub fn connect_session() -> Result<Self, String> {
+        Self::connect_bus(DBUS_BUS_SESSION)
     }
 
     fn send_and_read(
@@ -733,6 +752,37 @@ impl SystemBus {
                         DBUS_TYPE_STRING,
                         (&mut p as *mut *const c_char).cast::<c_void>(),
                     );
+                }
+            },
+            timeout_ms,
+        )
+    }
+
+    pub fn call_two_bools(
+        &self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        method: &str,
+        arg1: bool,
+        arg2: bool,
+        timeout_ms: i32,
+    ) -> Result<Option<DbusVal>, String> {
+        self.send_and_read(
+            dest,
+            path,
+            iface,
+            method,
+            |iter| {
+                for b in [arg1, arg2] {
+                    let mut v: u32 = u32::from(b);
+                    unsafe {
+                        dbus_message_iter_append_basic(
+                            iter,
+                            DBUS_TYPE_BOOLEAN,
+                            (&mut v as *mut u32).cast::<c_void>(),
+                        );
+                    }
                 }
             },
             timeout_ms,

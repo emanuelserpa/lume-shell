@@ -56,7 +56,7 @@ Pill {
 
     CommandJson {
         id: brightnessState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/brightness-status.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-status"]
         interval: root.changing ? 0 : 2500
         onPayloadChanged: {
             const result = brightnessState.payload ?? ({})
@@ -73,7 +73,7 @@ Pill {
 
     CommandAction {
         id: setAction
-        baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/brightness-action.py"]
+        baseCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action"]
         fallbackError: "Não foi possível alterar o brilho."
         onSucceeded: root.settleSet()
         onFailed: {
