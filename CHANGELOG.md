@@ -3,6 +3,15 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.2.20
+
+- Move `run-bounded` (`CommandJson` process-group/timeout/64 KiB wrapper),
+  `brightness-status`/`brightness-action` (direct `/sys/class/backlight/*`
+  status + control), `kdeconnect-status` (native session D-Bus via `libdbus-1`),
+  `battery-health`, `battery-charge-limit-status`, `cpu-boost-status`,
+  `game-status` (`/proc` Steam scan), and idle `recording-status` into native
+  Rust inside `lumeshell-session`, cutting wrapper/polling latency by ~5.7–79x.
+
 ## 0.2.19
 
 - Move periodic `network-status` and `bluetooth-status` polling (`8s` idle / `2s`
