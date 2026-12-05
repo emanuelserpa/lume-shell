@@ -20,7 +20,7 @@ jobs:
 
       - name: Install validation dependencies
         run: |
-          pacman -Syu --needed --noconfirm git python python-requests python-pillow qt6-declarative
+          pacman -Syu --needed --noconfirm git python python-requests python-pillow qt6-declarative rust dbus
 
       - name: Run offline checks and regression tests
         env:

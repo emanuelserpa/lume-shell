@@ -417,7 +417,11 @@ run_json_helper() {
     stderr_file="$(mktemp)"
 
     local rc=0
-    python3 -B "${cmd[@]}" >"$stdout_file" 2>"$stderr_file" || rc=$?
+    if [[ "${cmd[0]}" == *.py ]]; then
+        python3 -B "${cmd[@]}" >"$stdout_file" 2>"$stderr_file" || rc=$?
+    else
+        "${cmd[@]}" >"$stdout_file" 2>"$stderr_file" || rc=$?
+    fi
 
     # Verify JSON validity via python
     local json_check
@@ -455,15 +459,15 @@ except Exception as e:
 }
 
 if [ "$LIVE_CHECKS" = true ]; then
-    run_json_helper "network-status" scripts/network-status.py
-    run_json_helper "bluetooth-status" scripts/bluetooth-status.py
-    run_json_helper "kdeconnect-status" scripts/kdeconnect-status.py
+    run_json_helper "network-status" scripts/session-daemon.sh network-status
+    run_json_helper "bluetooth-status" scripts/session-daemon.sh bluetooth-status
+    run_json_helper "kdeconnect-status" scripts/session-daemon.sh kdeconnect-status
     run_json_helper "printer-status" scripts/printer-status.py
-    run_json_helper "brightness-status" scripts/brightness-status.py
+    run_json_helper "brightness-status" scripts/session-daemon.sh brightness-status
     run_json_helper "energy-profile" scripts/energy-profile.py status
-    run_json_helper "cpu-boost" scripts/cpu-boost.py status
-    run_json_helper "battery-health" scripts/battery-health.py
-    run_json_helper "hardware-sensors" scripts/hardware-sensors.py
+    run_json_helper "cpu-boost" scripts/session-daemon.sh cpu-boost-status
+    run_json_helper "battery-health" scripts/session-daemon.sh battery-health
+    run_json_helper "hardware-sensors" scripts/session-daemon.sh sensors
     run_json_helper "nightlight-status" scripts/nightlight-manager.py status
     run_json_helper "weather" scripts/weather-fetch.py
     run_json_helper "ytdlp-download" scripts/ytdlp-download.py recent

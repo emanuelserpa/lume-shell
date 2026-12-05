@@ -20,12 +20,12 @@ fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rust_helper="$repo_root/system/lumeshell-session/target/release/lumeshell-session"
-helper_src="$repo_root/system/battery-charge-limit-privileged"
-if [[ -x "$rust_helper" ]]; then
-    helper_src="$rust_helper"
+if [[ ! -x "$rust_helper" ]]; then
+    echo "Compiled lumeshell-session binary not found at $rust_helper; build it with cargo build --release --offline." >&2
+    exit 1
 fi
 install -D -o root -g root -m 0755 \
-    "$helper_src" \
+    "$rust_helper" \
     /usr/lib/lumeshell/lumeshell-battery-charge-limit
 install -D -o root -g root -m 0644 \
     "$repo_root/system/polkit/50-lumeshell-battery-charge-limit.rules" \
