@@ -104,7 +104,7 @@ Item {
     Process {
         id: proc
         command: root.command.length > 0
-            ? ["python3", "-B", Quickshell.shellDir + "/scripts/bounded-command.py",
+            ? [Quickshell.shellDir + "/scripts/session-daemon.sh", "run-bounded",
                String(root.timeoutMs), ...root.command]
             : []
         onStarted: {

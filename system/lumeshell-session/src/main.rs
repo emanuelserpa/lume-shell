@@ -1,5 +1,7 @@
+mod bounded;
 mod compositor;
 mod dbus;
+mod hw;
 mod netlink;
 mod policy;
 mod power_policy;
@@ -35,6 +37,15 @@ USAGE:
   lumeshell-session sensors                       Print hardware temperature and fan RPM JSON
   lumeshell-session network-status [--scan]       Print NetworkManager status JSON via D-Bus
   lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
+  lumeshell-session kdeconnect-status             Print KDE Connect status JSON via session D-Bus
+  lumeshell-session brightness-status             Print active backlight brightness JSON
+  lumeshell-session brightness-action <args...>   Set/dim/restore backlight brightness JSON
+  lumeshell-session battery-health                Print battery health JSON from sysfs
+  lumeshell-session battery-charge-limit-status   Print ThinkPad charge limit JSON from sysfs
+  lumeshell-session cpu-boost-status              Print CPU boost state JSON from sysfs
+  lumeshell-session game-status                   Print running Steam games JSON from /proc
+  lumeshell-session recording-status              Print screen-recording status JSON
+  lumeshell-session run-bounded <ms> <cmd...>     Execute command with deadline and 64 KiB cap
   lumeshell-session dispatch <action> [args...]   Dispatch workspace/window/submap/dpms natively
   lumeshell-session session <action>              Run lock/suspend/logout/reboot/poweroff"
     );
@@ -154,6 +165,53 @@ fn main() -> ExitCode {
         }
         "bluetooth-status" => {
             println!("{}", status::bluetooth_status_json());
+        }
+        "kdeconnect-status" => {
+            println!("{}", hw::kdeconnect_status_json());
+        }
+        "brightness-status" => {
+            println!("{}", hw::brightness_status_json(Path::new("/sys/class/backlight")));
+        }
+        "brightness-action" => {
+            let (json, code) = hw::brightness_action(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "battery-health" => {
+            println!("{}", hw::battery_health_json(Path::new("/sys/class/power_supply")));
+        }
+        "battery-charge-limit-status" => {
+            println!(
+                "{}",
+                hw::battery_charge_limit_status_json(Path::new("/sys/class/power_supply"))
+            );
+        }
+        "cpu-boost-status" => {
+            println!("{}", hw::cpu_boost_status_json(Path::new("/sys")));
+        }
+        "game-status" => {
+            let (proc_root, steamapps) = hw::default_game_paths();
+            println!("{}", hw::game_status_json(&proc_root, &steamapps));
+        }
+        "recording-status" => {
+            let pkg_script = Path::new("/usr/share/lume-shell/scripts/screen-recording.py");
+            let dev_script = env::current_exe().ok().and_then(|exe| {
+                exe.parent()
+                    .and_then(|p| p.parent())
+                    .and_then(|p| p.parent())
+                    .and_then(|p| p.parent())
+                    .map(|p| p.join("scripts/screen-recording.py"))
+            });
+            let fallback = env::var_os("LUMESHELL_SCRIPTS_DIR")
+                .map(|d| Path::new(&d).join("screen-recording.py"))
+                .filter(|p| p.is_file())
+                .or_else(|| dev_script.filter(|p| p.is_file()))
+                .or_else(|| pkg_script.is_file().then(|| pkg_script.to_path_buf()));
+            println!("{}", hw::recording_status_json(fallback.as_deref()));
+        }
+        "run-bounded" => {
+            let code = bounded::exec_bounded(&args[2..]);
+            return ExitCode::from(code.clamp(0, 255) as u8);
         }
         "dispatch" => match compositor::dispatch_compositor(&args[2..]) {
             Ok(Some(out)) => print!("{out}"),

@@ -96,7 +96,7 @@ Item {
                 if (root.dimmedByIdle) {
                     root.dimmedByIdle = false
                     Quickshell.execDetached([
-                        "python3", "-B", Quickshell.shellDir + "/scripts/brightness-action.py", "restore"
+                        Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action", "restore"
                     ])
                 }
             }
@@ -153,13 +153,13 @@ Item {
             if (dimMonitor.isIdle) {
                 root.dimmedByIdle = true
                 Quickshell.execDetached([
-                    "python3", "-B", Quickshell.shellDir + "/scripts/brightness-action.py",
+                    Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action",
                     "dim", String(root.config.dimPercent)
                 ])
             } else if (root.dimmedByIdle) {
                 root.dimmedByIdle = false
                 Quickshell.execDetached([
-                    "python3", "-B", Quickshell.shellDir + "/scripts/brightness-action.py", "restore"
+                    Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action", "restore"
                 ])
             }
         }
