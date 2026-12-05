@@ -4,19 +4,22 @@ import time
 import unittest
 from pathlib import Path
 
-HELPER = Path(__file__).resolve().parent.parent / "scripts" / "bounded-command.py"
+from tests.helpers import session_bin
+
+DAEMON_SH = Path(__file__).resolve().parent.parent / "scripts" / "session-daemon.sh"
 
 
 class BoundedCommandTests(unittest.TestCase):
     def run_helper(self, timeout_ms, *command):
         return subprocess.run(
-            [sys.executable, "-B", str(HELPER), str(timeout_ms), *command],
+            [str(DAEMON_SH), "run-bounded", str(timeout_ms), *command],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=5,
         )
 
     def test_passes_through_bounded_success_output(self):
+        self.assertTrue(Path(session_bin()).is_file())
         result = self.run_helper(
             1000, sys.executable, "-c", "import sys; print('olá'); print('aviso', file=sys.stderr)"
         )

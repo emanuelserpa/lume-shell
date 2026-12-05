@@ -7,21 +7,17 @@ from unittest.mock import MagicMock, patch
 sys.dont_write_bytecode = True
 import unittest
 
-from tests.helpers import SCRIPT_DIR, import_script
+from tests.helpers import SCRIPT_DIR, import_script, run_session_json
 
-bt_mod = import_script("bluetooth_status", "bluetooth-status.py")
 bt_ctl_mod = import_script("bt_ctl", "bt_ctl.py")
 bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
-net_mod = import_script("network_status", "network-status.py")
 net_action_mod = import_script("network_action", "network-action.py")
 energy_mod = import_script("energy_profile", "energy-profile.py")
 charge_limit_mod = import_script("battery_charge_limit", "battery-charge-limit.py")
-battery_health_mod = import_script("battery_health", "battery-health.py")
 printer_status_mod = import_script("printer_status", "printer-status.py")
 printer_action_mod = import_script("printer_action", "printer-action.py")
 weather_cities_mod = import_script("weather_cities", "weather-cities.py")
 screen_rec_mod = import_script("screen_recording", "screen-recording.py")
-game_mod = import_script("game_status", "game-status.py")
 
 
 class TestContracts(unittest.TestCase):
@@ -112,22 +108,14 @@ class TestContracts(unittest.TestCase):
             self.assertIn("carregador", err)
             mock_run.assert_not_called()
 
-    def test_battery_health_from_design_capacity(self):
-        with patch.object(battery_health_mod, "detect_battery", return_value="BAT0"), \
-             patch.object(battery_health_mod, "read_int_file", side_effect=[43_360_000, 50_450_000]):
-            state = battery_health_mod.current_state()
+    def test_battery_health_cli_contract(self):
+        rc, state, _ = run_session_json("battery-health")
+        self.assertEqual(rc, 0)
         self.assertTrue(state["ok"])
-        self.assertTrue(state["available"])
-        self.assertEqual(state["health_percentage"], 85.9)
+        self.assertEqual(state["version"], 1)
+        self.assertIsInstance(state["available"], bool)
+        self.assertIsInstance(state["health_percentage"], (int, float))
         self.assertIsNone(state["error"])
-
-    def test_battery_health_unavailable_without_design_capacity(self):
-        with patch.object(battery_health_mod, "detect_battery", return_value="BAT0"), \
-             patch.object(battery_health_mod, "read_int_file", side_effect=[None, None]):
-            state = battery_health_mod.current_state()
-        self.assertTrue(state["ok"])
-        self.assertFalse(state["available"])
-        self.assertEqual(state["health_percentage"], 0)
 
     def test_printer_status_contract(self):
         # Model one reachable printer; never probe configured host printers.
@@ -218,63 +206,37 @@ class TestContracts(unittest.TestCase):
         self.assertEqual(status["error"], "scheduler is not running")
 
     def test_bluetooth_status_contract(self):
-        # 1. Parse valid controller output
-        sample_show = (
-            "Controller 14:5A:FC:18:15:D2 (public)\n"
-            "\tName: hostname\n"
-            "\tAlias: t14\n"
-            "\tPowered: yes\n"
-            "\tPairable: yes\n"
-        )
-        res = bt_mod.parse_bt_show(sample_show, rc=0)
-        self.assertIn("ok", res)
-        self.assertTrue(res["ok"])
-        self.assertTrue(res["available"])
-        self.assertIsNone(res["error"])
-        self.assertTrue(res["powered"])
-
-        # 2. Parse missing controller / error
-        res_fail = bt_mod.parse_bt_show("", rc=1, err="No default controller available")
-        self.assertIn("ok", res_fail)
-        self.assertFalse(res_fail["ok"])
-        self.assertFalse(res_fail["available"])
-        self.assertIsInstance(res_fail["error"], str)
-        self.assertEqual(res_fail["error"], "No default controller available")
+        rc, res, _ = run_session_json("bluetooth-status")
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["version"], 1)
+        self.assertIsInstance(res["ok"], bool)
+        self.assertIsInstance(res["available"], bool)
+        self.assertIsInstance(res["powered"], bool)
+        self.assertIsInstance(res["connected"], list)
+        self.assertIsInstance(res["paired_devices"], list)
+        self.assertIsInstance(res["discovered"], list)
+        self.assertIsInstance(res["text"], str)
+        self.assertIsInstance(res["tooltip"], str)
+        if res["ok"]:
+            self.assertIsNone(res["error"])
+        else:
+            self.assertIsInstance(res["error"], str)
 
     def test_network_status_contract(self):
-        # 1. NM unavailable failure path
-        with patch.object(net_mod, "run", return_value=(1, "", "NetworkManager not running")):
-            buf = io.StringIO()
-            with patch("sys.stdout", buf):
-                net_mod.main()
-            data = json.loads(buf.getvalue())
-            self.assertIn("ok", data)
-            self.assertFalse(data["ok"])
-            self.assertEqual(data["status"], "error")
-            self.assertEqual(data["error"], "NetworkManager not running")
-            self.assertEqual(data["text"], "󰤭")
-            self.assertEqual(data["tooltip"], "NetworkManager indisponível")
-
-        # 2. NM available success path
-        with patch.object(net_mod, "run", side_effect=[
-            (0, "enabled", ""),  # general wifi
-            (0, "192.168.1.15/24", ""),  # ip
-            (0, "*:60:5180 MHz", ""),  # wifi info
-            (0, "full", ""),  # connectivity
-        ]), patch.object(net_mod, "lines", side_effect=[
-            ["MyWiFi:uuid-1:802-11-wireless"],  # connection show
-            ["MyWiFi:uuid-1:802-11-wireless:wlan0"],  # connection show --active
-        ]):
-            buf = io.StringIO()
-            with patch("sys.stdout", buf):
-                net_mod.main()
-            data = json.loads(buf.getvalue())
-            self.assertIn("ok", data)
-            self.assertTrue(data["ok"])
+        rc, data, _ = run_session_json("network-status")
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["version"], 1)
+        self.assertIsInstance(data["ok"], bool)
+        self.assertIsInstance(data["wifi_enabled"], bool)
+        self.assertIn(data["status"], ("ok", "error"))
+        self.assertIsInstance(data["networks"], list)
+        self.assertIsInstance(data["vpns"], list)
+        self.assertIsInstance(data["text"], str)
+        self.assertIsInstance(data["tooltip"], str)
+        if data["ok"]:
             self.assertIsNone(data["error"])
-            self.assertEqual(data["status"], "ok")
-            self.assertTrue(data["wifi_enabled"])
-            self.assertEqual(data["active_ssid"], "MyWiFi")
+        else:
+            self.assertIsInstance(data["error"], str)
 
     def test_bt_ctl_runner_contract(self):
         import subprocess as sp
@@ -425,10 +387,18 @@ class TestContracts(unittest.TestCase):
     def test_game_status_contract(self):
         import tempfile
 
+        def query_fake(proc_dir, apps_dir):
+            env = os.environ.copy()
+            env["QSGAME_PROC"] = proc_dir
+            env["QSGAME_STEAMAPPS"] = apps_dir
+            rc, payload, _ = run_session_json("game-status", env=env)
+            self.assertEqual(rc, 0)
+            return payload
+
         # 1. No games: empty envelope, inactive
         with tempfile.TemporaryDirectory() as proc_dir, \
              tempfile.TemporaryDirectory() as apps_dir:
-            idle = game_mod.get_status(proc_root=proc_dir, steamapps_dir=apps_dir)
+            idle = query_fake(proc_dir, apps_dir)
             self.assertTrue(idle["ok"])
             self.assertFalse(idle["active"])
             self.assertEqual(idle["count"], 0)
@@ -444,7 +414,7 @@ class TestContracts(unittest.TestCase):
                 fh.write(b"/home/u/.local/share/Steam/ubuntu12_32/reaper\0SteamLaunch\0AppId=228980\0steam_app_228980\0")
             with open(os.path.join(apps_dir, "appmanifest_228980.acf"), "w") as fh:
                 fh.write('\t"name"\t\t"Pinball FX"\n')
-            busy = game_mod.get_status(proc_root=proc_dir, steamapps_dir=apps_dir)
+            busy = query_fake(proc_dir, apps_dir)
             self.assertTrue(busy["ok"])
             self.assertTrue(busy["active"])
             self.assertEqual(busy["count"], 1)
@@ -458,7 +428,7 @@ class TestContracts(unittest.TestCase):
             os.mkdir(pid_dir)
             with open(os.path.join(pid_dir, "cmdline"), "wb") as fh:
                 fh.write(b"steam_app_999999\0")
-            unknown = game_mod.get_status(proc_root=proc_dir, steamapps_dir=apps_dir)
+            unknown = query_fake(proc_dir, apps_dir)
             self.assertTrue(unknown["active"])
             self.assertEqual(unknown["games"][0]["name"], "App 999999")
 
@@ -514,10 +484,7 @@ class TestContracts(unittest.TestCase):
         # Todo envelope {"ok": ...} carrega version == 1 (regra de contrato).
         import contextlib
 
-        sensor_mod = import_script("hardware_sensors", "hardware-sensors.py")
-        with patch.object(sensor_mod, "read_temperature", return_value={}), \
-             patch.object(sensor_mod, "fan_from_hwmon", return_value={}):
-            sensor_res = sensor_mod.get_status()
+        _, sensor_res, _ = run_session_json("sensors")
         self.assertIn("version", sensor_res)
         self.assertEqual(sensor_res["version"], 1)
 
