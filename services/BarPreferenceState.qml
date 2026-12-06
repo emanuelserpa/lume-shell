@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "BarStyle.js" as BarStyle
 
 Item {
     id: root
@@ -9,12 +10,14 @@ Item {
     width: 0
     height: 0
 
+    readonly property var modes: BarStyle.MODES
     property string surface: "islands"
+    readonly property var styleSpec: BarStyle.spec(surface)
     property string error: ""
     property bool loaded: false
 
     function setSurface(value) {
-        if (value !== "islands" && value !== "continuous") return
+        if (!BarStyle.isValidMode(value)) return
         root.surface = value
         if (root.loaded) saveDebounce.restart()
     }
@@ -41,7 +44,7 @@ Item {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (result.ok && (result.surface === "islands" || result.surface === "continuous"))
+                    if (result.ok && BarStyle.isValidMode(result.surface))
                         root.surface = result.surface
                     else if (!result.ok)
                         root.error = String(result.error ?? "Falha ao carregar preferência da barra")

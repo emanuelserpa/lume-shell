@@ -13,7 +13,7 @@ from lume_paths import config_dir, migrate_file
 
 CONFIG_DIR = config_dir()
 CONFIG_FILE = CONFIG_DIR / "bar.json"
-MODES = {"islands", "continuous"}
+MODES = {"islands", "continuous", "omarchy", "transparent", "flat"}
 DEFAULT_MODE = "islands"
 
 
@@ -29,7 +29,7 @@ def read_mode():
 
 def write_mode(mode):
     if mode not in MODES:
-        raise ValueError("modo deve ser 'islands' ou 'continuous'")
+        raise ValueError("modo deve ser 'islands', 'continuous', 'omarchy', 'transparent' ou 'flat'")
     migrate_file(CONFIG_FILE)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     temporary = CONFIG_FILE.with_suffix(".json.tmp")
@@ -50,7 +50,7 @@ def main(argv):
         except (OSError, ValueError) as error:
             print(json.dumps({"ok": False, "version": 1, "error": str(error)}))
             return 1
-    print(json.dumps({"ok": False, "version": 1, "error": "Uso: bar-settings.py [get|set islands|continuous]"}))
+    print(json.dumps({"ok": False, "version": 1, "error": "Uso: bar-settings.py [get|set islands|continuous|omarchy|transparent|flat]"}))
     return 2
 
 
