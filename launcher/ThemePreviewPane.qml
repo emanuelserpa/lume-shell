@@ -203,6 +203,14 @@ Item {
             root.switchStudioSection()
             return
         }
+        if (root.kbZone === "galleryTab") {
+            root.toggleGalleryTab()
+            return
+        }
+        if (root.kbZone === "onlineFilter") {
+            root.onlineFilterMove(1)
+            return
+        }
         if (root.kbZone === "gallery") {
             root.wpActivateSelected()
             return
@@ -506,7 +514,10 @@ Item {
         const hasColors = root.isChameleonActive && root.wallpaperColors.length > 0
         let zones
         if (root.studioSection === "wallpaper") {
-            zones = ["studioTab", "gallery"]
+            zones = ["studioTab", "galleryTab"]
+            if (root.galleryTab === "online")
+                zones.push("onlineFilter")
+            zones.push("gallery")
             if (hasColors)
                 zones.push("colors")
         } else {
@@ -528,7 +539,8 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             root.catIndex = cur >= 0 ? cur : 0
         }
-        if (root.kbZone === "studioTab" || root.kbZone === "gallery" || root.kbZone === "barStyle")
+        if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
+                || root.kbZone === "gallery" || root.kbZone === "barStyle")
             studioFlick.contentY = 0
         else if (root.kbZone === "catalog")
             studioFlick.contentY = Math.max(0, studioFlick.contentHeight - studioFlick.height)
@@ -652,11 +664,55 @@ Item {
         root.galleryTab = tab === "online" ? "online" : "local"
         root.studioSection = "wallpaper"
         root.kbZone = "gallery"
-        if (root.galleryTab === "online"
-                && (WallpaperState.onlineItems ?? []).length === 0
-                && !WallpaperState.onlineLoading) {
-            WallpaperState.fetchOnline(WallpaperState.onlineSource, WallpaperState.onlineQuery, 1)
+        if (root.galleryTab === "online") {
+            const items = WallpaperState.onlineItems ?? []
+            if (items.length === 0 && !WallpaperState.onlineLoading)
+                WallpaperState.fetchOnline(WallpaperState.onlineSource, WallpaperState.onlineQuery, 1)
+            else if (items.length > 0 && (root.onlineIndex < 0 || root.onlineIndex >= items.length))
+                root.onlineIndex = 0
         }
+    }
+
+    function toggleGalleryTab() {
+        root.setGalleryTab(root.galleryTab === "online" ? "local" : "online")
+        root.kbZone = "galleryTab"
+    }
+
+    function onlineFilterMove(delta) {
+        if (root.galleryTab !== "online")
+            return
+        const options = [{ source: "bing", query: "" }].concat(
+            root.onlinePresets.map(function(p) { return { source: "wallhaven", query: p.id } })
+        )
+        let idx = options.findIndex(function(opt) {
+            return opt.source === WallpaperState.onlineSource
+                && (opt.source === "bing" || opt.query === WallpaperState.onlineQuery)
+        })
+        if (idx < 0)
+            idx = 1
+        idx = (idx + delta + options.length) % options.length
+        root.kbZone = "onlineFilter"
+        root.selectOnlineFilter(options[idx].source, options[idx].query, 1)
+    }
+
+    function onlinePageMove(delta) {
+        if (root.studioSection !== "wallpaper" || root.galleryTab !== "online"
+                || WallpaperState.onlineSource !== "wallhaven" || WallpaperState.onlineLoading)
+            return
+        const nextPage = Math.max(1, Math.min(50, WallpaperState.onlinePage + delta))
+        if (nextPage !== WallpaperState.onlinePage)
+            root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, nextPage)
+    }
+
+    function saveOnlineSelected() {
+        if (root.studioSection !== "wallpaper" || root.galleryTab !== "online")
+            return false
+        const online = WallpaperState.onlineItems ?? []
+        const item = online[root.onlineIndex]
+        if (!item || WallpaperState.isWorking || item.downloaded)
+            return false
+        WallpaperState.saveOnline(item.fullUrl, item.filename)
+        return true
     }
 
     function selectOnlineFilter(source, query, page) {
@@ -836,6 +892,13 @@ Item {
                 root.refreshWallpaperColors()
             }
         }
+        function onOnlineChanged() {
+            const items = WallpaperState.onlineItems ?? []
+            if (items.length === 0)
+                root.onlineIndex = 0
+            else
+                root.onlineIndex = GalleryNav.clampIndex(root.onlineIndex, items.length)
+        }
     }
 
     Connections {
@@ -960,8 +1023,8 @@ Item {
                         height: 28
                         radius: 14
                         color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
-                        border.width: 1
-                        border.color: root.themeColors.glassBorderSubtle
+                        border.width: root.kbZone === "galleryTab" ? 2 : 1
+                        border.color: root.kbZone === "galleryTab" ? root.cAccent : root.themeColors.glassBorderSubtle
 
                         Row {
                             id: galleryTabRow
@@ -1526,6 +1589,8 @@ Item {
                             height: 26
                             radius: 13
                             color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.52)
+                            border.width: root.kbZone === "onlineFilter" ? 1 : 0
+                            border.color: root.cAccent
 
                             Row {
                                 id: onlineSrcRow

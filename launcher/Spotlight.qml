@@ -130,6 +130,8 @@ PanelWindow {
     readonly property string actionBarPrimary: {
         if (root.themeMode) {
             return themePane.kbZone === "studioTab" ? "Alternar aba"
+                : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
+                : themePane.kbZone === "onlineFilter" ? "Alternar fonte / filtro"
                 : themePane.kbZone === "catalog" ? "Aplicar tema"
                 : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
@@ -143,6 +145,10 @@ PanelWindow {
     readonly property string themeStudioActionText: {
         if (themePane.kbZone === "studioTab")
             return "Alternar aba"
+        if (themePane.kbZone === "galleryTab")
+            return "Alternar Local / Online"
+        if (themePane.kbZone === "onlineFilter")
+            return "Alternar fonte / filtro"
         if (themePane.kbZone === "gallery")
             return "Aplicar papel de parede"
         if (themePane.kbZone === "barStyle")
@@ -644,6 +650,18 @@ PanelWindow {
                      || event.key === Qt.Key_Return
                      || event.key === Qt.Key_Enter))
             return true
+        if (root.themeMode) {
+            const hasFilterText = String(searchInput.text ?? "").replace(/^:\w*\s*/, "").trim().length > 0
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab || event.key === Qt.Key_F6
+                    || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                    || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+                return true
+            if ((event.key === Qt.Key_Left || event.key === Qt.Key_Right)
+                    && (!hasFilterText
+                        || (searchInput.cursorPosition === searchInput.text.length
+                            && searchInput.selectedText.length === 0)))
+                return true
+        }
         if (event.key === Qt.Key_Escape)
             return true
         if (root.clipboardMode && shift && (event.key === Qt.Key_Delete || event.key === Qt.Key_Back))
@@ -799,6 +817,10 @@ PanelWindow {
         } else if (root.themeMode && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
             if (themePane.kbZone === "studioTab")
                 themePane.switchStudioSection()
+            else if (themePane.kbZone === "galleryTab")
+                themePane.toggleGalleryTab()
+            else if (themePane.kbZone === "onlineFilter")
+                themePane.onlineFilterMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "barStyle")
                 themePane.barStyleMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "glass")
@@ -818,6 +840,8 @@ PanelWindow {
             if (root.themeMode) {
                 if (themePane.kbZone === "studioTab")
                     themePane.enterStudioTab()
+                else if (themePane.kbZone === "galleryTab" || themePane.kbZone === "onlineFilter")
+                    themePane.kbZone = "gallery"
                 else if (themePane.kbZone === "barStyle")
                     themePane.barStyleMove(1)
                 else if (themePane.kbZone === "glass")
@@ -844,6 +868,10 @@ PanelWindow {
             if (root.themeMode) {
                 if (themePane.kbZone === "studioTab")
                     themePane.switchStudioSection()
+                else if (themePane.kbZone === "galleryTab")
+                    themePane.toggleGalleryTab()
+                else if (themePane.kbZone === "onlineFilter")
+                    themePane.onlineFilterMove(-1)
                 else if (themePane.kbZone === "barStyle")
                     themePane.barStyleMove(-1)
                 else if (themePane.kbZone === "glass")
@@ -868,7 +896,9 @@ PanelWindow {
             }
             event.accepted = true
         } else if (event.key === Qt.Key_PageDown) {
-            if (root.results.length > 0) {
+            if (root.themeMode) {
+                themePane.onlinePageMove(1)
+            } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
                 root.selectResultAt(
@@ -877,7 +907,9 @@ PanelWindow {
             }
             event.accepted = true
         } else if (event.key === Qt.Key_PageUp) {
-            if (root.results.length > 0) {
+            if (root.themeMode) {
+                themePane.onlinePageMove(-1)
+            } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
                 root.selectResultAt(
@@ -900,7 +932,9 @@ PanelWindow {
             event.accepted = true
         } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                    && (event.modifiers & Qt.ControlModifier)) {
-            if (actionExecutor.runSecondary(root.selectedResult)) {
+            if (root.themeMode && themePane.saveOnlineSelected()) {
+                event.accepted = true
+            } else if (actionExecutor.runSecondary(root.selectedResult)) {
                 event.accepted = true
             }
         } else if (event.key === Qt.Key_Return
@@ -911,7 +945,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["studioTab", "barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
+                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()
