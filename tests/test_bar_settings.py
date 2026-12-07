@@ -30,11 +30,13 @@ class TestBarSettings(unittest.TestCase):
         self.file.write_text('{"version": 1, "surface": "unknown"}', encoding="utf-8")
         self.assertEqual(bar_settings.read_mode(), "islands")
 
-    def test_continuous_mode_round_trips(self):
-        bar_settings.write_mode("continuous")
-        self.assertEqual(bar_settings.read_mode(), "continuous")
-        self.assertEqual(__import__("json").loads(self.file.read_text()),
-                         {"version": 1, "surface": "continuous"})
+    def test_all_supported_modes_round_trip(self):
+        for mode in ("islands", "continuous", "omarchy", "transparent", "flat"):
+            with self.subTest(mode=mode):
+                bar_settings.write_mode(mode)
+                self.assertEqual(bar_settings.read_mode(), mode)
+                self.assertEqual(__import__("json").loads(self.file.read_text()),
+                                 {"version": 1, "surface": mode})
 
     def test_rejects_unknown_mode(self):
         with self.assertRaises(ValueError):

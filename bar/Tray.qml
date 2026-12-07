@@ -15,7 +15,7 @@ Rectangle {
     visible: trayRow.implicitWidth > 0
     implicitHeight: root.theme ? root.theme.pillHeight : 25
     implicitWidth: trayRow.implicitWidth + (root.plain ? 0 : root.theme.spacingTokens.xxl)
-    radius: root.theme.pillRadius
+    radius: root.theme.barItemRadius
     clip: true
 
     color: root.plain ? "transparent" : root.theme.pillBackground

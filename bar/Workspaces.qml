@@ -75,11 +75,16 @@ Item {
         id: workspaceRefresh
         interval: 50
         repeat: false
+        // Quickshell.Hyprland singleton requires runtime plugin metadata in Qt 6.12+.
+        // qmllint disable unqualified
         onTriggered: Hyprland.refreshWorkspaces()
+        // qmllint enable unqualified
     }
 
     Connections {
+        // qmllint disable unqualified
         target: root.hyprlandActive ? Hyprland : null
+        // qmllint enable unqualified
 
         function onRawEvent(event) {
             if (event.name === "openwindow" || event.name === "closewindow"
@@ -101,7 +106,9 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property var monitor:
+                    // qmllint disable unqualified
                     root.hyprlandActive && root.screen ? Hyprland.monitorFor(root.screen) : null
+                    // qmllint enable unqualified
                 // Keep this as a QML property binding so Quickshell's
                 // activeWorkspaceChanged signal invalidates the highlight.
                 readonly property var activeMonitorWorkspace:
@@ -120,7 +127,9 @@ Item {
                     if (!root.hyprlandActive)
                         return modelData
 
+                    // qmllint disable unqualified
                     const workspaces = Hyprland.workspaces.values
+                    // qmllint enable unqualified
                     for (let i = 0; i < workspaces.length; i++) {
                         if (Number(workspaces[i].id) === workspaceNumber)
                             return workspaces[i]
@@ -145,11 +154,11 @@ Item {
                 width: Math.max(root.theme.barWorkspaceMinWidth,
                                 label.implicitWidth + root.theme.barWorkspaceHorizontalPadding)
                 height: root.theme.pillHeight
-                radius: root.theme.pillRadius
+                radius: root.theme.barItemRadius
                 clip: true
 
                 color: urgent ? root.theme.red
-                              : active ? root.theme.accent
+                              : active && !root.theme.barStyleSpec.underlineActiveWorkspace ? root.theme.accent
                               : root.plain ? "transparent" : root.theme.pillBackground
 
                 border.width: root.plain ? 0 : 1
@@ -157,6 +166,15 @@ Item {
                             : active ? root.theme.accent
                             : hover.containsMouse ? root.theme.pillBorderHover
                             : root.theme.pillBorder
+
+                Rectangle {
+                    visible: root.theme.barStyleSpec.underlineActiveWorkspace && parent.active && !parent.urgent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 2
+                    color: root.theme.accent
+                }
 
                 Behavior on color {
                     enabled: root.theme.qmlAnimationsEnabled
@@ -190,10 +208,12 @@ Item {
                     renderType: Text.NativeRendering
                     text: String(parent.ws?.name ?? parent.ws?.id ?? (parent.workspaceIndex + 1))
                     color: parent.urgent ? root.theme.backgroundOpaque
-                         : parent.active ? root.theme.primaryForeground
+                         : parent.active ? (root.theme.barStyleSpec.underlineActiveWorkspace
+                                            ? root.theme.accent : root.theme.primaryForeground)
                          : hover.containsMouse ? root.theme.accent
                          : (root.theme.isLight ? root.theme.foreground : root.theme.offWhite)
-                    font.family: root.theme.nerdFontFamily
+                    font.family: root.theme.barStyleSpec.monospaceClock
+                                 ? root.theme.monoFontFamily : root.theme.nerdFontFamily
                     font.pixelSize: root.theme.iconTokens.mdPlus
                     font.weight: Font.DemiBold
                     font.hintingPreference: Font.PreferFullHinting

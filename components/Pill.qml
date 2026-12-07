@@ -21,7 +21,7 @@ Rectangle {
 
     implicitHeight: root.theme.pillHeight
     implicitWidth: contentRow.implicitWidth + 10
-    radius: root.theme.pillRadius
+    radius: root.plain ? root.theme.barItemRadius : root.theme.pillRadius
     clip: true
     scale: mouse.pressed && root.theme.qmlAnimationsEnabled ? root.theme.motionPressScale : 1
 

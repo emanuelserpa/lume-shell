@@ -191,12 +191,15 @@ QtObject {
     readonly property int pillHeight: 22
     readonly property int pillRadius: 6
 
-    // Compact top-bar geometry. Keep the reserved height stable for tiling.
-    readonly property int barHeight: 37
-    readonly property int barPanelInset: 3
-    readonly property int barContentHeight: 29
+    // Top-bar geometry and surface style driven by BarPreferenceState so the
+    // bar, exclusive zone, pills, and notification toasts react together.
+    readonly property var barStyleSpec: BarPreferenceState.styleSpec
+    readonly property int barHeight: barStyleSpec.barHeight
+    readonly property int barPanelInset: barStyleSpec.panelInset
+    readonly property int barContentHeight: barIslandHeight - 2
     readonly property int barIslandHeight: barHeight - (barPanelInset * 2)
-    readonly property int barIslandRadius: barIslandHeight / 2
+    readonly property int barIslandRadius: barStyleSpec.cornerRadius
+    readonly property int barItemRadius: barStyleSpec.itemRadius
     readonly property int barIslandPadding: 8
     readonly property int barIslandSpacing: 6
     readonly property int barIslandShadowOffset: 1
@@ -211,7 +214,8 @@ QtObject {
         ? Qt.rgba(1.0, 1.0, 1.0, 0.85)
         : Qt.rgba(surface.r, surface.g, surface.b, 0.50)
 
-    readonly property color barIslandSurface: background
+    readonly property color barDockedSurface: withAlpha(backgroundOpaque, 0.96)
+    readonly property color barIslandSurface: barStyleSpec.docked ? barDockedSurface : background
     readonly property color barIslandBorder: borderPopup
     readonly property color barIslandShadow:
         withAlpha(Qt.darker(backgroundOpaque, 1.35), isLight ? 0.32 : 0.24)

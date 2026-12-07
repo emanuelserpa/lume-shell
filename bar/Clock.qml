@@ -64,7 +64,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDateTime(clock.date, "dd/MM")
-                font.family: root.theme.fontFamily
+                font.family: root.theme.barStyleSpec.monospaceClock ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: root.theme.iconTokens.lg
                 font.weight: Font.DemiBold
                 color: pill.textColor
@@ -78,7 +78,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDateTime(clock.date, "HH:mm")
-                font.family: root.theme.fontFamily
+                font.family: root.theme.barStyleSpec.monospaceClock ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: root.theme.iconTokens.lg
                 font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }

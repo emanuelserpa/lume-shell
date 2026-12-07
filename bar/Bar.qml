@@ -20,7 +20,10 @@ PanelWindow {
             return root.screen.name === MangoState.focusedOutput
             // qmllint enable missing-property
         if (CompositorState.hyprlandNativeEnabled) {
+            // Quickshell.Hyprland singleton requires runtime plugin metadata in Qt 6.12+.
+            // qmllint disable unqualified
             const monitor = Hyprland.monitorFor(root.screen)
+            // qmllint enable unqualified
             if (monitor !== null && monitor !== undefined)
                 return Boolean(monitor.focused)
         }
@@ -53,19 +56,28 @@ PanelWindow {
 
         Rectangle {
             anchors.fill: parent
-            visible: BarPreferenceState.surface === "continuous"
+            visible: barTheme.barStyleSpec.hasBarBackdrop
             radius: barTheme.barIslandRadius
             color: barTheme.barIslandSurface
-            border.width: 1
+            border.width: barTheme.barStyleSpec.bottomHairlineOnly ? 0 : 1
             border.color: barTheme.barIslandBorder
+
+            Rectangle {
+                visible: barTheme.barStyleSpec.bottomHairlineOnly
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: barTheme.borderSubtle
+            }
         }
 
-        BarIslandSurface { theme: barTheme; target: leftIsland; visible: BarPreferenceState.surface === "islands" }
-        BarIslandSurface { theme: barTheme; target: submapIslandSlot; visible: BarPreferenceState.surface === "islands" && submapWidget.visible }
-        BarIslandSurface { theme: barTheme; target: centerCluster; visible: BarPreferenceState.surface === "islands" }
-        BarIslandSurface { theme: barTheme; target: mediaIslandSlot; visible: BarPreferenceState.surface === "islands" && mediaIsland.visible }
-        BarIslandSurface { theme: barTheme; target: statusIslandSlot; visible: BarPreferenceState.surface === "islands" && statusIslandSlot.islandVisible }
-        BarIslandSurface { theme: barTheme; target: rightIsland; visible: BarPreferenceState.surface === "islands" }
+        BarIslandSurface { theme: barTheme; target: leftIsland; visible: barTheme.barStyleSpec.usesIslands }
+        BarIslandSurface { theme: barTheme; target: submapIslandSlot; visible: barTheme.barStyleSpec.usesIslands && submapWidget.visible }
+        BarIslandSurface { theme: barTheme; target: centerCluster; visible: barTheme.barStyleSpec.usesIslands }
+        BarIslandSurface { theme: barTheme; target: mediaIslandSlot; visible: barTheme.barStyleSpec.usesIslands && mediaIsland.visible }
+        BarIslandSurface { theme: barTheme; target: statusIslandSlot; visible: barTheme.barStyleSpec.usesIslands && statusIslandSlot.islandVisible }
+        BarIslandSurface { theme: barTheme; target: rightIsland; visible: barTheme.barStyleSpec.usesIslands }
 
         Row {
             id: leftIsland
