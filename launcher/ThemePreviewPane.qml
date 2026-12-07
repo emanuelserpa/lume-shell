@@ -202,6 +202,12 @@ Item {
             root.wpActivateSelected()
             return
         }
+        if (root.kbZone === "barStyle") {
+            const modes = BarPreferenceState.modes ?? []
+            if (modes.length > 0)
+                BarPreferenceState.setSurface(String(BarPreferenceState.surface || modes[0].id))
+            return
+        }
         if (root.kbZone === "variant") {
             const variants = root.appearanceVariants()
             if (variants.length > 0) {
@@ -232,6 +238,18 @@ Item {
             return
         }
         root.activateStudioPrimary()
+    }
+
+    function barStyleMove(delta) {
+        const modes = BarPreferenceState.modes ?? []
+        if (modes.length === 0 || !BarPreferenceState.loaded)
+            return
+        let index = modes.findIndex(function(mode) { return mode.id === BarPreferenceState.surface })
+        if (index < 0)
+            index = 0
+        index = (index + delta + modes.length) % modes.length
+        BarPreferenceState.setSurface(modes[index].id)
+        root.kbZone = "barStyle"
     }
 
     function glassMove(delta) {
@@ -431,13 +449,16 @@ Item {
     function toggleKbZone(backwards) {
         const hasVariants = root.appearanceVariants().length > 0
         const hasColors = root.isChameleonActive && root.wallpaperColors.length > 0
-        const zones = ["catalog", "gallery"]
+        // Segue a ordem visual de cima para baixo: Wallpaper -> Estilo da barra ->
+        // Estilo (Escuro/Claro/OLED) -> Tom -> Vidro líquido -> Paletas.
+        const zones = ["gallery", "barStyle"]
         if (hasVariants)
             zones.push("variant")
         if (hasColors)
             zones.push("colors")
         if (!root.themeColors.labwcSession)
             zones.push("glass")
+        zones.push("catalog")
         let zoneIndex = zones.indexOf(root.kbZone)
         if (zoneIndex < 0)
             zoneIndex = 0
@@ -448,6 +469,10 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             root.catIndex = cur >= 0 ? cur : 0
         }
+        if (root.kbZone === "gallery")
+            studioFlick.contentY = 0
+        else if (root.kbZone === "catalog")
+            studioFlick.contentY = Math.max(0, studioFlick.contentHeight - studioFlick.height)
     }
 
     function catMove(dx, dy) {
@@ -1059,8 +1084,8 @@ Item {
                 RowLayout {
                     width: parent.width
                     Text {
-                        text: "Estilo da barra"
-                        color: root.cForeground
+                        text: root.kbZone === "barStyle" ? "Estilo da barra · ◀ ▶" : "Estilo da barra"
+                        color: root.kbZone === "barStyle" ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
                         font.weight: Font.DemiBold
@@ -1107,7 +1132,7 @@ Item {
                                     radius: root.themeColors.radiusSm
                                     clip: true
                                     color: root.themeColors.heroBackdropCenter
-                                    border.width: barThumb.selected ? 2 : 1
+                                    border.width: barThumb.selected ? (root.kbZone === "barStyle" ? 3 : 2) : 1
                                     border.color: barThumb.selected
                                                   ? root.cAccent
                                                   : (barThumbHover.hovered ? root.themeColors.glassBorder : root.themeColors.glassBorderSubtle)
@@ -1263,7 +1288,10 @@ Item {
 
                             HoverHandler { id: barThumbHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
-                                onTapped: BarPreferenceState.setSurface(barThumb.modelData.id)
+                                onTapped: {
+                                    root.kbZone = "barStyle"
+                                    BarPreferenceState.setSurface(barThumb.modelData.id)
+                                }
                             }
                         }
                     }
@@ -1318,7 +1346,7 @@ Item {
                                     text: root.appearanceVariants().length > 0
                                           ? "Estilo"
                                           : (ThemeState.currentPalette?.name ?? ThemeState.currentTheme)
-                                    color: root.cSecondary
+                                    color: root.kbZone === "variant" ? root.cAccent : root.cSecondary
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightLabelFontSize
                                     font.weight: Font.DemiBold
@@ -1332,6 +1360,8 @@ Item {
                                     height: 28
                                     radius: root.themeColors.radiusSm
                                     color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.42)
+                                    border.width: root.kbZone === "variant" ? 1 : 0
+                                    border.color: root.cAccent
 
                                     Row {
                                         id: segmentedVariantsRow
@@ -1391,10 +1421,10 @@ Item {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.colorBusy ? "Aplicando…" : "Tom"
-                                    color: root.cMuted
+                                    color: root.kbZone === "colors" ? root.cAccent : root.cMuted
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                    font.weight: Font.Medium
+                                    font.weight: root.kbZone === "colors" ? Font.DemiBold : Font.Medium
                                 }
 
                                 Repeater {
@@ -1503,7 +1533,7 @@ Item {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "Vidro líquido"
-                                color: root.cForeground
+                                color: root.kbZone === "glass" ? root.cAccent : root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
                                 font.weight: Font.DemiBold
