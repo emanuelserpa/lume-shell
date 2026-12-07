@@ -16,6 +16,7 @@ Item {
     signal folderPickerRequested()
     signal folderPickerFinished()
     signal wallpaperSelectionRequested()
+    signal onlineKeywordFocusReleased()
 
     required property var themeColors
     property var selectedItem: null
@@ -40,6 +41,8 @@ Item {
     property int colorActionIndex: 0
     property int appearanceVariantIndex: 0
     property string studioSection: "wallpaper"
+    property string catalogCategoryFilter: "all"
+    property bool syncingKeywordText: false
     property string pendingColorListPath: ""
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
@@ -198,6 +201,18 @@ Item {
     }
 
     function activateStudioPrimary() {
+        if (root.kbZone === "studioTab") {
+            root.switchStudioSection()
+            return
+        }
+        if (root.kbZone === "galleryTab") {
+            root.toggleGalleryTab()
+            return
+        }
+        if (root.kbZone === "onlineFilter") {
+            root.onlineFilterMove(1)
+            return
+        }
         if (root.kbZone === "gallery") {
             root.wpActivateSelected()
             return
@@ -384,7 +399,9 @@ Item {
     }
 
     function catEntries() {
-        const q = String(root.filterText ?? "").replace(/^:\w*\s*/, "").trim().toLowerCase()
+        const q = (root.studioSection === "themes" || root.galleryTab !== "online")
+                  ? String(root.filterText ?? "").replace(/^:\w*\s*/, "").trim().toLowerCase()
+                  : ""
         const themes = (ThemeState.themesList ?? []).filter(function(t) {
             if (t.id === "chameleon-light" || t.id === "chameleon-oled")
                 return false
@@ -392,10 +409,30 @@ Item {
         })
         const familyIds = []
         root.themeFamilies.forEach(function(f) { familyIds.push.apply(familyIds, f.variants) })
+        const matchesCategory = function(isLightEntry) {
+            if (root.catalogCategoryFilter === "light")
+                return isLightEntry
+            if (root.catalogCategoryFilter === "dark")
+                return !isLightEntry
+            return true
+        }
         const singles = themes.filter(function(t) {
-            return familyIds.indexOf(t.id) < 0 && (q.length === 0 || String(t.name ?? "").toLowerCase().includes(q))
+            const isLight = String(t.category ?? "dark") === "light"
+            return familyIds.indexOf(t.id) < 0
+                && matchesCategory(isLight)
+                && (q.length === 0 || String(t.name ?? "").toLowerCase().includes(q))
         })
         const families = root.themeFamilies.filter(function(f) {
+            const hasLight = f.variants.some(function(id) {
+                return String(ThemeState.palettes[id]?.category ?? "dark") === "light"
+            })
+            const hasDark = f.variants.some(function(id) {
+                return String(ThemeState.palettes[id]?.category ?? "dark") !== "light"
+            })
+            if (root.catalogCategoryFilter === "light" && !hasLight)
+                return false
+            if (root.catalogCategoryFilter === "dark" && !hasDark)
+                return false
             if (q.length === 0 || f.name.toLowerCase().includes(q))
                 return true
             return f.variants.some(function(id) {
@@ -446,30 +483,77 @@ Item {
         return true
     }
 
+    function switchStudioSection(targetSection) {
+        const next = targetSection
+                     ? (targetSection === "themes" ? "themes" : "wallpaper")
+                     : (root.studioSection === "wallpaper" ? "themes" : "wallpaper")
+        root.studioSection = next
+        if (next === "wallpaper") {
+            root.wpSyncIndex()
+            root.kbZone = root.kbZone === "studioTab" ? "studioTab" : "gallery"
+        } else {
+            if (root.kbZone !== "studioTab")
+                root.kbZone = "barStyle"
+            if (root.catIndex < 0) {
+                const items = root.catEntries()
+                const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
+                root.catIndex = cur >= 0 ? cur : 0
+            }
+        }
+        studioFlick.contentY = 0
+    }
+
+    function enterStudioTab() {
+        if (root.studioSection === "wallpaper") {
+            root.kbZone = "gallery"
+            return
+        }
+        root.kbZone = "barStyle"
+    }
+
     function toggleKbZone(backwards) {
         const hasVariants = root.appearanceVariants().length > 0
         const hasColors = root.isChameleonActive && root.wallpaperColors.length > 0
-        // Segue a ordem visual de cima para baixo: Wallpaper -> Estilo da barra ->
-        // Estilo (Escuro/Claro/OLED) -> Tom -> Vidro líquido -> Paletas.
-        const zones = ["gallery", "barStyle"]
-        if (hasVariants)
-            zones.push("variant")
-        if (hasColors)
-            zones.push("colors")
-        if (!root.themeColors.labwcSession)
-            zones.push("glass")
-        zones.push("catalog")
+        let zones
+        if (root.studioSection === "wallpaper") {
+            zones = ["studioTab", "galleryTab"]
+            if (root.galleryTab === "online") {
+                zones.push("onlineFilter")
+                if (WallpaperState.onlineSource === "wallhaven")
+                    zones.push("onlineSearch")
+            }
+            zones.push("gallery")
+            if (hasColors)
+                zones.push("colors")
+        } else {
+            zones = ["studioTab", "barStyle"]
+            if (hasVariants)
+                zones.push("variant")
+            if (hasColors)
+                zones.push("colors")
+            if (!root.themeColors.labwcSession)
+                zones.push("glass")
+            zones.push("catalog")
+        }
         let zoneIndex = zones.indexOf(root.kbZone)
         if (zoneIndex < 0)
             zoneIndex = 0
         root.kbZone = zones[(zoneIndex + (backwards ? zones.length - 1 : 1)) % zones.length]
-        root.studioSection = root.kbZone === "gallery" ? "wallpaper" : "themes"
         if (root.kbZone === "catalog" && root.catIndex < 0) {
             const items = root.catEntries()
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             root.catIndex = cur >= 0 ? cur : 0
         }
-        if (root.kbZone === "gallery")
+        if (root.kbZone === "onlineSearch") {
+            Qt.callLater(function() {
+                onlineKeywordInput.forceActiveFocus()
+                onlineKeywordInput.selectAll()
+            })
+        } else if (onlineKeywordInput.activeFocus) {
+            root.onlineKeywordFocusReleased()
+        }
+        if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
+                || root.kbZone === "onlineSearch" || root.kbZone === "gallery" || root.kbZone === "barStyle")
             studioFlick.contentY = 0
         else if (root.kbZone === "catalog")
             studioFlick.contentY = Math.max(0, studioFlick.contentHeight - studioFlick.height)
@@ -495,7 +579,7 @@ Item {
     function catEnsureVisible() {
         if (root.catIndex < 0)
             return
-        const rowH = 52 + root.themeColors.spacingTokens.sm
+        const rowH = 62 + root.themeColors.spacingTokens.sm
         const y = Math.floor(root.catIndex / 3) * rowH
         if (y < themesFlick.contentY)
             themesFlick.contentY = y
@@ -509,12 +593,33 @@ Item {
         return root.activateCatalogEntry(item)
     }
 
+    Timer {
+        id: onlineSearchDebounce
+        interval: 420
+        repeat: false
+        onTriggered: {
+            if (root.studioSection === "wallpaper"
+                    && root.galleryTab === "online"
+                    && WallpaperState.onlineSource === "wallhaven") {
+                const q = String(root.filterText ?? "").replace(/^:\w*\s*/, "").trim()
+                root.selectOnlineFilter("wallhaven", q, 1)
+            }
+        }
+    }
+
     onFilterTextChanged: {
         root.catIndex = -1
         // Opening the mode writes its prefix into the search field. That empty
         // filter must not steal the initial gallery focus; real filter text
-        // intentionally routes navigation to the theme catalog.
+        // searches Wallhaven when in Online mode, or filters themes otherwise.
         const query = String(root.filterText ?? "").replace(/^:\w*\s*/, "").trim()
+        if (root.studioSection === "wallpaper" && root.galleryTab === "online" && WallpaperState.onlineSource === "wallhaven") {
+            root.syncingKeywordText = true
+            onlineKeywordInput.text = query
+            root.syncingKeywordText = false
+            onlineSearchDebounce.restart()
+            return
+        }
         if (query.length > 0) {
             root.kbZone = "catalog"
             root.studioSection = "themes"
@@ -522,6 +627,15 @@ Item {
     }
 
     property int wpIndex: -1
+    property string galleryTab: "local"
+    property int onlineIndex: 0
+    readonly property var onlinePresets: [
+        { id: "", label: "Em alta" },
+        { id: "minimal", label: "Minimal" },
+        { id: "landscape", label: "Paisagem" },
+        { id: "dark", label: "Escuro" },
+        { id: "space", label: "Espaço" }
+    ]
     property var previewQueue: []
     property var activePreviewRequest: null
 
@@ -548,15 +662,128 @@ Item {
 
     function wpSyncIndex() {
         root.wpIndex = GalleryNav.syncIndex(root.wallpaperItems, function(item) { return item.current })
+        root.localStripEnsureVisible()
+    }
+
+    function localStripEnsureVisible() {
+        if (root.wpIndex < 0)
+            return
+        const tileW = 110 + root.themeColors.spacingTokens.xs
+        const x = root.wpIndex * tileW
+        if (x < localStripFlick.contentX)
+            localStripFlick.contentX = x
+        else if (x + tileW > localStripFlick.contentX + localStripFlick.width)
+            localStripFlick.contentX = Math.min(x + tileW - localStripFlick.width, Math.max(0, localStripFlick.contentWidth - localStripFlick.width))
+    }
+
+    function setGalleryTab(tab) {
+        root.galleryTab = tab === "online" ? "online" : "local"
+        root.studioSection = "wallpaper"
+        root.kbZone = "gallery"
+        if (root.galleryTab === "online") {
+            const items = WallpaperState.onlineItems ?? []
+            if (items.length === 0 && !WallpaperState.onlineLoading)
+                WallpaperState.fetchOnline(WallpaperState.onlineSource, WallpaperState.onlineQuery, 1)
+            else if (items.length > 0 && (root.onlineIndex < 0 || root.onlineIndex >= items.length))
+                root.onlineIndex = 0
+        }
+    }
+
+    function toggleGalleryTab() {
+        root.setGalleryTab(root.galleryTab === "online" ? "local" : "online")
+        root.kbZone = "galleryTab"
+    }
+
+    function onlineFilterMove(delta) {
+        if (root.galleryTab !== "online")
+            return
+        const options = [{ source: "bing", query: "" }].concat(
+            root.onlinePresets.map(function(p) { return { source: "wallhaven", query: p.id } })
+        )
+        let idx = options.findIndex(function(opt) {
+            return opt.source === WallpaperState.onlineSource
+                && (opt.source === "bing" || opt.query === WallpaperState.onlineQuery)
+        })
+        if (idx < 0)
+            idx = 1
+        idx = (idx + delta + options.length) % options.length
+        root.kbZone = "onlineFilter"
+        root.selectOnlineFilter(options[idx].source, options[idx].query, 1)
+    }
+
+    function onlinePageMove(delta) {
+        if (root.studioSection !== "wallpaper" || root.galleryTab !== "online"
+                || WallpaperState.onlineSource !== "wallhaven" || WallpaperState.onlineLoading)
+            return
+        const nextPage = Math.max(1, Math.min(50, WallpaperState.onlinePage + delta))
+        if (nextPage !== WallpaperState.onlinePage)
+            root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, nextPage)
+    }
+
+    function saveOnlineSelected() {
+        if (root.studioSection !== "wallpaper" || root.galleryTab !== "online")
+            return false
+        const online = WallpaperState.onlineItems ?? []
+        const item = online[root.onlineIndex]
+        if (!item || WallpaperState.isWorking || item.downloaded)
+            return false
+        WallpaperState.saveOnline(item.fullUrl, item.filename)
+        return true
+    }
+
+    function selectOnlineFilter(source, query, page) {
+        root.onlineIndex = 0
+        onlineFlick.contentY = 0
+        WallpaperState.fetchOnline(source, query, page)
+    }
+
+    function submitOnlineKeyword(query) {
+        const cleaned = String(query ?? "").trim()
+        if (cleaned === WallpaperState.onlineQuery && (WallpaperState.onlineItems ?? []).length > 0)
+            return
+        root.selectOnlineFilter("wallhaven", cleaned, 1)
+    }
+
+    function onlineEnsureVisible() {
+        const items = WallpaperState.onlineItems ?? []
+        if (root.onlineIndex < 0 || root.onlineIndex >= items.length)
+            return
+        const rowH = 112 + root.themeColors.spacingTokens.sm
+        const y = Math.floor(root.onlineIndex / 3) * rowH
+        if (y < onlineFlick.contentY)
+            onlineFlick.contentY = y
+        else if (y + rowH > onlineFlick.contentY + onlineFlick.height)
+            onlineFlick.contentY = Math.min(y + rowH - onlineFlick.height, Math.max(0, onlineFlick.contentHeight - onlineFlick.height))
     }
 
     function wpMove(d) {
+        root.wpMoveGrid(d, 0)
+    }
+
+    function wpMoveGrid(dx, dy) {
+        if (root.galleryTab === "online") {
+            const online = WallpaperState.onlineItems ?? []
+            if (online.length === 0)
+                return
+            root.studioSection = "wallpaper"
+            if (dx !== 0 && dy === 0 && (root.onlineIndex < 0 || root.onlineIndex >= online.length))
+                root.onlineIndex = 0
+            else if (dy !== 0)
+                root.onlineIndex = GalleryNav.gridMove(Math.max(0, root.onlineIndex), online.length, 3, dx, dy)
+            else
+                root.onlineIndex = GalleryNav.linearMove(root.onlineIndex, online.length, dx)
+            root.kbZone = "gallery"
+            root.onlineEnsureVisible()
+            return
+        }
         const items = root.wallpaperItems
         if (items.length === 0)
             return
+        const delta = dx !== 0 ? dx : dy
         root.studioSection = "wallpaper"
-        root.wpIndex = GalleryNav.linearMove(root.wpIndex, items.length, d)
+        root.wpIndex = GalleryNav.linearMove(root.wpIndex, items.length, delta)
         root.kbZone = "gallery"
+        root.localStripEnsureVisible()
     }
 
     function wpCarouselOffset(index) {
@@ -572,6 +799,14 @@ Item {
     }
 
     function wpActivateSelected() {
+        if (root.galleryTab === "online") {
+            const online = WallpaperState.onlineItems ?? []
+            const item = online[root.onlineIndex]
+            if (!item || WallpaperState.isWorking)
+                return false
+            WallpaperState.applyOnline(item.fullUrl, item.filename)
+            return true
+        }
         const items = root.wallpaperItems
         const item = items[root.wpIndex]
         if (!item)
@@ -680,6 +915,13 @@ Item {
                 root.refreshWallpaperColors()
             }
         }
+        function onOnlineChanged() {
+            const items = WallpaperState.onlineItems ?? []
+            if (items.length === 0)
+                root.onlineIndex = 0
+            else
+                root.onlineIndex = GalleryNav.clampIndex(root.onlineIndex, items.length)
+        }
     }
 
     Connections {
@@ -729,62 +971,407 @@ Item {
         Column {
             id: studioColumn
             width: parent.width
-            spacing: root.themeColors.spacingTokens.md
+            spacing: root.themeColors.spacingTokens.sm
 
             // =================================================================
-            // 1. HERO STAGE: CARROSSEL INTERATIVO DE WALLPAPER + SHELL OVERLAY
+            // 0. CABEÇALHO UNIFICADO: [ Wallpapers | Temas & Barra ] + CONTEXTO
             // =================================================================
-            Rectangle {
-                id: heroStage
+            RowLayout {
+                id: studioHeaderRow
                 width: parent.width
-                height: 158
-                radius: root.themeColors.radiusLg
-                color: root.kbZone === "gallery"
-                       ? root.themeColors.glassCardSurface
-                       : "transparent"
-                border.width: root.kbZone === "gallery" ? 2 : 0
-                border.color: root.cAccent
-                clip: true
+                height: 32
+                spacing: root.themeColors.spacingTokens.sm
 
-                Item {
-                    id: coverFlow
-                    anchors.fill: parent
-                    anchors.margins: 6
+                // Segmented Control Principal: Wallpapers | Temas & Barra
+                Rectangle {
+                    width: studioTabRow.implicitWidth + 6
+                    height: 30
+                    radius: 15
+                    color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                    border.width: root.kbZone === "studioTab" ? 2 : 1
+                    border.color: root.kbZone === "studioTab" ? root.cAccent : root.themeColors.glassBorderSubtle
 
-                    Repeater {
-                        model: root.wallpaperItems
+                    Row {
+                        id: studioTabRow
+                        anchors.centerIn: parent
+                        spacing: 2
 
-                        delegate: Rectangle {
-                            id: wallpaperDelegate
-                            required property var modelData
-                            required property int index
+                        Repeater {
+                            model: [
+                                { id: "wallpaper", label: "Wallpapers" },
+                                { id: "themes", label: "Temas & Barra" }
+                            ]
+                            delegate: Rectangle {
+                                id: studioTabBtn
+                                required property var modelData
+                                readonly property bool selected: root.studioSection === modelData.id
+                                width: studioTabLabel.implicitWidth + 18
+                                height: 24
+                                radius: 12
+                                color: selected
+                                       ? root.themeColors.surfaceElevated
+                                       : (studioTabHov.hovered ? root.cCardHover : "transparent")
+                                border.width: selected ? 1 : 0
+                                border.color: root.themeColors.glassBorderSubtle
 
-                            readonly property int flowOffset: root.wpCarouselOffset(index)
-                            readonly property int wallpaperIndex: index
-                            readonly property var wallpaper: modelData
-                            readonly property bool needsPreview: /\.(webp|avif|jxl)$/i.test(String(wallpaper?.path ?? ""))
-                            readonly property real distance: Math.abs(flowOffset)
-                            readonly property real cardScale: distance === 0 ? 1.0 : (distance === 1 ? 0.78 : 0.60)
-                            readonly property real cardRotation: flowOffset === 0 ? 0 : -flowOffset * 16
-                            property string previewSource: ""
+                                Text {
+                                    id: studioTabLabel
+                                    anchors.centerIn: parent
+                                    text: studioTabBtn.modelData.label
+                                    color: studioTabBtn.selected ? root.cForeground : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    font.weight: studioTabBtn.selected ? Font.DemiBold : Font.Medium
+                                }
 
-                            width: 304
-                            height: 156
-                            x: coverFlow.width / 2 - width / 2 + flowOffset * 205
-                            y: (coverFlow.height - height) / 2 + distance * 3
-                            scale: cardScale
-                            rotation: cardRotation
-                            z: 20 - distance
-                            opacity: distance === 0 ? 1.0 : (distance === 1 ? 0.68 : 0.32)
-                            visible: Math.abs(flowOffset) <= 2 && wallpaper !== null
-                            transformOrigin: Item.Center
-                            radius: root.themeColors.radiusMd
-                            clip: true
-                            color: root.themeColors.surface
-                            border.width: wallpaperDelegate.wallpaper?.current ? 2 : (flowOffset === 0 ? 2 : 1)
-                            border.color: wallpaperDelegate.wallpaper?.current
-                                          ? root.themeColors.green
-                                          : (flowOffset === 0 ? root.cAccent : root.cBorder)
+                                HoverHandler { id: studioTabHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: root.switchStudioSection(studioTabBtn.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                // Controles contextuais da aba Wallpapers
+                Row {
+                    visible: root.studioSection === "wallpaper"
+                    spacing: 6
+
+                    // Segmented Local | Online
+                    Rectangle {
+                        width: galleryTabRow.implicitWidth + 4
+                        height: 28
+                        radius: 14
+                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                        border.width: root.kbZone === "galleryTab" ? 2 : 1
+                        border.color: root.kbZone === "galleryTab" ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                        Row {
+                            id: galleryTabRow
+                            anchors.centerIn: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: [
+                                    { id: "local", label: "Local" },
+                                    { id: "online", label: "Online" }
+                                ]
+                                delegate: Rectangle {
+                                    id: galleryTabBtn
+                                    required property var modelData
+                                    readonly property bool selected: root.galleryTab === modelData.id
+                                    width: galleryTabLabel.implicitWidth + 14
+                                    height: 22
+                                    radius: 11
+                                    color: selected
+                                           ? root.themeColors.surfaceElevated
+                                           : (galleryTabHov.hovered ? root.cCardHover : "transparent")
+
+                                    Text {
+                                        id: galleryTabLabel
+                                        anchors.centerIn: parent
+                                        text: galleryTabBtn.modelData.label
+                                        color: galleryTabBtn.selected ? root.cForeground : root.cMuted
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                        font.weight: galleryTabBtn.selected ? Font.DemiBold : Font.Medium
+                                    }
+                                    HoverHandler { id: galleryTabHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: root.setGalleryTab(galleryTabBtn.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Paginação ‹ Pág › (Wallhaven)
+                    Rectangle {
+                        visible: root.galleryTab === "online" && WallpaperState.onlineSource === "wallhaven"
+                        width: pagePillRow.implicitWidth + 6
+                        height: 28
+                        radius: 14
+                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                        border.width: 1
+                        border.color: root.themeColors.glassBorderSubtle
+
+                        Row {
+                            id: pagePillRow
+                            anchors.centerIn: parent
+                            spacing: 2
+
+                            Rectangle {
+                                id: prevPageBtn
+                                readonly property bool canGoBack: WallpaperState.onlinePage > 1 && !WallpaperState.onlineLoading
+                                width: 20
+                                height: 22
+                                radius: 11
+                                color: canGoBack && prevPageHov.hovered ? root.cCardHover : "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "‹"
+                                    color: prevPageBtn.canGoBack ? root.cForeground : root.cMuted
+                                    opacity: prevPageBtn.canGoBack ? 1.0 : 0.40
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+                                }
+                                HoverHandler { id: prevPageHov; cursorShape: prevPageBtn.canGoBack ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler {
+                                    enabled: prevPageBtn.canGoBack
+                                    onTapped: root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, WallpaperState.onlinePage - 1)
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: String(WallpaperState.onlinePage)
+                                color: root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
+                                width: 16
+                            }
+
+                            Rectangle {
+                                id: nextPageBtn
+                                readonly property bool canGoNext: !WallpaperState.onlineLoading && WallpaperState.onlinePage < 50
+                                width: 20
+                                height: 22
+                                radius: 11
+                                color: canGoNext && nextPageHov.hovered ? root.cCardHover : "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "›"
+                                    color: nextPageBtn.canGoNext ? root.cAccent : root.cMuted
+                                    opacity: nextPageBtn.canGoNext ? 1.0 : 0.40
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+                                }
+                                HoverHandler { id: nextPageHov; cursorShape: nextPageBtn.canGoNext ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler {
+                                    enabled: nextPageBtn.canGoNext
+                                    onTapped: root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, WallpaperState.onlinePage + 1)
+                                }
+                            }
+                        }
+                    }
+
+                    // Recarregar (Bing)
+                    Rectangle {
+                        visible: root.galleryTab === "online" && WallpaperState.onlineSource === "bing"
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: refreshBingHov.hovered ? root.cCardHover : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                        border.width: 1
+                        border.color: refreshBingHov.hovered ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰑐"
+                            color: root.cAccent
+                            font.family: root.themeColors.nerdFontFamily
+                            font.pixelSize: root.themeColors.spotlightBodyFontSize
+                        }
+                        HoverHandler { id: refreshBingHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            enabled: !WallpaperState.onlineLoading
+                            onTapped: root.selectOnlineFilter("bing", "", 1)
+                        }
+                    }
+
+                    // Pasta e Aleatório (Local)
+                    Rectangle {
+                        visible: root.galleryTab === "local"
+                        width: folderBtnRow.implicitWidth + 14
+                        height: 28
+                        radius: 14
+                        color: folderHov.hovered ? root.cCardHover : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                        border.width: 1
+                        border.color: folderHov.hovered ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                        Row {
+                            id: folderBtnRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰉋"
+                                color: root.cAccent
+                                font.family: root.themeColors.nerdFontFamily
+                                font.pixelSize: root.themeColors.spotlightBodyFontSize
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Pasta"
+                                color: root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                font.weight: Font.Medium
+                            }
+                        }
+                        HoverHandler { id: folderHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                if (!wpFolderProc.running && !folderPickerDelay.running) {
+                                    root.folderPickerRequested()
+                                    folderPickerDelay.start()
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.galleryTab === "local"
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: randHov.hovered ? root.cCardHover : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                        border.width: 1
+                        border.color: randHov.hovered ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰑐"
+                            color: root.cAccent
+                            font.family: root.themeColors.nerdFontFamily
+                            font.pixelSize: root.themeColors.spotlightBodyFontSize
+                        }
+                        HoverHandler { id: randHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: WallpaperState.randomWallpaper()
+                        }
+                    }
+                }
+
+                // Filtro de categoria na aba Temas & Barra (Todos | Escuros | Claros)
+                Rectangle {
+                    visible: root.studioSection === "themes"
+                    width: catFilterRow.implicitWidth + 4
+                    height: 28
+                    radius: 14
+                    color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                    border.width: 1
+                    border.color: root.themeColors.glassBorderSubtle
+
+                    Row {
+                        id: catFilterRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { id: "all", label: "Todos" },
+                                { id: "dark", label: "Escuros" },
+                                { id: "light", label: "Claros" }
+                            ]
+                            delegate: Rectangle {
+                                id: catFilterBtn
+                                required property var modelData
+                                readonly property bool selected: root.catalogCategoryFilter === modelData.id
+                                width: catFilterLabel.implicitWidth + 14
+                                height: 22
+                                radius: 11
+                                color: selected
+                                       ? root.themeColors.surfaceElevated
+                                       : (catFilterHov.hovered ? root.cCardHover : "transparent")
+
+                                Text {
+                                    id: catFilterLabel
+                                    anchors.centerIn: parent
+                                    text: catFilterBtn.modelData.label
+                                    color: catFilterBtn.selected ? root.cForeground : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    font.weight: catFilterBtn.selected ? Font.DemiBold : Font.Medium
+                                }
+                                HoverHandler { id: catFilterHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: {
+                                        root.catalogCategoryFilter = catFilterBtn.modelData.id
+                                        root.catIndex = -1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // 1. ABA WALLPAPERS (ESPAÇO AMPLO PARA LOCAL + ONLINE)
+            // =================================================================
+            Column {
+                id: wallpaperSectionColumn
+                visible: root.studioSection === "wallpaper"
+                width: parent.width
+                spacing: root.themeColors.spacingTokens.sm
+
+                Rectangle {
+                    id: heroStage
+                    width: parent.width
+                    height: root.galleryTab === "online" ? 416 : 262
+                    radius: root.themeColors.radiusLg
+                    color: root.galleryTab === "online"
+                           ? root.themeColors.glassPanelSurface
+                           : (root.kbZone === "gallery" ? root.themeColors.glassCardSurface : "transparent")
+                    border.width: root.kbZone === "gallery" ? 2 : (root.galleryTab === "online" ? 1 : 0)
+                    border.color: root.kbZone === "gallery" ? root.cAccent : root.themeColors.glassBorderSubtle
+                    clip: true
+
+                    Behavior on height {
+                        enabled: root.themeColors.qmlAnimationsEnabled
+                        NumberAnimation { duration: root.themeColors.motionFast; easing.type: root.themeColors.motionEasing }
+                    }
+
+                    Item {
+                        id: coverFlow
+                        visible: root.galleryTab === "local"
+                        anchors.fill: parent
+                        anchors.margins: 8
+
+                        Repeater {
+                            model: root.wallpaperItems
+
+                            delegate: Rectangle {
+                                id: wallpaperDelegate
+                                required property var modelData
+                                required property int index
+
+                                readonly property int flowOffset: root.wpCarouselOffset(index)
+                                readonly property int wallpaperIndex: index
+                                readonly property var wallpaper: modelData
+                                readonly property bool needsPreview: /\.(webp|avif|jxl)$/i.test(String(wallpaper?.path ?? ""))
+                                readonly property real distance: Math.abs(flowOffset)
+                                readonly property real cardScale: distance === 0 ? 1.0 : (distance === 1 ? 0.78 : 0.60)
+                                readonly property real cardRotation: flowOffset === 0 ? 0 : -flowOffset * 14
+                                property string previewSource: ""
+
+                                width: 416
+                                height: 234
+                                x: coverFlow.width / 2 - width / 2 + flowOffset * 265
+                                y: (coverFlow.height - height) / 2 + distance * 4
+                                scale: cardScale
+                                rotation: cardRotation
+                                z: 20 - distance
+                                opacity: distance === 0 ? 1.0 : (distance === 1 ? 0.68 : 0.30)
+                                visible: Math.abs(flowOffset) <= 2 && wallpaper !== null
+                                transformOrigin: Item.Center
+                                radius: root.themeColors.radiusMd
+                                clip: true
+                                color: root.themeColors.surface
+                                border.width: wallpaperDelegate.wallpaper?.current ? 2 : (flowOffset === 0 ? 2 : 1)
+                                border.color: wallpaperDelegate.wallpaper?.current
+                                              ? root.themeColors.green
+                                              : (flowOffset === 0 ? root.cAccent : root.cBorder)
 
                             Behavior on x { enabled: root.themeColors.qmlAnimationsEnabled; NumberAnimation { duration: root.themeColors.motionLayout; easing.type: root.themeColors.motionEasing } }
                             Behavior on y { enabled: root.themeColors.qmlAnimationsEnabled; NumberAnimation { duration: root.themeColors.motionLayout; easing.type: root.themeColors.motionEasing } }
@@ -1002,77 +1589,773 @@ Item {
                     }
                 }
 
-                // Controles flutuantes discretos no canto superior direito do Hero Stage
-                Row {
-                    z: 40
-                    anchors.top: parent.top
-                    anchors.right: parent.right
+                // Catálogo online sem burocracia (Wallhaven + Bing)
+                Column {
+                    visible: root.galleryTab === "online"
+                    anchors.fill: parent
                     anchors.margins: 10
-                    spacing: 6
+                    anchors.topMargin: 8
+                    spacing: 8
 
-                    Rectangle {
-                        width: folderBtnRow.implicitWidth + 14
+                    // Barra superior de provedor + filtros rápidos (toda a largura livre agora que os controles foram pro cabeçalho)
+                    Row {
+                        id: topOnlineBar
+                        width: parent.width
                         height: 26
-                        radius: 13
-                        color: folderHov.hovered ? root.cCardHover : root.themeColors.backgroundOpaque
-                        opacity: 0.90
-                        border.width: 1
-                        border.color: folderHov.hovered ? root.cAccent : root.cBorder
+                        spacing: 6
+                        clip: true
 
-                        Row {
-                            id: folderBtnRow
-                            anchors.centerIn: parent
-                            spacing: 5
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰉋"
-                                color: root.cAccent
-                                font.family: root.themeColors.nerdFontFamily
-                                font.pixelSize: root.themeColors.spotlightBodyFontSize
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Pasta"
-                                color: root.cSecondary
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                font.weight: Font.Medium
+                        // Segmented Wallhaven | Bing
+                        Rectangle {
+                            id: onlineSrcSwitch
+                            width: onlineSrcRow.implicitWidth + 4
+                            height: 26
+                            radius: 13
+                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.52)
+                            border.width: root.kbZone === "onlineFilter" ? 1 : 0
+                            border.color: root.cAccent
+
+                            Row {
+                                id: onlineSrcRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "wallhaven", label: "Wallhaven" },
+                                        { id: "bing", label: "Bing" }
+                                    ]
+                                    delegate: Rectangle {
+                                        id: onlineSrcBtn
+                                        required property var modelData
+                                        readonly property bool selected: WallpaperState.onlineSource === modelData.id
+                                        width: onlineSrcLabel.implicitWidth + 14
+                                        height: 22
+                                        radius: 11
+                                        color: selected
+                                               ? root.themeColors.surfaceElevated
+                                               : (onlineSrcHov.hovered ? root.cCardHover : "transparent")
+                                        border.width: selected ? 1 : 0
+                                        border.color: root.themeColors.glassBorderSubtle
+
+                                        Text {
+                                            id: onlineSrcLabel
+                                            anchors.centerIn: parent
+                                            text: onlineSrcBtn.modelData.label
+                                            color: onlineSrcBtn.selected ? root.cForeground : root.cMuted
+                                            font.family: root.themeColors.fontFamily
+                                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                            font.weight: onlineSrcBtn.selected ? Font.DemiBold : Font.Medium
+                                        }
+                                        HoverHandler { id: onlineSrcHov; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler {
+                                            onTapped: root.selectOnlineFilter(onlineSrcBtn.modelData.id, "", 1)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        HoverHandler { id: folderHov; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                if (!wpFolderProc.running && !folderPickerDelay.running) {
-                                    root.folderPickerRequested()
-                                    folderPickerDelay.start()
+
+                        // Chips de categoria do Wallhaven
+                        Row {
+                            id: onlinePresetsRow
+                            visible: WallpaperState.onlineSource === "wallhaven"
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Repeater {
+                                model: root.onlinePresets
+                                delegate: Rectangle {
+                                    id: onlineTagBtn
+                                    required property var modelData
+                                    readonly property bool selected: WallpaperState.onlineQuery === modelData.id
+                                    width: onlineTagText.implicitWidth + 12
+                                    height: 22
+                                    radius: 11
+                                    color: selected
+                                           ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                                           : (onlineTagHov.hovered ? root.cCardHover : "transparent")
+                                    border.width: selected ? 1 : 0
+                                    border.color: root.cAccent
+
+                                    Text {
+                                        id: onlineTagText
+                                        anchors.centerIn: parent
+                                        text: onlineTagBtn.modelData.label
+                                        color: onlineTagBtn.selected ? root.cForeground : root.cMuted
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                        font.weight: onlineTagBtn.selected ? Font.DemiBold : Font.Medium
+                                    }
+                                    HoverHandler { id: onlineTagHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            root.syncingKeywordText = true
+                                            onlineKeywordInput.text = ""
+                                            root.syncingKeywordText = false
+                                            root.selectOnlineFilter("wallhaven", onlineTagBtn.modelData.id, 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Campo de busca por palavra-chave (keyword) no Wallhaven
+                        Rectangle {
+                            id: onlineKeywordBox
+                            visible: WallpaperState.onlineSource === "wallhaven"
+                            width: Math.max(120, topOnlineBar.width - onlineSrcSwitch.width - onlinePresetsRow.width - 12)
+                            height: 26
+                            radius: 13
+                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                            border.width: (onlineKeywordInput.activeFocus || root.kbZone === "onlineSearch") ? 2 : 1
+                            border.color: (onlineKeywordInput.activeFocus || root.kbZone === "onlineSearch")
+                                          ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 6
+                                spacing: 5
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰍉"
+                                    color: onlineKeywordInput.activeFocus ? root.cAccent : root.cMuted
+                                    font.family: root.themeColors.nerdFontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                }
+
+                                SearchField {
+                                    id: onlineKeywordInput
+                                    theme: root.themeColors
+                                    width: Math.max(40, parent.width - (clearKeywordBtn.visible ? 36 : 20))
+                                    height: parent.height
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    placeholderText: "Buscar keyword…"
+                                    placeholderColor: root.cMuted
+                                    color: root.cForeground
+                                    selectionColor: root.cAccent
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    debounceInterval: 500
+                                    clip: true
+
+                                    onQueryChanged: function(q) {
+                                        if (root.syncingKeywordText)
+                                            return
+                                        if (root.studioSection === "wallpaper"
+                                                && root.galleryTab === "online"
+                                                && WallpaperState.onlineSource === "wallhaven") {
+                                            root.submitOnlineKeyword(q)
+                                        }
+                                    }
+
+                                    Keys.onReturnPressed: function(event) {
+                                        root.submitOnlineKeyword(onlineKeywordInput.text)
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onEnterPressed: function(event) {
+                                        root.submitOnlineKeyword(onlineKeywordInput.text)
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onTabPressed: function(event) {
+                                        root.onlineKeywordFocusReleased()
+                                        root.toggleKbZone(false)
+                                        event.accepted = true
+                                    }
+                                    Keys.onBacktabPressed: function(event) {
+                                        root.onlineKeywordFocusReleased()
+                                        root.toggleKbZone(true)
+                                        event.accepted = true
+                                    }
+                                    Keys.onDownPressed: function(event) {
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onEscapePressed: function(event) {
+                                        if (onlineKeywordInput.text.length > 0) {
+                                            onlineKeywordInput.text = ""
+                                            root.selectOnlineFilter("wallhaven", "", 1)
+                                        } else {
+                                            root.kbZone = "gallery"
+                                            root.onlineKeywordFocusReleased()
+                                        }
+                                        event.accepted = true
+                                    }
+                                }
+
+                                Text {
+                                    id: clearKeywordBtn
+                                    visible: onlineKeywordInput.text.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "×"
+                                    color: clearKwHov.hovered ? root.cAccent : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightTitleFontSize
+                                    font.weight: Font.Bold
+
+                                    HoverHandler { id: clearKwHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            root.syncingKeywordText = true
+                                            onlineKeywordInput.text = ""
+                                            root.syncingKeywordText = false
+                                            root.selectOnlineFilter("wallhaven", "", 1)
+                                        }
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                z: -1
+                                cursorShape: Qt.IBeamCursor
+                                onClicked: {
+                                    root.kbZone = "onlineSearch"
+                                    onlineKeywordInput.forceActiveFocus()
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: WallpaperState.onlineSource === "bing"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Foto do Dia · 1080p sem chave"
+                            color: root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                        }
+                    }
+
+                    // Grade de resultados online
+                    Item {
+                        width: parent.width
+                        height: parent.height - 34
+
+                        Flickable {
+                            id: onlineFlick
+                            anchors.fill: parent
+                            clip: true
+                            contentWidth: width
+                            contentHeight: onlineFlow.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            visible: !WallpaperState.onlineLoading && WallpaperState.onlineError.length === 0 && (WallpaperState.onlineItems ?? []).length > 0
+
+                            WheelKinetic { scrollTarget: onlineFlick }
+
+                            Flow {
+                                id: onlineFlow
+                                width: parent.width
+                                spacing: root.themeColors.spacingTokens.xs
+
+                                Repeater {
+                                    model: WallpaperState.onlineItems
+
+                                    delegate: Rectangle {
+                                        id: onlineTile
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool focused: root.kbZone === "gallery" && index === root.onlineIndex
+
+                                        width: Math.floor((onlineFlow.width - onlineFlow.spacing * 2) / 3)
+                                        height: 112
+                                        radius: root.themeColors.radiusMd
+                                        clip: true
+                                        color: root.themeColors.surface
+                                        border.width: focused ? 2 : (modelData.downloaded ? 1 : 0)
+                                        border.color: focused ? root.cAccent : root.themeColors.withAlpha(root.themeColors.green, 0.7)
+
+                                        Image {
+                                            anchors.fill: parent
+                                            source: String(onlineTile.modelData.thumbUrl ?? "")
+                                            sourceSize.width: 360
+                                            sourceSize.height: 202
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                        }
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 18
+                                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.72)
+
+                                            Text {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: String(onlineTile.modelData.source === "bing"
+                                                             ? (onlineTile.modelData.title ?? "Bing")
+                                                             : (onlineTile.modelData.resolution ?? ""))
+                                                color: root.cForeground
+                                                font.family: root.themeColors.fontFamily
+                                                font.pixelSize: 9
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: onlineTileMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: !WallpaperState.isWorking
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.kbZone = "gallery"
+                                                root.onlineIndex = onlineTile.index
+                                                WallpaperState.applyOnline(onlineTile.modelData.fullUrl, onlineTile.modelData.filename)
+                                            }
+                                        }
+
+                                        // Botão rápido no canto superior direito: ✓ quando já salvo, ↓ para salvar sem trocar o wallpaper atual
+                                        Rectangle {
+                                            z: 5
+                                            anchors.top: parent.top
+                                            anchors.right: parent.right
+                                            anchors.margins: 4
+                                            width: 18
+                                            height: 18
+                                            radius: 9
+                                            color: onlineTile.modelData.downloaded
+                                                   ? root.themeColors.backgroundOpaque
+                                                   : (saveTileMouse.containsMouse ? root.cAccent : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.85))
+                                            opacity: onlineTile.modelData.downloaded || onlineTileMouse.containsMouse || saveTileMouse.containsMouse || onlineTile.focused ? 1.0 : 0.72
+                                            border.width: 1
+                                            border.color: onlineTile.modelData.downloaded
+                                                          ? root.themeColors.withAlpha(root.themeColors.green, 0.7)
+                                                          : (saveTileMouse.containsMouse ? root.cAccent : root.themeColors.glassBorderSubtle)
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: onlineTile.modelData.downloaded ? "✓" : "󰇚"
+                                                color: onlineTile.modelData.downloaded
+                                                       ? root.themeColors.green
+                                                       : (saveTileMouse.containsMouse ? root.themeColors.primaryForeground : root.cForeground)
+                                                font.family: root.themeColors.nerdFontFamily
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                            }
+
+                                            MouseArea {
+                                                id: saveTileMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !WallpaperState.isWorking && !onlineTile.modelData.downloaded
+                                                cursorShape: onlineTile.modelData.downloaded ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                                onClicked: {
+                                                    root.kbZone = "gallery"
+                                                    root.onlineIndex = onlineTile.index
+                                                    WallpaperState.saveOnline(onlineTile.modelData.fullUrl, onlineTile.modelData.filename)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: WallpaperState.onlineLoading || WallpaperState.isWorking
+                            text: WallpaperState.isWorking
+                                  ? (WallpaperState.pendingKind === "online-save"
+                                     ? "Salvando wallpaper na sua pasta..."
+                                     : "Baixando e aplicando wallpaper...")
+                                  : ("Buscando no " + (WallpaperState.onlineSource === "bing" ? "Bing" : "Wallhaven") + "...")
+                            color: root.cSecondary
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                        }
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 6
+                            visible: !WallpaperState.onlineLoading && WallpaperState.onlineError.length > 0
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: WallpaperState.onlineError
+                                color: root.themeColors.red
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                            }
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: retryLabel.implicitWidth + 16
+                                height: 24
+                                radius: 12
+                                color: root.themeColors.surfaceElevated
+                                border.width: 1
+                                border.color: root.cAccent
+                                Text {
+                                    id: retryLabel
+                                    anchors.centerIn: parent
+                                    text: "Tentar novamente"
+                                    color: root.cForeground
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: root.selectOnlineFilter(WallpaperState.onlineSource, WallpaperState.onlineQuery, WallpaperState.onlinePage)
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Rectangle {
-                        width: 26
-                        height: 26
-                        radius: 13
-                        color: randHov.hovered ? root.cCardHover : root.themeColors.backgroundOpaque
-                        opacity: 0.90
-                        border.width: 1
-                        border.color: randHov.hovered ? root.cAccent : root.cBorder
+                // Tira horizontal de miniaturas locais abaixo do carrossel ampliado
+                Flickable {
+                    id: localStripFlick
+                    visible: root.galleryTab === "local" && root.wallpaperItems.length > 0
+                    width: parent.width
+                    height: 68
+                    contentWidth: localStripRow.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Row {
+                        id: localStripRow
+                        height: parent.height
+                        spacing: root.themeColors.spacingTokens.xs
+
+                        Repeater {
+                            model: root.wallpaperItems
+
+                            delegate: Rectangle {
+                                id: localThumbItem
+                                required property var modelData
+                                required property int index
+                                readonly property bool selected: root.wpIndex === index
+                                readonly property bool needsPreview: /\.(webp|avif|jxl)$/i.test(String(modelData?.path ?? ""))
+
+                                width: 110
+                                height: 64
+                                radius: root.themeColors.radiusSm
+                                clip: true
+                                color: root.themeColors.surface
+                                border.width: selected ? 2 : (modelData?.current ? 1 : 0)
+                                border.color: selected ? root.cAccent : root.themeColors.green
+
+                                Image {
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    sourceSize.width: 220
+                                    sourceSize.height: 124
+                                    visible: !localThumbItem.needsPreview
+                                    source: localThumbItem.needsPreview ? "" : ("file://" + encodeURI(String(localThumbItem.modelData?.path ?? "")))
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: localThumbItem.needsPreview
+                                    text: String(localThumbItem.modelData?.filename ?? "")
+                                    width: parent.width - 12
+                                    elide: Text.ElideMiddle
+                                    horizontalAlignment: Text.AlignHCenter
+                                    color: root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: 9
+                                }
+
+                                Rectangle {
+                                    visible: Boolean(localThumbItem.modelData?.current)
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: 4
+                                    width: 15
+                                    height: 15
+                                    radius: 7.5
+                                    color: root.themeColors.backgroundOpaque
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "✓"
+                                        color: root.themeColors.green
+                                        font.pixelSize: 9
+                                        font.weight: Font.Bold
+                                    }
+                                }
+
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: {
+                                        root.kbZone = "gallery"
+                                        if (root.wpIndex === localThumbItem.index) {
+                                            root.wpActivateSelected()
+                                        } else {
+                                            root.wpIndex = localThumbItem.index
+                                            root.wallpaperSelectionRequested()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Rodapé compacto na aba Wallpapers (Tom do Chameleon ou link para Temas & Barra)
+                Rectangle {
+                    width: parent.width
+                    height: 40
+                    radius: root.themeColors.radiusMd
+                    color: root.themeColors.glassPanelSurface
+                    border.width: root.kbZone === "colors" ? 2 : 1
+                    border.color: root.kbZone === "colors" ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: root.themeColors.spacingTokens.sm
 
                         Text {
-                            anchors.centerIn: parent
-                            text: "󰑐"
-                            color: root.cAccent
-                            font.family: root.themeColors.nerdFontFamily
-                            font.pixelSize: root.themeColors.spotlightBodyFontSize
+                            text: root.isChameleonActive
+                                  ? (root.colorBusy ? "Aplicando tom…" : "Tom do Chameleon")
+                                  : ("Tema ativo: " + String(ThemeState.currentPalette?.name ?? ThemeState.currentTheme))
+                            color: root.kbZone === "colors" ? root.cAccent : root.cSecondary
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightLabelFontSize
+                            font.weight: Font.DemiBold
                         }
-                        HoverHandler { id: randHov; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: WallpaperState.randomWallpaper()
+
+                        Item { Layout.fillWidth: true }
+
+                        Row {
+                            visible: root.isChameleonActive
+                            spacing: 8
+
+                            Repeater {
+                                model: ["auto"].concat(root.wallpaperColors)
+                                delegate: Rectangle {
+                                    id: wpToneDot
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool isAuto: index === 0
+                                    readonly property bool isSelected: root.selectedSourceColor === String(modelData)
+                                    readonly property bool isFocused: root.kbZone === "colors" && root.colorIndex === index
+
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: isAuto ? wpToneAutoText.implicitWidth + 14 : 18
+                                    height: 18
+                                    radius: 9
+                                    color: isAuto ? root.themeColors.surfaceElevated : String(modelData)
+                                    border.width: isSelected || isFocused ? 2 : 1
+                                    border.color: isSelected || isFocused ? root.cForeground : root.themeColors.glassBorderSubtle
+
+                                    Text {
+                                        id: wpToneAutoText
+                                        anchors.centerIn: parent
+                                        visible: wpToneDot.isAuto
+                                        text: "Auto"
+                                        color: root.cForeground
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                        font.weight: wpToneDot.isSelected ? Font.Bold : Font.Medium
+                                    }
+                                    Rectangle {
+                                        visible: wpToneDot.isSelected && !wpToneDot.isAuto
+                                        anchors.centerIn: parent
+                                        width: 5; height: 5; radius: 2.5
+                                        color: root.cForeground
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        enabled: !colorApplyProc.running
+                                        onTapped: {
+                                            root.colorIndex = wpToneDot.index
+                                            root.kbZone = "colors"
+                                            root.applyChameleonChoice(String(wpToneDot.modelData), ThemeState.currentTheme)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: !root.isChameleonActive
+                            text: "Personalizar em Temas & Barra ›"
+                            color: goThemesHov.hovered ? root.cAccent : root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                            HoverHandler { id: goThemesHov; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: root.switchStudioSection("themes")
+                            }
                         }
                     }
                 }
             }
+
+            // =================================================================
+            // 2. ABA TEMAS & BARRA (PALCO AO VIVO + BARRA + INSET GROUPED + PALETAS)
+            // =================================================================
+            Column {
+                id: themesSectionColumn
+                visible: root.studioSection === "themes"
+                width: parent.width
+                spacing: root.themeColors.spacingTokens.sm
+
+                // Palco ao vivo mostrando wallpaper atual + barra + janela simulada com o tema ativo
+                Rectangle {
+                    width: parent.width
+                    height: 112
+                    radius: root.themeColors.radiusLg
+                    clip: true
+                    color: root.stageBackground
+                    border.width: 1
+                    border.color: root.themeColors.glassBorderSubtle
+
+                    Image {
+                        anchors.fill: parent
+                        visible: root.miniDesktopWallpaperUrl.length > 0
+                        source: root.miniDesktopWallpaperUrl
+                        sourceSize.width: 560
+                        sourceSize.height: 140
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+
+                    // Micro-barra fiel ao BarPreferenceState.styleSpec
+                    Item {
+                        id: themeStageBar
+                        readonly property var spec: BarPreferenceState.styleSpec
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.margins: spec.docked ? 0 : 8
+                        height: spec.docked ? 16 : 18
+
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: themeStageBar.spec.hasBarBackdrop
+                            radius: themeStageBar.spec.docked ? 0 : (themeStageBar.spec.cornerRadius >= 10 ? 9 : 3)
+                            color: themeStageBar.spec.docked ? root.themeColors.backgroundOpaque : root.stageSurface
+                            border.width: themeStageBar.spec.bottomHairlineOnly ? 0 : 1
+                            border.color: root.themeColors.barIslandBorder
+                            Rectangle {
+                                visible: themeStageBar.spec.bottomHairlineOnly
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                height: 1; color: root.themeColors.borderSubtle
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: themeStageBar.spec.docked ? 8 : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 56; height: themeStageBar.height; radius: 9
+                            color: themeStageBar.spec.usesIslands ? root.stageSurface : "transparent"
+                            border.width: themeStageBar.spec.usesIslands ? 1 : 0
+                            border.color: root.themeColors.barIslandBorder
+                            Row {
+                                anchors.centerIn: parent; spacing: 4
+                                Rectangle { width: 6; height: 6; radius: themeStageBar.spec.itemRadius > 0 ? 3 : 0; color: root.stageForeground; opacity: 0.85 }
+                                Rectangle { width: 14; height: 6; radius: themeStageBar.spec.itemRadius > 0 ? 3 : 0; color: root.stageAccent }
+                                Rectangle { width: 6; height: 6; radius: themeStageBar.spec.itemRadius > 0 ? 3 : 0; color: root.cMuted; opacity: 0.65 }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 74; height: themeStageBar.height; radius: 9
+                            color: themeStageBar.spec.usesIslands ? root.stageSurface : "transparent"
+                            border.width: themeStageBar.spec.usesIslands ? 1 : 0
+                            border.color: root.themeColors.barIslandBorder
+                            Row {
+                                anchors.centerIn: parent; spacing: 5
+                                Rectangle { width: 14; height: 5; radius: 2.5; color: root.stageForeground; opacity: 0.78 }
+                                Rectangle { width: 24; height: 5; radius: 2.5; color: root.stageForeground; opacity: 0.96 }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.rightMargin: themeStageBar.spec.docked ? 8 : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 62; height: themeStageBar.height; radius: 9
+                            color: themeStageBar.spec.usesIslands ? root.stageSurface : "transparent"
+                            border.width: themeStageBar.spec.usesIslands ? 1 : 0
+                            border.color: root.themeColors.barIslandBorder
+                            Row {
+                                anchors.centerIn: parent; spacing: 4
+                                Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground; opacity: 0.85 }
+                                Rectangle { width: 14; height: 6; radius: 3; color: root.stageGreen }
+                                Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground; opacity: 0.85 }
+                            }
+                        }
+                    }
+
+                    // Mini-janela flutuante demonstrando o tema ativo em contexto real
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 10
+                        width: 268
+                        height: 68
+                        radius: root.themeColors.radiusMd
+                        color: root.stageSurface
+                        border.width: 1
+                        border.color: root.themeColors.glassBorder
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 10
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text {
+                                    text: String(ThemeState.currentPalette?.name ?? ThemeState.currentTheme)
+                                    color: root.stageForeground
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                }
+                                Text {
+                                    text: root.themeColors.isLight ? "Aparência clara" : "Aparência escura"
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                }
+                                Row {
+                                    spacing: 4
+                                    Rectangle { width: 24; height: 5; radius: 2.5; color: root.stageAccent }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stageGreen }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.themeColors.yellow }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 64
+                                height: 24
+                                radius: 12
+                                color: root.stageAccent
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Ativo"
+                                    color: root.themeColors.primaryForeground
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    font.weight: Font.Bold
+                                }
+                            }
+                        }
+                    }
+                }
 
             // =================================================================
             // 2. SELETOR VISUAL DE ESTILO DA BARRA (MINI-DESKTOPS APPLE)
@@ -1600,12 +2883,12 @@ Item {
             }
 
             // =================================================================
-            // 3. GRADE DE PALETAS COM MINI-SWATCHES CROMÁTICOS REAIS
+            // GRADE DE PALETAS COM MINI-DESKTOP DE CADA TEMA
             // =================================================================
             Flickable {
                 id: themesFlick
                 width: parent.width
-                height: Math.min(180, themesFlow.implicitHeight)
+                height: Math.min(204, themesFlow.implicitHeight)
                 contentWidth: width
                 contentHeight: themesFlow.implicitHeight
                 clip: true
@@ -1630,7 +2913,7 @@ Item {
                             readonly property var entryPalette: root.paletteForEntry(modelData)
 
                             width: (themesFlow.width - themesFlow.spacing * 2) / 3
-                            height: 52
+                            height: 62
                             radius: root.themeColors.radiusMd
                             color: paletteCard.isSelected
                                 ? root.themeColors.withAlpha(root.cAccent, 0.14)
@@ -1646,49 +2929,64 @@ Item {
                                 anchors.rightMargin: 10
                                 spacing: 10
 
-                                // Miniatura cromática real do tema (fundo + 4 pílulas de cor da própria paleta)
+                                // Miniatura realista da janela do tema (barra + janela interna + accent)
                                 Rectangle {
-                                    width: 44
-                                    height: 32
+                                    width: 52
+                                    height: 40
                                     radius: root.themeColors.radiusSm
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: paletteCard.entryPalette?.backgroundOpaque ?? root.themeColors.backgroundOpaque
                                     border.width: 1
                                     border.color: root.themeColors.withAlpha(root.cForeground, 0.18)
+                                    clip: true
 
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 4
+                                    // Micro-barra no topo do card
+                                    Rectangle {
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.margins: 4
+                                        height: 5
+                                        radius: 2.5
+                                        color: paletteCard.entryPalette?.surface ?? root.themeColors.surface
+                                        Rectangle {
+                                            width: 14; height: 5; radius: 2.5
+                                            color: paletteCard.entryPalette?.accent ?? (paletteCard.modelData.accent ?? root.cAccent)
+                                        }
+                                    }
+
+                                    // Micro-janela interna com texto e botão accent
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 4
+                                        height: 22
+                                        radius: 3
+                                        color: paletteCard.entryPalette?.surface ?? root.themeColors.surface
 
                                         Rectangle {
-                                            width: 28
-                                            height: 6
-                                            radius: 3
-                                            color: paletteCard.entryPalette?.surface ?? root.themeColors.surface
-                                            Rectangle {
-                                                width: 12
-                                                height: 6
-                                                radius: 3
-                                                color: paletteCard.entryPalette?.accent ?? (paletteCard.modelData.accent ?? root.cAccent)
-                                            }
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.margins: 4
+                                            width: 22; height: 3; radius: 1.5
+                                            color: paletteCard.entryPalette?.foreground ?? root.cForeground
                                         }
-
                                         Row {
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.margins: 4
                                             spacing: 3
                                             Rectangle {
-                                                width: 7; height: 7; radius: 3.5
+                                                width: 10; height: 4; radius: 2
                                                 color: paletteCard.entryPalette?.accent ?? (paletteCard.modelData.accent ?? root.cAccent)
                                             }
                                             Rectangle {
-                                                width: 7; height: 7; radius: 3.5
+                                                width: 5; height: 4; radius: 2
                                                 color: paletteCard.entryPalette?.green ?? root.themeColors.green
                                             }
                                             Rectangle {
-                                                width: 7; height: 7; radius: 3.5
-                                                color: paletteCard.entryPalette?.yellow ?? root.themeColors.yellow
-                                            }
-                                            Rectangle {
-                                                width: 7; height: 7; radius: 3.5
+                                                width: 5; height: 4; radius: 2
                                                 color: paletteCard.entryPalette?.red ?? root.themeColors.red
                                             }
                                         }
@@ -1697,9 +2995,9 @@ Item {
 
                                 // Nome + subtítulo do tema
                                 Column {
-                                    width: Math.max(40, parent.width - (paletteCard.isSelected ? 88 : 70))
+                                    width: Math.max(40, parent.width - (paletteCard.isSelected ? 96 : 78))
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 1
+                                    spacing: 2
 
                                     Text {
                                         width: parent.width
@@ -1752,6 +3050,7 @@ Item {
                         }
                     }
                 }
+            }
             }
         }
     }

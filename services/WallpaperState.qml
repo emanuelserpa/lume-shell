@@ -19,8 +19,18 @@ Item {
     property string actionError: ""
     property string pendingKind: ""
 
+    property var onlineItems: []
+    property bool onlineLoading: false
+    property string onlineSource: "wallhaven"
+    property string onlineQuery: ""
+    property string onlineError: ""
+    property int onlinePage: 1
+    property string onlineDownloadDir: ""
+    property string onlineLastFilename: ""
+
     signal actionDone(bool ok, string kind)
     signal galleryChanged()
+    signal onlineChanged()
 
     function refreshGallery() {
         listState.refresh()
@@ -36,6 +46,32 @@ Item {
 
     function randomWallpaper() {
         runKind("random", ["random"])
+    }
+
+    function fetchOnline(source, query, page) {
+        const nextSource = String(source ?? root.onlineSource ?? "wallhaven").toLowerCase()
+        const nextQuery = String(query ?? "")
+        const nextPage = Math.max(1, Number(page ?? 1))
+        root.onlineSource = nextSource
+        root.onlineQuery = nextQuery
+        root.onlinePage = nextPage
+        root.onlineError = ""
+        root.onlineLoading = true
+        onlineListState.command = [
+            "python3", "-B", Quickshell.shellDir + "/scripts/wallpaper-action.py",
+            "online-list", nextSource, nextQuery, String(nextPage)
+        ]
+        onlineListState.refresh()
+    }
+
+    function applyOnline(url, filename) {
+        root.onlineLastFilename = String(filename ?? "")
+        runKind("online-apply", ["online-apply", String(url ?? ""), root.onlineLastFilename])
+    }
+
+    function saveOnline(url, filename) {
+        root.onlineLastFilename = String(filename ?? "")
+        runKind("online-save", ["online-save", String(url ?? ""), root.onlineLastFilename])
     }
 
     function runKind(kind, args) {
@@ -83,8 +119,19 @@ Item {
         baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/wallpaper-action.py"]
         onSucceeded: {
             const data = runAction.result.data ?? ({})
-            if (data.wallpaper)
+            if (root.pendingKind !== "online-save" && data.wallpaper)
                 root.activeWallpaper = String(data.wallpaper)
+            if (root.pendingKind === "online-apply" || root.pendingKind === "online-save") {
+                const downloadedName = String(data.filename ?? root.onlineLastFilename ?? "")
+                if (downloadedName.length > 0 && Array.isArray(root.onlineItems)) {
+                    root.onlineItems = root.onlineItems.map(function(item) {
+                        if (String(item.filename ?? "") !== downloadedName)
+                            return item
+                        return Object.assign({}, item, { downloaded: true, localPath: String(data.wallpaper ?? item.localPath ?? "") })
+                    })
+                    root.onlineChanged()
+                }
+            }
             root.isWorking = false
             root.statusMessage = ""
             root.refreshGallery()
@@ -96,6 +143,25 @@ Item {
             root.isWorking = false
             statusTimer.restart()
             root.actionDone(false, root.pendingKind)
+        }
+    }
+
+    CommandJson {
+        id: onlineListState
+        command: ["python3", "-B", Quickshell.shellDir + "/scripts/wallpaper-action.py", "online-list", "wallhaven", "", "1"]
+        interval: 0
+        autoStart: false
+        onResultChanged: {
+            const res = onlineListState.result
+            root.onlineLoading = false
+            if (res.ok && Array.isArray(res.data.items)) {
+                root.onlineItems = res.data.items
+                root.onlineDownloadDir = String(res.data.downloadDir ?? "")
+                root.onlineError = ""
+            } else if (!res.ok) {
+                root.onlineError = String(res.error ?? "Falha ao carregar wallpapers online")
+            }
+            root.onlineChanged()
         }
     }
 }

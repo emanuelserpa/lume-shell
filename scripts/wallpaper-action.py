@@ -330,6 +330,68 @@ def cmd_apply(target: str):
     return result(False, "apply", err)
 
 
+def resolve_download_dir() -> Path:
+    try:
+        saved = json.loads(WALLPAPER_STATE.read_text()) if WALLPAPER_STATE.exists() else {}
+        folder = Path(saved.get("folder", "")).expanduser()
+        if folder.is_dir():
+            return folder
+    except (OSError, ValueError, TypeError):
+        pass
+
+    current = detect_current_wallpaper_path()
+    if current and str(current) != str(CURRENT_WALLPAPER) and Path(current).parent.is_dir():
+        return Path(current).parent
+
+    for candidate in (Path.home() / "Imagens" / "Wallpapers", Path.home() / "Pictures" / "Wallpapers"):
+        if candidate.is_dir():
+            return candidate
+    return Path.home() / "Pictures" / "Wallpapers"
+
+
+def cmd_online_list(source: str = "wallhaven", query: str = "", page: int = 1):
+    try:
+        import wallpaper_online
+        download_dir = resolve_download_dir()
+        items = wallpaper_online.fetch_online_wallpapers(source, download_dir, query=query, page=page)
+        return result(
+            True,
+            "online-list",
+            items=items,
+            count=len(items),
+            source=source,
+            query=query,
+            page=page,
+            downloadDir=str(download_dir),
+        )
+    except Exception as error:
+        return result(False, "online-list", f"Falha ao buscar wallpapers online: {error}")
+
+
+def cmd_online_apply(url: str, filename: str):
+    try:
+        import wallpaper_online
+        download_dir = resolve_download_dir()
+        downloaded = wallpaper_online.download_wallpaper(url, filename, download_dir)
+    except Exception as error:
+        return result(False, "online-apply", f"Falha ao baixar wallpaper: {error}")
+
+    ok, err = apply_wallpaper(downloaded)
+    if ok:
+        return result(True, "online-apply", wallpaper=str(downloaded), filename=downloaded.name)
+    return result(False, "online-apply", err)
+
+
+def cmd_online_save(url: str, filename: str):
+    try:
+        import wallpaper_online
+        download_dir = resolve_download_dir()
+        downloaded = wallpaper_online.download_wallpaper(url, filename, download_dir)
+        return result(True, "online-save", wallpaper=str(downloaded), filename=downloaded.name)
+    except Exception as error:
+        return result(False, "online-save", f"Falha ao salvar wallpaper: {error}")
+
+
 def main():
     if len(sys.argv) < 2:
         return cmd_get()
@@ -355,6 +417,22 @@ def main():
         if len(sys.argv) < 3:
             return result(False, "apply", "Caminho do arquivo não fornecido")
         return cmd_apply(sys.argv[2])
+    elif action == "online-list":
+        src = sys.argv[2] if len(sys.argv) > 2 else "wallhaven"
+        q = sys.argv[3] if len(sys.argv) > 3 else ""
+        try:
+            page = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+        except ValueError:
+            page = 1
+        return cmd_online_list(src, q, page)
+    elif action == "online-apply":
+        if len(sys.argv) < 4:
+            return result(False, "online-apply", "URL e nome do arquivo são obrigatórios")
+        return cmd_online_apply(sys.argv[2], sys.argv[3])
+    elif action == "online-save":
+        if len(sys.argv) < 4:
+            return result(False, "online-save", "URL e nome do arquivo são obrigatórios")
+        return cmd_online_save(sys.argv[2], sys.argv[3])
     else:
         return result(False, action, f"Ação desconhecida: {action}")
 
