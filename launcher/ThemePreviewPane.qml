@@ -91,6 +91,13 @@ Item {
         return item ? String(item.path ?? "") : ""
     }
 
+    readonly property string miniDesktopWallpaperUrl: {
+        const path = root.activeWallpaperPath()
+        if (!path || /\.(webp|avif|jxl)$/i.test(path))
+            return ""
+        return "file://" + encodeURI(path)
+    }
+
     function targetWallpaperPath() {
         const previewed = String(root.selectedWallpaper?.path ?? "")
         if (previewed.length > 0)
@@ -195,6 +202,12 @@ Item {
             root.wpActivateSelected()
             return
         }
+        if (root.kbZone === "barStyle") {
+            const modes = BarPreferenceState.modes ?? []
+            if (modes.length > 0)
+                BarPreferenceState.setSurface(String(BarPreferenceState.surface || modes[0].id))
+            return
+        }
         if (root.kbZone === "variant") {
             const variants = root.appearanceVariants()
             if (variants.length > 0) {
@@ -225,6 +238,18 @@ Item {
             return
         }
         root.activateStudioPrimary()
+    }
+
+    function barStyleMove(delta) {
+        const modes = BarPreferenceState.modes ?? []
+        if (modes.length === 0 || !BarPreferenceState.loaded)
+            return
+        let index = modes.findIndex(function(mode) { return mode.id === BarPreferenceState.surface })
+        if (index < 0)
+            index = 0
+        index = (index + delta + modes.length) % modes.length
+        BarPreferenceState.setSurface(modes[index].id)
+        root.kbZone = "barStyle"
     }
 
     function glassMove(delta) {
@@ -424,13 +449,16 @@ Item {
     function toggleKbZone(backwards) {
         const hasVariants = root.appearanceVariants().length > 0
         const hasColors = root.isChameleonActive && root.wallpaperColors.length > 0
-        const zones = ["catalog", "gallery"]
+        // Segue a ordem visual de cima para baixo: Wallpaper -> Estilo da barra ->
+        // Estilo (Escuro/Claro/OLED) -> Tom -> Vidro líquido -> Paletas.
+        const zones = ["gallery", "barStyle"]
         if (hasVariants)
             zones.push("variant")
         if (hasColors)
             zones.push("colors")
         if (!root.themeColors.labwcSession)
             zones.push("glass")
+        zones.push("catalog")
         let zoneIndex = zones.indexOf(root.kbZone)
         if (zoneIndex < 0)
             zoneIndex = 0
@@ -441,6 +469,10 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             root.catIndex = cur >= 0 ? cur : 0
         }
+        if (root.kbZone === "gallery")
+            studioFlick.contentY = 0
+        else if (root.kbZone === "catalog")
+            studioFlick.contentY = Math.max(0, studioFlick.contentHeight - studioFlick.height)
     }
 
     function catMove(dx, dy) {
@@ -705,11 +737,13 @@ Item {
             Rectangle {
                 id: heroStage
                 width: parent.width
-                height: 172
+                height: 158
                 radius: root.themeColors.radiusLg
-                color: root.themeColors.glassCardSurface
-                border.width: root.kbZone === "gallery" ? 2 : 1
-                border.color: root.kbZone === "gallery" ? root.cAccent : root.cBorder
+                color: root.kbZone === "gallery"
+                       ? root.themeColors.glassCardSurface
+                       : "transparent"
+                border.width: root.kbZone === "gallery" ? 2 : 0
+                border.color: root.cAccent
                 clip: true
 
                 Item {
@@ -786,63 +820,103 @@ Item {
 
                             // Mini-barra ao vivo do shell sobreposta ao card central
                             Item {
+                                id: heroBarOverlay
+                                readonly property var barSpec: BarPreferenceState.styleSpec
                                 visible: wallpaperDelegate.flowOffset === 0
                                 anchors.top: parent.top
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                anchors.margins: 8
-                                height: 18
+                                anchors.margins: barSpec.docked ? 0 : 8
+                                height: barSpec.docked ? 16 : 18
 
-                                // Ilha esquerda simulada
+                                // Fundo contínuo para Contínua, Omarchy ou Sharp
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: heroBarOverlay.barSpec.hasBarBackdrop
+                                    radius: heroBarOverlay.barSpec.docked ? 0
+                                          : (heroBarOverlay.barSpec.cornerRadius >= 10 ? 9 : 3)
+                                    color: heroBarOverlay.barSpec.docked
+                                           ? root.themeColors.backgroundOpaque
+                                           : root.stageSurface
+                                    border.width: heroBarOverlay.barSpec.bottomHairlineOnly ? 0 : 1
+                                    border.color: root.themeColors.barIslandBorder
+
+                                    Rectangle {
+                                        visible: heroBarOverlay.barSpec.bottomHairlineOnly
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        height: 1
+                                        color: root.themeColors.borderSubtle
+                                    }
+                                }
+
+                                // Grupo esquerdo simulado
                                 Rectangle {
                                     anchors.left: parent.left
+                                    anchors.leftMargin: heroBarOverlay.barSpec.docked ? 6 : 0
+                                    anchors.verticalCenter: parent.verticalCenter
                                     width: 48
-                                    height: 18
+                                    height: heroBarOverlay.height
                                     radius: 9
-                                    color: root.stageSurface
-                                    border.width: 1
+                                    color: heroBarOverlay.barSpec.usesIslands ? root.stageSurface : "transparent"
+                                    border.width: heroBarOverlay.barSpec.usesIslands ? 1 : 0
                                     border.color: root.themeColors.barIslandBorder
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: 4
-                                        Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground; opacity: 0.85 }
-                                        Rectangle { width: 12; height: 6; radius: 3; color: root.stageAccent }
-                                        Rectangle { width: 6; height: 6; radius: 3; color: root.cMuted; opacity: 0.6 }
+                                        Rectangle { width: 6; height: 6; radius: heroBarOverlay.barSpec.itemRadius > 0 ? 3 : 0; color: root.stageForeground; opacity: 0.85 }
+                                        Item {
+                                            width: 12; height: 6
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: heroBarOverlay.barSpec.itemRadius > 0 ? 3 : 0
+                                                color: heroBarOverlay.barSpec.underlineActiveWorkspace ? "transparent" : root.stageAccent
+                                            }
+                                            Rectangle {
+                                                visible: heroBarOverlay.barSpec.underlineActiveWorkspace
+                                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                                height: 2; color: root.stageAccent
+                                            }
+                                        }
+                                        Rectangle { width: 6; height: 6; radius: heroBarOverlay.barSpec.itemRadius > 0 ? 3 : 0; color: root.cMuted; opacity: 0.6 }
                                     }
                                 }
 
-                                // Ilha central simulada
+                                // Grupo central simulado
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: 64
-                                    height: 18
+                                    height: heroBarOverlay.height
                                     radius: 9
-                                    color: root.stageSurface
-                                    border.width: 1
+                                    color: heroBarOverlay.barSpec.usesIslands ? root.stageSurface : "transparent"
+                                    border.width: heroBarOverlay.barSpec.usesIslands ? 1 : 0
                                     border.color: root.themeColors.barIslandBorder
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: 5
                                         Rectangle { width: 14; height: 5; radius: 2.5; color: root.stageForeground; opacity: 0.8 }
-                                        Rectangle { width: 22; height: 5; radius: 2.5; color: root.stageAccent }
+                                        Rectangle { width: 22; height: 5; radius: 2.5; color: root.stageForeground; opacity: 0.95 }
                                     }
                                 }
 
-                                // Ilha direita simulada
+                                // Grupo direito simulado
                                 Rectangle {
                                     anchors.right: parent.right
+                                    anchors.rightMargin: heroBarOverlay.barSpec.docked ? 6 : 0
+                                    anchors.verticalCenter: parent.verticalCenter
                                     width: 58
-                                    height: 18
+                                    height: heroBarOverlay.height
                                     radius: 9
-                                    color: root.stageSurface
-                                    border.width: 1
+                                    color: heroBarOverlay.barSpec.usesIslands ? root.stageSurface : "transparent"
+                                    border.width: heroBarOverlay.barSpec.usesIslands ? 1 : 0
                                     border.color: root.themeColors.barIslandBorder
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: 4
-                                        Rectangle { width: 6; height: 6; radius: 3; color: root.stageAccent }
+                                        Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground; opacity: 0.85 }
                                         Rectangle { width: 14; height: 6; radius: 3; color: root.stageGreen }
-                                        Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground }
+                                        Rectangle { width: 6; height: 6; radius: 3; color: root.stageForeground; opacity: 0.85 }
                                     }
                                 }
                             }
@@ -1001,324 +1075,514 @@ Item {
             }
 
             // =================================================================
-            // 2. BARRA ESTILO & TOM (APPLE / GNOME ACCENT & APPEARANCE BAR)
+            // 2. SELETOR VISUAL DE ESTILO DA BARRA (MINI-DESKTOPS APPLE)
             // =================================================================
-            Rectangle {
-                id: styleAndToneBar
+            Column {
                 width: parent.width
-                height: 40
-                radius: root.themeColors.radiusMd
-                color: root.themeColors.glassCardSurface
-                border.width: (root.kbZone === "variant" || root.kbZone === "colors") ? 2 : 1
-                border.color: (root.kbZone === "variant" || root.kbZone === "colors") ? root.cAccent : root.cBorder
+                spacing: root.themeColors.spacingTokens.sm
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: root.themeColors.spacingTokens.md
+                    width: parent.width
+                    Text {
+                        text: root.kbZone === "barStyle" ? "Estilo da barra · ◀ ▶" : "Estilo da barra"
+                        color: root.kbZone === "barStyle" ? root.cAccent : root.cForeground
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
+                        font.weight: Font.DemiBold
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: BarPreferenceState.styleSpec.docked
+                              ? "Fixa no topo · Monospace"
+                              : (!BarPreferenceState.styleSpec.hasBarBackdrop && !BarPreferenceState.styleSpec.usesIslands
+                                 ? "Sem fundo · Flutuante"
+                                 : (BarPreferenceState.styleSpec.usesIslands ? "Cápsulas separadas" : "Barra contínua"))
+                        color: root.cMuted
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.meta
+                    }
+                }
 
-                    // Esquerda: Segmented Control de Estilo/Variante (ou etiqueta do tema ativo)
-                    Row {
-                        spacing: root.themeColors.spacingTokens.sm
+                Row {
+                    id: barThumbRow
+                    width: parent.width
+                    spacing: root.themeColors.spacingTokens.sm
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.appearanceVariants().length > 0
-                                  ? "Estilo"
-                                  : (ThemeState.currentPalette?.name ?? ThemeState.currentTheme)
-                            color: root.cSecondary
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.spotlightLabelFontSize
-                            font.weight: Font.DemiBold
-                        }
+                    Repeater {
+                        model: BarPreferenceState.modes
 
-                        Rectangle {
-                            visible: root.appearanceVariants().length > 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: segmentedVariantsRow.implicitWidth + 6
-                            height: 28
-                            radius: root.themeColors.radiusSm
-                            color: root.themeColors.glassPanelSurface
-                            border.width: 1
-                            border.color: root.cBorder
+                        delegate: Item {
+                            id: barThumb
+                            required property var modelData
+                            readonly property var spec: BarPreferenceState.specFor(modelData.id)
+                            readonly property bool selected: BarPreferenceState.surface === modelData.id
 
-                            Row {
-                                id: segmentedVariantsRow
-                                anchors.centerIn: parent
-                                spacing: 2
+                            enabled: BarPreferenceState.loaded
+                            width: Math.floor((barThumbRow.width - barThumbRow.spacing * 4) / 5)
+                            height: 68
 
-                                Repeater {
-                                    model: root.appearanceVariants()
-                                    delegate: Rectangle {
-                                        id: segVariantBtn
-                                        required property var modelData
-                                        required property int index
-                                        readonly property bool selected: ThemeState.currentTheme === modelData.id
-                                        width: segVariantText.implicitWidth + 18
+                            Column {
+                                anchors.fill: parent
+                                spacing: 4
+
+                                // Miniatura de desktop com o wallpaper atual + desenho fiel da barra
+                                Rectangle {
+                                    width: parent.width
+                                    height: 46
+                                    radius: root.themeColors.radiusSm
+                                    clip: true
+                                    color: root.themeColors.heroBackdropCenter
+                                    border.width: barThumb.selected ? (root.kbZone === "barStyle" ? 3 : 2) : 1
+                                    border.color: barThumb.selected
+                                                  ? root.cAccent
+                                                  : (barThumbHover.hovered ? root.themeColors.glassBorder : root.themeColors.glassBorderSubtle)
+
+                                    Image {
+                                        anchors.fill: parent
+                                        visible: root.miniDesktopWallpaperUrl.length > 0
+                                        source: root.miniDesktopWallpaperUrl
+                                        sourceSize.width: 180
+                                        sourceSize.height: 100
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        opacity: barThumb.selected ? 0.96 : 0.72
+                                    }
+
+                                    // Micro-janelas translúcidas para dar contexto de desktop e tiling
+                                    Row {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 6
+                                        anchors.bottomMargin: 4
                                         height: 22
-                                        radius: root.themeColors.radiusXs
-                                        color: selected
-                                               ? root.themeColors.surfaceSelected
-                                               : (segVarHov.hovered ? root.cCardHover : "transparent")
+                                        spacing: 4
+                                        Rectangle {
+                                            width: parent.width * 0.56
+                                            height: parent.height
+                                            radius: 3
+                                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                                            border.width: 1
+                                            border.color: root.themeColors.glassBorderSubtle
+                                        }
+                                        Rectangle {
+                                            width: parent.width * 0.44 - 4
+                                            height: parent.height
+                                            radius: 3
+                                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.42)
+                                            border.width: 1
+                                            border.color: root.themeColors.glassBorderSubtle
+                                        }
+                                    }
 
-                                        Text {
-                                            id: segVariantText
-                                            anchors.centerIn: parent
-                                            text: segVariantBtn.modelData.label
-                                            color: segVariantBtn.selected
-                                                   ? root.themeColors.primaryContainerForeground
-                                                   : root.cSecondary
-                                            font.family: root.themeColors.fontFamily
-                                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                            font.weight: segVariantBtn.selected ? Font.DemiBold : Font.Medium
+                                    // Micro-barra representando o preset exato
+                                    Item {
+                                        id: miniBarTrack
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.margins: barThumb.spec.docked ? 0 : 4
+                                        height: barThumb.spec.docked ? 10 : 11
+
+                                        // Backdrop único (Contínua, Omarchy, Sharp)
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            visible: barThumb.spec.hasBarBackdrop
+                                            radius: barThumb.spec.docked ? 0 : (barThumb.spec.cornerRadius >= 10 ? 5.5 : 2)
+                                            color: barThumb.spec.docked
+                                                   ? root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.96)
+                                                   : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.84)
+                                            border.width: barThumb.spec.bottomHairlineOnly ? 0 : 1
+                                            border.color: root.themeColors.glassBorder
+
+                                            Rectangle {
+                                                visible: barThumb.spec.bottomHairlineOnly
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 1
+                                                color: root.themeColors.borderSubtle
+                                            }
                                         }
 
-                                        HoverHandler { id: segVarHov; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler {
-                                            onTapped: {
-                                                root.appearanceVariantIndex = segVariantBtn.index
-                                                root.kbZone = "variant"
-                                                if (root.isChameleonActive)
-                                                    root.applyChameleonChoice(root.selectedSourceColor, segVariantBtn.modelData.id)
-                                                else
-                                                    ThemeState.setTheme(segVariantBtn.modelData.id)
+                                        // 3 cápsulas separadas (Ilhas)
+                                        Row {
+                                            anchors.fill: parent
+                                            visible: barThumb.spec.usesIslands
+                                            spacing: 3
+
+                                            Rectangle {
+                                                width: parent.width * 0.30
+                                                height: parent.height
+                                                radius: 5.5
+                                                color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.86)
+                                                border.width: 1
+                                                border.color: root.themeColors.glassBorder
+                                            }
+                                            Item { width: Math.max(2, parent.width * 0.10); height: 1 }
+                                            Rectangle {
+                                                width: parent.width * 0.22
+                                                height: parent.height
+                                                radius: 5.5
+                                                color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.86)
+                                                border.width: 1
+                                                border.color: root.themeColors.glassBorder
+                                            }
+                                            Item { width: Math.max(2, parent.width * 0.08); height: 1 }
+                                            Rectangle {
+                                                width: Math.max(18, parent.width * 0.30 - 12)
+                                                height: parent.height
+                                                radius: 5.5
+                                                color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.86)
+                                                border.width: 1
+                                                border.color: root.themeColors.glassBorder
+                                            }
+                                        }
+
+                                        // Micro-indicadores alinhados dentro da barra (visíveis em todos os 5 modos)
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: barThumb.spec.docked ? 4 : 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 2
+                                            Rectangle {
+                                                width: 7
+                                                height: 4
+                                                radius: barThumb.spec.itemRadius > 0 ? 2 : 0
+                                                color: barThumb.spec.underlineActiveWorkspace ? "transparent" : root.cAccent
+                                                Rectangle {
+                                                    visible: barThumb.spec.underlineActiveWorkspace
+                                                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                                    height: 1.5; color: root.cAccent
+                                                }
+                                            }
+                                            Rectangle { width: 4; height: 4; radius: barThumb.spec.itemRadius > 0 ? 2 : 0; color: root.cForeground; opacity: 0.75 }
+                                        }
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 12; height: 4; radius: 2
+                                            color: root.cForeground; opacity: 0.85
+                                        }
+                                        Row {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: barThumb.spec.docked ? 4 : 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 2
+                                            Rectangle { width: 4; height: 4; radius: 2; color: root.cForeground; opacity: 0.75 }
+                                            Rectangle { width: 6; height: 4; radius: 2; color: root.cForeground; opacity: 0.85 }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: barThumb.modelData.label
+                                    color: barThumb.selected ? root.cForeground : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                    font.weight: barThumb.selected ? Font.DemiBold : Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            HoverHandler { id: barThumbHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    root.kbZone = "barStyle"
+                                    BarPreferenceState.setSurface(barThumb.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // 3. PAINEL INSET GROUPED (ESTILO + TOM + VIDRO LÍQUIDO)
+            // =================================================================
+            Rectangle {
+                id: insetAppearanceGroup
+                width: parent.width
+                height: appearanceGroupColumn.implicitHeight
+                radius: root.themeColors.radiusMd
+                color: root.themeColors.glassPanelSurface
+                border.width: (root.kbZone === "variant" || root.kbZone === "colors" || root.kbZone === "glass") ? 2 : 1
+                border.color: (root.kbZone === "variant" || root.kbZone === "colors" || root.kbZone === "glass")
+                              ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                // Brilho especular sutil no topo (Liquid Glass rim)
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: root.themeColors.radiusMd
+                    anchors.rightMargin: root.themeColors.radiusMd
+                    height: 1
+                    color: root.themeColors.glassBorder
+                    opacity: 0.65
+                }
+
+                Column {
+                    id: appearanceGroupColumn
+                    width: parent.width
+
+                    // Linha 1: Segmented Control (Escuro / Claro / OLED) + Tom
+                    Item {
+                        width: parent.width
+                        height: 42
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: root.themeColors.spacingTokens.md
+
+                            Row {
+                                spacing: root.themeColors.spacingTokens.sm
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.appearanceVariants().length > 0
+                                          ? "Estilo"
+                                          : (ThemeState.currentPalette?.name ?? ThemeState.currentTheme)
+                                    color: root.kbZone === "variant" ? root.cAccent : root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightLabelFontSize
+                                    font.weight: Font.DemiBold
+                                }
+
+                                // Segmented Control macOS sem borda dura externa
+                                Rectangle {
+                                    visible: root.appearanceVariants().length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: segmentedVariantsRow.implicitWidth + 6
+                                    height: 28
+                                    radius: root.themeColors.radiusSm
+                                    color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.42)
+                                    border.width: root.kbZone === "variant" ? 1 : 0
+                                    border.color: root.cAccent
+
+                                    Row {
+                                        id: segmentedVariantsRow
+                                        anchors.centerIn: parent
+                                        spacing: 2
+
+                                        Repeater {
+                                            model: root.appearanceVariants()
+                                            delegate: Rectangle {
+                                                id: segVariantBtn
+                                                required property var modelData
+                                                required property int index
+                                                readonly property bool selected: ThemeState.currentTheme === modelData.id
+                                                width: segVariantText.implicitWidth + 18
+                                                height: 22
+                                                radius: root.themeColors.radiusXs + 2
+                                                color: selected
+                                                       ? root.themeColors.surfaceElevated
+                                                       : (segVarHov.hovered ? root.cCardHover : "transparent")
+                                                border.width: selected ? 1 : 0
+                                                border.color: root.themeColors.glassBorderSubtle
+
+                                                Text {
+                                                    id: segVariantText
+                                                    anchors.centerIn: parent
+                                                    text: segVariantBtn.modelData.label
+                                                    color: segVariantBtn.selected ? root.cForeground : root.cSecondary
+                                                    font.family: root.themeColors.fontFamily
+                                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                                    font.weight: segVariantBtn.selected ? Font.DemiBold : Font.Medium
+                                                }
+
+                                                HoverHandler { id: segVarHov; cursorShape: Qt.PointingHandCursor }
+                                                TapHandler {
+                                                    onTapped: {
+                                                        root.appearanceVariantIndex = segVariantBtn.index
+                                                        root.kbZone = "variant"
+                                                        if (root.isChameleonActive)
+                                                            root.applyChameleonChoice(root.selectedSourceColor, segVariantBtn.modelData.id)
+                                                        else
+                                                            ThemeState.setTheme(segVariantBtn.modelData.id)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    Item { Layout.fillWidth: true }
+                            Item { Layout.fillWidth: true }
 
-                    // Direita: Accent Dots (bolinhas de cor extraídas do wallpaper no Chameleon)
-                    Row {
-                        visible: root.isChameleonActive
-                        spacing: 8
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.colorBusy ? "Aplicando…" : "Tom"
-                            color: root.cMuted
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                            font.weight: Font.Medium
-                        }
-
-                        Repeater {
-                            model: ["auto"].concat(root.wallpaperColors)
-                            delegate: Rectangle {
-                                id: accentDot
-                                required property var modelData
-                                required property int index
-                                readonly property bool isAuto: index === 0
-                                readonly property bool isSelected: root.selectedSourceColor === String(modelData)
-                                readonly property bool isFocused: root.kbZone === "colors" && root.colorIndex === index
-
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: isAuto ? autoDotText.implicitWidth + 16 : 20
-                                height: 20
-                                radius: 10
-                                color: isAuto ? root.themeColors.surfaceElevated : String(modelData)
-                                border.width: isSelected || isFocused ? 2 : 1
-                                border.color: isSelected || isFocused ? root.cForeground : root.cBorder
-                                scale: dotHov.hovered || isFocused ? 1.12 : 1.0
-
-                                Behavior on scale {
-                                    enabled: root.themeColors.qmlAnimationsEnabled
-                                    NumberAnimation { duration: root.themeColors.motionFast; easing.type: root.themeColors.motionEasing }
-                                }
+                            // Direita: Accent Dots (bolinhas de cor extraídas do wallpaper no Chameleon)
+                            Row {
+                                visible: root.isChameleonActive
+                                spacing: 8
 
                                 Text {
-                                    id: autoDotText
-                                    anchors.centerIn: parent
-                                    visible: accentDot.isAuto
-                                    text: "Auto"
-                                    color: root.cForeground
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.colorBusy ? "Aplicando…" : "Tom"
+                                    color: root.kbZone === "colors" ? root.cAccent : root.cMuted
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                    font.weight: accentDot.isSelected ? Font.Bold : Font.Medium
+                                    font.weight: root.kbZone === "colors" ? Font.DemiBold : Font.Medium
                                 }
 
-                                Rectangle {
-                                    visible: accentDot.isSelected && !accentDot.isAuto
-                                    anchors.centerIn: parent
-                                    width: 6
-                                    height: 6
-                                    radius: 3
-                                    color: root.cForeground
-                                }
+                                Repeater {
+                                    model: ["auto"].concat(root.wallpaperColors)
+                                    delegate: Rectangle {
+                                        id: accentDot
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool isAuto: index === 0
+                                        readonly property bool isSelected: root.selectedSourceColor === String(modelData)
+                                        readonly property bool isFocused: root.kbZone === "colors" && root.colorIndex === index
 
-                                HoverHandler { id: dotHov; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    enabled: !colorApplyProc.running
-                                    onTapped: {
-                                        root.colorIndex = accentDot.index
-                                        root.kbZone = "colors"
-                                        root.applyChameleonChoice(String(accentDot.modelData), ThemeState.currentTheme)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: isAuto ? autoDotText.implicitWidth + 16 : 20
+                                        height: 20
+                                        radius: 10
+                                        color: isAuto ? root.themeColors.surfaceElevated : String(modelData)
+                                        border.width: isSelected || isFocused ? 2 : 1
+                                        border.color: isSelected || isFocused ? root.cForeground : root.themeColors.glassBorderSubtle
+                                        scale: dotHov.hovered || isFocused ? 1.12 : 1.0
+
+                                        Behavior on scale {
+                                            enabled: root.themeColors.qmlAnimationsEnabled
+                                            NumberAnimation { duration: root.themeColors.motionFast; easing.type: root.themeColors.motionEasing }
+                                        }
+
+                                        Text {
+                                            id: autoDotText
+                                            anchors.centerIn: parent
+                                            visible: accentDot.isAuto
+                                            text: "Auto"
+                                            color: root.cForeground
+                                            font.family: root.themeColors.fontFamily
+                                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                            font.weight: accentDot.isSelected ? Font.Bold : Font.Medium
+                                        }
+
+                                        Rectangle {
+                                            visible: accentDot.isSelected && !accentDot.isAuto
+                                            anchors.centerIn: parent
+                                            width: 6
+                                            height: 6
+                                            radius: 3
+                                            color: root.cForeground
+                                        }
+
+                                        HoverHandler { id: dotHov; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler {
+                                            enabled: !colorApplyProc.running
+                                            onTapped: {
+                                                root.colorIndex = accentDot.index
+                                                root.kbZone = "colors"
+                                                root.applyChameleonChoice(String(accentDot.modelData), ThemeState.currentTheme)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Quando um tema fixo está ativo, exibe uma amostra limpa das cores da paleta atual
+                            Row {
+                                visible: !root.isChameleonActive
+                                spacing: 5
+
+                                Repeater {
+                                    model: [
+                                        root.cAccent,
+                                        root.themeColors.green,
+                                        root.themeColors.yellow,
+                                        root.themeColors.pink,
+                                        root.themeColors.red
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        width: 12
+                                        height: 12
+                                        radius: 6
+                                        color: modelData
+                                        border.width: 1
+                                        border.color: root.themeColors.withAlpha(root.cBorder, 0.5)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Quando um tema fixo está ativo, exibe uma amostra limpa das cores da paleta atual
-                    Row {
-                        visible: !root.isChameleonActive
-                        spacing: 5
-
-                        Repeater {
-                            model: [
-                                root.cAccent,
-                                root.themeColors.green,
-                                root.themeColors.yellow,
-                                root.themeColors.pink,
-                                root.themeColors.red
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: 12
-                                height: 12
-                                radius: 6
-                                color: modelData
-                                border.width: 1
-                                border.color: root.themeColors.withAlpha(root.cBorder, 0.5)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: barStyleColumn.implicitHeight + root.themeColors.popupInsets.standard * 2
-                radius: root.themeColors.radiusMd
-                color: root.themeColors.glassPanelSurface
-                border.width: 1
-                border.color: root.cBorder
-
-                Column {
-                    id: barStyleColumn
-                    anchors.fill: parent
-                    anchors.margins: root.themeColors.popupInsets.standard
-                    spacing: root.themeColors.spacingTokens.sm
-
-                    Text {
-                        text: "Estilo da barra"
-                        color: root.cForeground
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
-                        font.weight: Font.DemiBold
+                    // Divisor hairline interno estilo Inset Grouped
+                    Rectangle {
+                        width: parent.width - 24
+                        height: 1
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        color: root.themeColors.glassBorderSubtle
                     }
 
-                    Flow {
+                    // Linha 2: Vidro líquido
+                    Item {
                         width: parent.width
-                        spacing: root.themeColors.spacingTokens.sm
+                        height: 44
 
-                        Repeater {
-                            model: BarPreferenceState.modes
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: root.themeColors.spacingTokens.md
 
-                            delegate: Rectangle {
-                                id: barSurfaceOption
-                                required property var modelData
-                                enabled: BarPreferenceState.loaded
-                                width: Math.max(84, barSurfaceLabel.implicitWidth + root.themeColors.spacingTokens.xl * 2)
-                                height: 32
-                                radius: root.themeColors.radiusSm
-                                color: BarPreferenceState.surface === modelData.id
-                                       ? root.themeColors.glassActiveSurface
-                                       : (barSurfaceHover.hovered ? root.cCardHover : "transparent")
-                                border.width: BarPreferenceState.surface === modelData.id ? 1 : 0
-                                border.color: root.themeColors.glassBorder
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Vidro líquido"
+                                color: root.kbZone === "glass" ? root.cAccent : root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
+                                font.weight: Font.DemiBold
+                            }
 
-                                Text {
-                                    id: barSurfaceLabel
-                                    anchors.centerIn: parent
-                                    text: barSurfaceOption.modelData.label
-                                    color: root.cForeground
-                                    font.family: root.themeColors.fontFamily
-                                    font.pixelSize: root.themeColors.typeTokens.meta
-                                    font.weight: BarPreferenceState.surface === barSurfaceOption.modelData.id
-                                                 ? Font.DemiBold : Font.Medium
-                                }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Transparente"
+                                color: root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                            }
 
-                                HoverHandler { id: barSurfaceHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: BarPreferenceState.setSurface(barSurfaceOption.modelData.id)
-                                }
+                            SliderRow {
+                                id: glassSlider
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(130, parent.width - 330)
+                                height: 40
+                                theme: root.themeColors
+                                showIcon: false
+                                showValue: false
+                                minimum: 0.35
+                                maximum: 0.90
+                                value: GlassState.alpha
+                                accent: root.cAccent
+                                available: !root.themeColors.labwcSession
+                                thumbAlwaysVisible: true
+                                onValueRequested: function(value) { GlassState.setAlpha(value) }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Opaco"
+                                color: root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Padrão"
+                                color: resetHover.hovered ? root.cAccent : root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+
+                                HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: GlassState.setAlpha(0.68) }
                             }
                         }
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 58
-                radius: root.themeColors.radiusMd
-                color: root.themeColors.glassPanelSurface
-                border.width: root.kbZone === "glass" ? 2 : 1
-                border.color: root.kbZone === "glass" ? root.cAccent : root.cBorder
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: root.themeColors.popupInsets.standard
-                    anchors.rightMargin: root.themeColors.popupInsets.standard
-                    spacing: root.themeColors.spacingTokens.md
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Vidro líquido"
-                        color: root.cForeground
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
-                        font.weight: Font.DemiBold
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Transparente"
-                        color: root.cMuted
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.typeTokens.meta
-                    }
-
-                    SliderRow {
-                        id: glassSlider
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(130, parent.width - 330)
-                        height: root.themeColors.softControlHeight
-                        theme: root.themeColors
-                        showIcon: false
-                        showValue: false
-                        minimum: 0.35
-                        maximum: 0.90
-                        value: GlassState.alpha
-                        accent: root.cAccent
-                        available: !root.themeColors.labwcSession
-                        thumbAlwaysVisible: true
-                        onValueRequested: function(value) { GlassState.setAlpha(value) }
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Opaco"
-                        color: root.cMuted
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.typeTokens.meta
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Padrão"
-                        color: resetHover.hovered ? root.cAccent : root.cMuted
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.typeTokens.meta
-
-                        HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: GlassState.setAlpha(0.68) }
                     }
                 }
             }
@@ -1341,7 +1605,7 @@ Item {
             Flickable {
                 id: themesFlick
                 width: parent.width
-                height: Math.min(220, themesFlow.implicitHeight)
+                height: Math.min(180, themesFlow.implicitHeight)
                 contentWidth: width
                 contentHeight: themesFlow.implicitHeight
                 clip: true
@@ -1368,13 +1632,13 @@ Item {
                             width: (themesFlow.width - themesFlow.spacing * 2) / 3
                             height: 52
                             radius: root.themeColors.radiusMd
-                            color: (isSelected && root.kbZone === "catalog")
-                                ? root.themeColors.withAlpha(root.cAccent, 0.16)
+                            color: paletteCard.isSelected
+                                ? root.themeColors.withAlpha(root.cAccent, 0.14)
                                 : (kbCursor || thHov.hovered ? root.cCardHover : root.themeColors.glassCardSurface)
-                            border.width: kbCursor ? 2 : 1
+                            border.width: kbCursor ? 2 : (paletteCard.isSelected ? 1 : 0)
                             border.color: kbCursor
                                 ? root.cAccent
-                                : root.cBorder
+                                : root.themeColors.withAlpha(root.cAccent, 0.55)
 
                             Row {
                                 anchors.fill: parent

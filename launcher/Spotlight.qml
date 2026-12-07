@@ -130,6 +130,7 @@ PanelWindow {
     readonly property string actionBarPrimary: {
         if (root.themeMode) {
             return themePane.kbZone === "catalog" ? "Aplicar tema"
+                : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
                 : themePane.kbZone === "colors" ? "Aplicar cor"
                 : themePane.kbZone === "glass" ? "Restaurar vidro padrão"
@@ -141,6 +142,8 @@ PanelWindow {
     readonly property string themeStudioActionText: {
         if (themePane.kbZone === "gallery")
             return "Aplicar papel de parede"
+        if (themePane.kbZone === "barStyle")
+            return "Aplicar estilo da barra"
         if (themePane.kbZone === "variant")
             return "Aplicar estilo"
         if (themePane.kbZone === "colors")
@@ -791,7 +794,9 @@ PanelWindow {
             }
             event.accepted = true
         } else if (root.themeMode && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
-            if (themePane.kbZone === "glass")
+            if (themePane.kbZone === "barStyle")
+                themePane.barStyleMove(event.key === Qt.Key_Right ? 1 : -1)
+            else if (themePane.kbZone === "glass")
                 themePane.glassMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "colors")
                 themePane.colorMove(event.key === Qt.Key_Right ? 1 : -1)
@@ -806,7 +811,9 @@ PanelWindow {
             event.accepted = true
         } else if (event.key === Qt.Key_Down) {
             if (root.themeMode) {
-                if (themePane.kbZone === "glass")
+                if (themePane.kbZone === "barStyle")
+                    themePane.barStyleMove(1)
+                else if (themePane.kbZone === "glass")
                     themePane.glassMove(1)
                 else if (themePane.kbZone === "colors")
                     themePane.colorMove(1)
@@ -828,7 +835,9 @@ PanelWindow {
             event.accepted = true
         } else if (event.key === Qt.Key_Up) {
             if (root.themeMode) {
-                if (themePane.kbZone === "glass")
+                if (themePane.kbZone === "barStyle")
+                    themePane.barStyleMove(-1)
+                else if (themePane.kbZone === "glass")
                     themePane.glassMove(-1)
                 else if (themePane.kbZone === "colors")
                     themePane.colorMove(-1)
@@ -893,7 +902,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["colors", "variant", "actions", "glass"].includes(themePane.kbZone))
+                if (["barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()
@@ -1168,7 +1177,7 @@ PanelWindow {
                     ? Math.max(480, 117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
                     : root.emojiMode
                     ? (117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
-                    : root.themeMode ? Math.min(600, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.themeMode ? Math.min(700, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480

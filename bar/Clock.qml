@@ -48,7 +48,7 @@ Item {
         theme: root.theme
         plain: root.plain
         highlighted: root.active
-        textColor: root.theme.accent
+        textColor: root.active ? root.theme.accent : root.theme.foreground
         text: ""
         implicitWidth: clockContent.implicitWidth + 10
 
@@ -59,21 +59,26 @@ Item {
             TablerIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
-                iconName: "bar-calendar"; iconColor: pill.textColor
+                iconName: "bar-calendar"
+                iconColor: root.active ? root.theme.accent : root.theme.offWhite
+                opacity: 0.85
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDateTime(clock.date, "dd/MM")
                 font.family: root.theme.barStyleSpec.monospaceClock ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: root.theme.iconTokens.lg
-                font.weight: Font.DemiBold
-                color: pill.textColor
+                font.weight: Font.Medium
+                color: root.active ? root.theme.accent : root.theme.offWhite
+                opacity: 0.88
             }
             Item { width: root.theme.spacingTokens.xs; height: 1 }
             TablerIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
-                iconName: "bar-clock"; iconColor: pill.textColor
+                iconName: "bar-clock"
+                iconColor: root.active ? root.theme.accent : root.theme.foreground
+                opacity: 0.92
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
