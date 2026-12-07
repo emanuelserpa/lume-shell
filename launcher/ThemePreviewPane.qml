@@ -16,6 +16,7 @@ Item {
     signal folderPickerRequested()
     signal folderPickerFinished()
     signal wallpaperSelectionRequested()
+    signal onlineKeywordFocusReleased()
 
     required property var themeColors
     property var selectedItem: null
@@ -41,6 +42,7 @@ Item {
     property int appearanceVariantIndex: 0
     property string studioSection: "wallpaper"
     property string catalogCategoryFilter: "all"
+    property bool syncingKeywordText: false
     property string pendingColorListPath: ""
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
@@ -515,8 +517,11 @@ Item {
         let zones
         if (root.studioSection === "wallpaper") {
             zones = ["studioTab", "galleryTab"]
-            if (root.galleryTab === "online")
+            if (root.galleryTab === "online") {
                 zones.push("onlineFilter")
+                if (WallpaperState.onlineSource === "wallhaven")
+                    zones.push("onlineSearch")
+            }
             zones.push("gallery")
             if (hasColors)
                 zones.push("colors")
@@ -539,8 +544,16 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             root.catIndex = cur >= 0 ? cur : 0
         }
+        if (root.kbZone === "onlineSearch") {
+            Qt.callLater(function() {
+                onlineKeywordInput.forceActiveFocus()
+                onlineKeywordInput.selectAll()
+            })
+        } else if (onlineKeywordInput.activeFocus) {
+            root.onlineKeywordFocusReleased()
+        }
         if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
-                || root.kbZone === "gallery" || root.kbZone === "barStyle")
+                || root.kbZone === "onlineSearch" || root.kbZone === "gallery" || root.kbZone === "barStyle")
             studioFlick.contentY = 0
         else if (root.kbZone === "catalog")
             studioFlick.contentY = Math.max(0, studioFlick.contentHeight - studioFlick.height)
@@ -601,6 +614,9 @@ Item {
         // searches Wallhaven when in Online mode, or filters themes otherwise.
         const query = String(root.filterText ?? "").replace(/^:\w*\s*/, "").trim()
         if (root.studioSection === "wallpaper" && root.galleryTab === "online" && WallpaperState.onlineSource === "wallhaven") {
+            root.syncingKeywordText = true
+            onlineKeywordInput.text = query
+            root.syncingKeywordText = false
             onlineSearchDebounce.restart()
             return
         }
@@ -719,6 +735,13 @@ Item {
         root.onlineIndex = 0
         onlineFlick.contentY = 0
         WallpaperState.fetchOnline(source, query, page)
+    }
+
+    function submitOnlineKeyword(query) {
+        const cleaned = String(query ?? "").trim()
+        if (cleaned === WallpaperState.onlineQuery && (WallpaperState.onlineItems ?? []).length > 0)
+            return
+        root.selectOnlineFilter("wallhaven", cleaned, 1)
     }
 
     function onlineEnsureVisible() {
@@ -1635,6 +1658,7 @@ Item {
 
                         // Chips de categoria do Wallhaven
                         Row {
+                            id: onlinePresetsRow
                             visible: WallpaperState.onlineSource === "wallhaven"
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
@@ -1665,8 +1689,136 @@ Item {
                                     }
                                     HoverHandler { id: onlineTagHov; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
-                                        onTapped: root.selectOnlineFilter("wallhaven", onlineTagBtn.modelData.id, 1)
+                                        onTapped: {
+                                            root.syncingKeywordText = true
+                                            onlineKeywordInput.text = ""
+                                            root.syncingKeywordText = false
+                                            root.selectOnlineFilter("wallhaven", onlineTagBtn.modelData.id, 1)
+                                        }
                                     }
+                                }
+                            }
+                        }
+
+                        // Campo de busca por palavra-chave (keyword) no Wallhaven
+                        Rectangle {
+                            id: onlineKeywordBox
+                            visible: WallpaperState.onlineSource === "wallhaven"
+                            width: Math.max(120, topOnlineBar.width - onlineSrcSwitch.width - onlinePresetsRow.width - 12)
+                            height: 26
+                            radius: 13
+                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
+                            border.width: (onlineKeywordInput.activeFocus || root.kbZone === "onlineSearch") ? 2 : 1
+                            border.color: (onlineKeywordInput.activeFocus || root.kbZone === "onlineSearch")
+                                          ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 6
+                                spacing: 5
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰍉"
+                                    color: onlineKeywordInput.activeFocus ? root.cAccent : root.cMuted
+                                    font.family: root.themeColors.nerdFontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                }
+
+                                SearchField {
+                                    id: onlineKeywordInput
+                                    theme: root.themeColors
+                                    width: Math.max(40, parent.width - (clearKeywordBtn.visible ? 36 : 20))
+                                    height: parent.height
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    placeholderText: "Buscar keyword…"
+                                    placeholderColor: root.cMuted
+                                    color: root.cForeground
+                                    selectionColor: root.cAccent
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    debounceInterval: 500
+                                    clip: true
+
+                                    onQueryChanged: function(q) {
+                                        if (root.syncingKeywordText)
+                                            return
+                                        if (root.studioSection === "wallpaper"
+                                                && root.galleryTab === "online"
+                                                && WallpaperState.onlineSource === "wallhaven") {
+                                            root.submitOnlineKeyword(q)
+                                        }
+                                    }
+
+                                    Keys.onReturnPressed: function(event) {
+                                        root.submitOnlineKeyword(onlineKeywordInput.text)
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onEnterPressed: function(event) {
+                                        root.submitOnlineKeyword(onlineKeywordInput.text)
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onTabPressed: function(event) {
+                                        root.onlineKeywordFocusReleased()
+                                        root.toggleKbZone(false)
+                                        event.accepted = true
+                                    }
+                                    Keys.onBacktabPressed: function(event) {
+                                        root.onlineKeywordFocusReleased()
+                                        root.toggleKbZone(true)
+                                        event.accepted = true
+                                    }
+                                    Keys.onDownPressed: function(event) {
+                                        root.kbZone = "gallery"
+                                        root.onlineKeywordFocusReleased()
+                                        event.accepted = true
+                                    }
+                                    Keys.onEscapePressed: function(event) {
+                                        if (onlineKeywordInput.text.length > 0) {
+                                            onlineKeywordInput.text = ""
+                                            root.selectOnlineFilter("wallhaven", "", 1)
+                                        } else {
+                                            root.kbZone = "gallery"
+                                            root.onlineKeywordFocusReleased()
+                                        }
+                                        event.accepted = true
+                                    }
+                                }
+
+                                Text {
+                                    id: clearKeywordBtn
+                                    visible: onlineKeywordInput.text.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "×"
+                                    color: clearKwHov.hovered ? root.cAccent : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightTitleFontSize
+                                    font.weight: Font.Bold
+
+                                    HoverHandler { id: clearKwHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            root.syncingKeywordText = true
+                                            onlineKeywordInput.text = ""
+                                            root.syncingKeywordText = false
+                                            root.selectOnlineFilter("wallhaven", "", 1)
+                                        }
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                z: -1
+                                cursorShape: Qt.IBeamCursor
+                                onClicked: {
+                                    root.kbZone = "onlineSearch"
+                                    onlineKeywordInput.forceActiveFocus()
                                 }
                             }
                         }

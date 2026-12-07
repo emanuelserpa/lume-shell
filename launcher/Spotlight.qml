@@ -132,6 +132,7 @@ PanelWindow {
             return themePane.kbZone === "studioTab" ? "Alternar aba"
                 : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
                 : themePane.kbZone === "onlineFilter" ? "Alternar fonte / filtro"
+                : themePane.kbZone === "onlineSearch" ? "Buscar palavra-chave"
                 : themePane.kbZone === "catalog" ? "Aplicar tema"
                 : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
@@ -149,6 +150,8 @@ PanelWindow {
             return "Alternar Local / Online"
         if (themePane.kbZone === "onlineFilter")
             return "Alternar fonte / filtro"
+        if (themePane.kbZone === "onlineSearch")
+            return "Buscar palavra-chave"
         if (themePane.kbZone === "gallery")
             return "Aplicar papel de parede"
         if (themePane.kbZone === "barStyle")
@@ -1878,6 +1881,10 @@ PanelWindow {
                         onFolderPickerFinished: {
                             root.visible = true
                             searchInput.forceActiveFocus()
+                        }
+                        onOnlineKeywordFocusReleased: {
+                            searchInput.forceActiveFocus()
+                            searchInput.cursorPosition = searchInput.text.length
                         }
                         onWallpaperSelectionRequested: searchInput.forceActiveFocus()
                     }
