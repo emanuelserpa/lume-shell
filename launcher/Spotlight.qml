@@ -129,7 +129,8 @@ PanelWindow {
     property string panelBaseQuery: ""
     readonly property string actionBarPrimary: {
         if (root.themeMode) {
-            return themePane.kbZone === "catalog" ? "Aplicar tema"
+            return themePane.kbZone === "studioTab" ? "Alternar aba"
+                : themePane.kbZone === "catalog" ? "Aplicar tema"
                 : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
                 : themePane.kbZone === "colors" ? "Aplicar cor"
@@ -140,6 +141,8 @@ PanelWindow {
         return a ? String(a.title ?? "") : ""
     }
     readonly property string themeStudioActionText: {
+        if (themePane.kbZone === "studioTab")
+            return "Alternar aba"
         if (themePane.kbZone === "gallery")
             return "Aplicar papel de parede"
         if (themePane.kbZone === "barStyle")
@@ -794,7 +797,9 @@ PanelWindow {
             }
             event.accepted = true
         } else if (root.themeMode && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
-            if (themePane.kbZone === "barStyle")
+            if (themePane.kbZone === "studioTab")
+                themePane.switchStudioSection()
+            else if (themePane.kbZone === "barStyle")
                 themePane.barStyleMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "glass")
                 themePane.glassMove(event.key === Qt.Key_Right ? 1 : -1)
@@ -807,11 +812,13 @@ PanelWindow {
             else if (themePane.kbZone === "catalog")
                 themePane.catMove(event.key === Qt.Key_Right ? 1 : -1, 0)
             else
-                themePane.wpMove(event.key === Qt.Key_Right ? 1 : -1)
+                themePane.wpMoveGrid(event.key === Qt.Key_Right ? 1 : -1, 0)
             event.accepted = true
         } else if (event.key === Qt.Key_Down) {
             if (root.themeMode) {
-                if (themePane.kbZone === "barStyle")
+                if (themePane.kbZone === "studioTab")
+                    themePane.enterStudioTab()
+                else if (themePane.kbZone === "barStyle")
                     themePane.barStyleMove(1)
                 else if (themePane.kbZone === "glass")
                     themePane.glassMove(1)
@@ -824,7 +831,7 @@ PanelWindow {
                 else if (themePane.kbZone === "catalog")
                     themePane.catMove(0, 1)
                 else
-                    themePane.wpMove(1)
+                    themePane.wpMoveGrid(0, 1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -835,7 +842,9 @@ PanelWindow {
             event.accepted = true
         } else if (event.key === Qt.Key_Up) {
             if (root.themeMode) {
-                if (themePane.kbZone === "barStyle")
+                if (themePane.kbZone === "studioTab")
+                    themePane.switchStudioSection()
+                else if (themePane.kbZone === "barStyle")
                     themePane.barStyleMove(-1)
                 else if (themePane.kbZone === "glass")
                     themePane.glassMove(-1)
@@ -848,7 +857,7 @@ PanelWindow {
                 else if (themePane.kbZone === "catalog")
                     themePane.catMove(0, -1)
                 else
-                    themePane.wpMove(-1)
+                    themePane.wpMoveGrid(0, -1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -902,7 +911,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
+                if (["studioTab", "barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()
