@@ -2110,7 +2110,7 @@ Item {
                                 }
                                 Text {
                                     text: root.themeColors.isLight ? "Aparência clara" : "Aparência escura"
-                                    color: root.stageSecondary
+                                    color: root.cSecondary
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
                                 }
