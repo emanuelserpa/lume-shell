@@ -1168,7 +1168,7 @@ PanelWindow {
                     ? Math.max(480, 117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
                     : root.emojiMode
                     ? (117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
-                    : root.themeMode ? Math.min(600, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.themeMode ? Math.min(700, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480

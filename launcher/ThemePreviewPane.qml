@@ -712,7 +712,7 @@ Item {
             Rectangle {
                 id: heroStage
                 width: parent.width
-                height: 168
+                height: 158
                 radius: root.themeColors.radiusLg
                 color: root.kbZone === "gallery"
                        ? root.themeColors.glassCardSurface
@@ -1094,16 +1094,16 @@ Item {
 
                             enabled: BarPreferenceState.loaded
                             width: Math.floor((barThumbRow.width - barThumbRow.spacing * 4) / 5)
-                            height: 76
+                            height: 68
 
                             Column {
                                 anchors.fill: parent
-                                spacing: 5
+                                spacing: 4
 
                                 // Miniatura de desktop com o wallpaper atual + desenho fiel da barra
                                 Rectangle {
                                     width: parent.width
-                                    height: 54
+                                    height: 46
                                     radius: root.themeColors.radiusSm
                                     clip: true
                                     color: root.themeColors.heroBackdropCenter
@@ -1129,8 +1129,8 @@ Item {
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
                                         anchors.margins: 6
-                                        anchors.bottomMargin: 5
-                                        height: 28
+                                        anchors.bottomMargin: 4
+                                        height: 22
                                         spacing: 4
                                         Rectangle {
                                             width: parent.width * 0.56
@@ -1302,7 +1302,7 @@ Item {
                     // Linha 1: Segmented Control (Escuro / Claro / OLED) + Tom
                     Item {
                         width: parent.width
-                        height: 46
+                        height: 42
 
                         RowLayout {
                             anchors.fill: parent
@@ -1492,7 +1492,7 @@ Item {
                     // Linha 2: Vidro líquido
                     Item {
                         width: parent.width
-                        height: 50
+                        height: 44
 
                         Row {
                             anchors.fill: parent
@@ -1521,7 +1521,7 @@ Item {
                                 id: glassSlider
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(130, parent.width - 330)
-                                height: root.themeColors.softControlHeight
+                                height: 40
                                 theme: root.themeColors
                                 showIcon: false
                                 showValue: false
@@ -1575,7 +1575,7 @@ Item {
             Flickable {
                 id: themesFlick
                 width: parent.width
-                height: Math.min(220, themesFlow.implicitHeight)
+                height: Math.min(180, themesFlow.implicitHeight)
                 contentWidth: width
                 contentHeight: themesFlow.implicitHeight
                 clip: true
