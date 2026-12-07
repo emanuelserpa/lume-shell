@@ -32,7 +32,7 @@ Item {
         iconSize: root.theme.barIconSize
         fontPixelSize: root.theme.iconTokens.lg
         spinning: root.updating && root.theme.qmlAnimationsEnabled
-        textColor: root.updating ? root.theme.primary : root.theme.yellow
+        textColor: root.updating ? root.theme.primary : root.theme.surfaceForeground
         highlighted: updatePopup.visible || root.updating
         tooltipText: root.updating
             ? UpdateState.updateMessage

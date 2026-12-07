@@ -16,6 +16,10 @@ Item {
     property string error: ""
     property bool loaded: false
 
+    function specFor(mode) {
+        return BarStyle.spec(mode)
+    }
+
     function setSurface(value) {
         if (!BarStyle.isValidMode(value)) return
         root.surface = value

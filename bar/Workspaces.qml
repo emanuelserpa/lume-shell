@@ -153,7 +153,8 @@ Item {
 
                 width: Math.max(root.theme.barWorkspaceMinWidth,
                                 label.implicitWidth + root.theme.barWorkspaceHorizontalPadding)
-                height: root.theme.pillHeight
+                height: root.theme.barStyleSpec.underlineActiveWorkspace
+                        ? root.theme.pillHeight : root.theme.pillHeight - 2
                 radius: root.theme.barItemRadius
                 clip: true
 
