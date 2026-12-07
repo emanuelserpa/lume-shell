@@ -382,6 +382,16 @@ def cmd_online_apply(url: str, filename: str):
     return result(False, "online-apply", err)
 
 
+def cmd_online_save(url: str, filename: str):
+    try:
+        import wallpaper_online
+        download_dir = resolve_download_dir()
+        downloaded = wallpaper_online.download_wallpaper(url, filename, download_dir)
+        return result(True, "online-save", wallpaper=str(downloaded), filename=downloaded.name)
+    except Exception as error:
+        return result(False, "online-save", f"Falha ao salvar wallpaper: {error}")
+
+
 def main():
     if len(sys.argv) < 2:
         return cmd_get()
@@ -419,6 +429,10 @@ def main():
         if len(sys.argv) < 4:
             return result(False, "online-apply", "URL e nome do arquivo são obrigatórios")
         return cmd_online_apply(sys.argv[2], sys.argv[3])
+    elif action == "online-save":
+        if len(sys.argv) < 4:
+            return result(False, "online-save", "URL e nome do arquivo são obrigatórios")
+        return cmd_online_save(sys.argv[2], sys.argv[3])
     else:
         return result(False, action, f"Ação desconhecida: {action}")
 

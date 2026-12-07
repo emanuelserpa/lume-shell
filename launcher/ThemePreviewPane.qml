@@ -1075,7 +1075,7 @@ Item {
                     // Barra superior de provedor + filtros rápidos (com espaço reservado para os botões à direita)
                     Row {
                         id: topOnlineBar
-                        width: Math.max(200, parent.width - 178)
+                        width: Math.max(200, parent.width - 210)
                         height: 26
                         spacing: 6
                         clip: true
@@ -1246,32 +1246,59 @@ Item {
                                             }
                                         }
 
-                                        Rectangle {
-                                            visible: Boolean(onlineTile.modelData.downloaded)
-                                            anchors.top: parent.top
-                                            anchors.right: parent.right
-                                            anchors.margins: 4
-                                            width: 16
-                                            height: 16
-                                            radius: 8
-                                            color: root.themeColors.backgroundOpaque
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: "✓"
-                                                color: root.themeColors.green
-                                                font.pixelSize: 10
-                                                font.weight: Font.Bold
-                                            }
-                                        }
-
-                                        HoverHandler { id: onlineTileHov; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler {
+                                        MouseArea {
+                                            id: onlineTileMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
                                             enabled: !WallpaperState.isWorking
-                                            onTapped: {
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
                                                 root.kbZone = "gallery"
                                                 root.onlineIndex = onlineTile.index
                                                 WallpaperState.applyOnline(onlineTile.modelData.fullUrl, onlineTile.modelData.filename)
+                                            }
+                                        }
+
+                                        // Botão rápido no canto superior direito: ✓ quando já salvo, ↓ para salvar sem trocar o wallpaper atual
+                                        Rectangle {
+                                            z: 5
+                                            anchors.top: parent.top
+                                            anchors.right: parent.right
+                                            anchors.margins: 4
+                                            width: 18
+                                            height: 18
+                                            radius: 9
+                                            color: onlineTile.modelData.downloaded
+                                                   ? root.themeColors.backgroundOpaque
+                                                   : (saveTileMouse.containsMouse ? root.cAccent : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.85))
+                                            opacity: onlineTile.modelData.downloaded || onlineTileMouse.containsMouse || saveTileMouse.containsMouse || onlineTile.focused ? 1.0 : 0.72
+                                            border.width: 1
+                                            border.color: onlineTile.modelData.downloaded
+                                                          ? root.themeColors.withAlpha(root.themeColors.green, 0.7)
+                                                          : (saveTileMouse.containsMouse ? root.cAccent : root.themeColors.glassBorderSubtle)
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: onlineTile.modelData.downloaded ? "✓" : "󰇚"
+                                                color: onlineTile.modelData.downloaded
+                                                       ? root.themeColors.green
+                                                       : (saveTileMouse.containsMouse ? root.themeColors.primaryForeground : root.cForeground)
+                                                font.family: root.themeColors.nerdFontFamily
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                            }
+
+                                            MouseArea {
+                                                id: saveTileMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !WallpaperState.isWorking && !onlineTile.modelData.downloaded
+                                                cursorShape: onlineTile.modelData.downloaded ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                                onClicked: {
+                                                    root.kbZone = "gallery"
+                                                    root.onlineIndex = onlineTile.index
+                                                    WallpaperState.saveOnline(onlineTile.modelData.fullUrl, onlineTile.modelData.filename)
+                                                }
                                             }
                                         }
                                     }
@@ -1283,7 +1310,9 @@ Item {
                             anchors.centerIn: parent
                             visible: WallpaperState.onlineLoading || WallpaperState.isWorking
                             text: WallpaperState.isWorking
-                                  ? "Baixando e aplicando wallpaper..."
+                                  ? (WallpaperState.pendingKind === "online-save"
+                                     ? "Salvando wallpaper na sua pasta..."
+                                     : "Baixando e aplicando wallpaper...")
                                   : ("Buscando no " + (WallpaperState.onlineSource === "bing" ? "Bing" : "Wallhaven") + "...")
                             color: root.cSecondary
                             font.family: root.themeColors.fontFamily
@@ -1383,16 +1412,91 @@ Item {
                         }
                     }
 
-                    // Próxima página / Atualizar (no modo Online)
+                    // Paginação ‹ Pág › (Wallhaven) ou Recarregar (Bing) no modo Online
                     Rectangle {
-                        visible: root.galleryTab === "online"
+                        visible: root.galleryTab === "online" && WallpaperState.onlineSource === "wallhaven"
+                        width: pagePillRow.implicitWidth + 6
+                        height: 26
+                        radius: 13
+                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.88)
+                        border.width: 1
+                        border.color: root.cBorder
+
+                        Row {
+                            id: pagePillRow
+                            anchors.centerIn: parent
+                            spacing: 2
+
+                            Rectangle {
+                                id: prevPageBtn
+                                readonly property bool canGoBack: WallpaperState.onlinePage > 1 && !WallpaperState.onlineLoading
+                                width: 20
+                                height: 22
+                                radius: 11
+                                color: canGoBack && prevPageHov.hovered ? root.cCardHover : "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "‹"
+                                    color: prevPageBtn.canGoBack ? root.cForeground : root.cMuted
+                                    opacity: prevPageBtn.canGoBack ? 1.0 : 0.40
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+                                }
+                                HoverHandler { id: prevPageHov; cursorShape: prevPageBtn.canGoBack ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler {
+                                    enabled: prevPageBtn.canGoBack
+                                    onTapped: root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, WallpaperState.onlinePage - 1)
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: String(WallpaperState.onlinePage)
+                                color: root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
+                                width: 16
+                            }
+
+                            Rectangle {
+                                id: nextPageBtn
+                                readonly property bool canGoNext: !WallpaperState.onlineLoading && WallpaperState.onlinePage < 50
+                                width: 20
+                                height: 22
+                                radius: 11
+                                color: canGoNext && nextPageHov.hovered ? root.cCardHover : "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "›"
+                                    color: nextPageBtn.canGoNext ? root.cAccent : root.cMuted
+                                    opacity: nextPageBtn.canGoNext ? 1.0 : 0.40
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+                                }
+                                HoverHandler { id: nextPageHov; cursorShape: nextPageBtn.canGoNext ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler {
+                                    enabled: nextPageBtn.canGoNext
+                                    onTapped: root.selectOnlineFilter("wallhaven", WallpaperState.onlineQuery, WallpaperState.onlinePage + 1)
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.galleryTab === "online" && WallpaperState.onlineSource === "bing"
                         width: 26
                         height: 26
                         radius: 13
-                        color: nextOnlineHov.hovered ? root.cCardHover : root.themeColors.backgroundOpaque
+                        color: refreshBingHov.hovered ? root.cCardHover : root.themeColors.backgroundOpaque
                         opacity: 0.90
                         border.width: 1
-                        border.color: nextOnlineHov.hovered ? root.cAccent : root.cBorder
+                        border.color: refreshBingHov.hovered ? root.cAccent : root.cBorder
 
                         Text {
                             anchors.centerIn: parent
@@ -1401,13 +1505,10 @@ Item {
                             font.family: root.themeColors.nerdFontFamily
                             font.pixelSize: root.themeColors.spotlightBodyFontSize
                         }
-                        HoverHandler { id: nextOnlineHov; cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { id: refreshBingHov; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
-                            onTapped: root.selectOnlineFilter(
-                                WallpaperState.onlineSource,
-                                WallpaperState.onlineQuery,
-                                WallpaperState.onlineSource === "wallhaven" ? WallpaperState.onlinePage + 1 : 1
-                            )
+                            enabled: !WallpaperState.onlineLoading
+                            onTapped: root.selectOnlineFilter("bing", "", 1)
                         }
                     }
 

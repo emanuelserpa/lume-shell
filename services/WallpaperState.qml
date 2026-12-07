@@ -69,6 +69,11 @@ Item {
         runKind("online-apply", ["online-apply", String(url ?? ""), root.onlineLastFilename])
     }
 
+    function saveOnline(url, filename) {
+        root.onlineLastFilename = String(filename ?? "")
+        runKind("online-save", ["online-save", String(url ?? ""), root.onlineLastFilename])
+    }
+
     function runKind(kind, args) {
         if (root.isWorking)
             return
@@ -114,9 +119,9 @@ Item {
         baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/wallpaper-action.py"]
         onSucceeded: {
             const data = runAction.result.data ?? ({})
-            if (data.wallpaper)
+            if (root.pendingKind !== "online-save" && data.wallpaper)
                 root.activeWallpaper = String(data.wallpaper)
-            if (root.pendingKind === "online-apply") {
+            if (root.pendingKind === "online-apply" || root.pendingKind === "online-save") {
                 const downloadedName = String(data.filename ?? root.onlineLastFilename ?? "")
                 if (downloadedName.length > 0 && Array.isArray(root.onlineItems)) {
                     root.onlineItems = root.onlineItems.map(function(item) {

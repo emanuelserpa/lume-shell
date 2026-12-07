@@ -100,6 +100,24 @@ class TestWallpaperOnline(unittest.TestCase):
                         dl,
                     )
 
+    def test_cmd_online_save_downloads_without_applying(self):
+        action_spec = importlib.util.spec_from_file_location(
+            "wallpaper_action_save_test", SCRIPTS_DIR / "wallpaper-action.py"
+        )
+        action_mod = importlib.util.module_from_spec(action_spec)
+        action_spec.loader.exec_module(action_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = Path(tmp)
+            fake_file = dl / "wallhaven-save1.jpg"
+            fake_file.write_bytes(b"img")
+            with patch.object(action_mod, "resolve_download_dir", return_value=dl), \
+                 patch.object(wallpaper_online, "download_wallpaper", return_value=fake_file), \
+                 patch.object(action_mod, "apply_wallpaper") as apply_mock:
+                rc = action_mod.cmd_online_save("https://w.wallhaven.cc/full/9o/wallhaven-save1.jpg", "wallhaven-save1.jpg")
+            self.assertEqual(rc, 0)
+            apply_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
