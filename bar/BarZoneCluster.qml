@@ -14,10 +14,12 @@ Row {
     property string zoneId: "left"
 
     readonly property bool hasVisibleModules: implicitWidth > 0
+    readonly property int zoneSpacing: zoneId === "left" ? root.theme.barIslandSpacing
+                                     : zoneId === "center" ? root.theme.spacingTokens.smPlus
+                                     : root.theme.spacingTokens.xsPlus
 
-    spacing: zoneId === "left" ? theme.barIslandSpacing
-           : zoneId === "center" ? theme.spacingTokens.smPlus
-           : theme.spacingTokens.xsPlus
+    height: root.theme.barIslandHeight
+    spacing: 0
 
     function componentFor(moduleId) {
         switch (moduleId) {
@@ -148,6 +150,7 @@ Row {
     }
 
     Repeater {
+        id: moduleRepeater
         model: root.moduleIds
 
         delegate: Row {
@@ -155,45 +158,74 @@ Row {
             required property string modelData
             required property int index
 
-            readonly property bool loadedVisible: Boolean(
+            // Keep moduleSlot visible so child items never inherit visible=false
+            // and collapse their own implicitWidth bindings.
+            readonly property bool showContent: Boolean(
                 moduleLoader.item
                 && moduleLoader.item.visible
                 && moduleLoader.item.implicitWidth > 0
             )
-            readonly property string nextId: index + 1 < root.moduleIds.length
-                ? String(root.moduleIds[index + 1] ?? "")
-                : ""
-            readonly property bool showDotAfter: modelData === "weather" && nextId === "clock"
-            readonly property bool showGapAfter: modelData === "start" && nextId === "workspaces"
-
-            visible: loadedVisible
-            spacing: showDotAfter ? root.theme.spacingTokens.smPlus : 0
-            anchors.verticalCenter: root.verticalCenter
-
-            Loader {
-                id: moduleLoader
-                anchors.verticalCenter: parent.verticalCenter
-                sourceComponent: root.componentFor(moduleSlot.modelData)
-                width: item ? item.implicitWidth : 0
-                height: item ? item.implicitHeight : 0
+            readonly property string previousContentId: {
+                for (let i = moduleSlot.index - 1; i >= 0; i--) {
+                    const prev = moduleRepeater.itemAt(i)
+                    if (prev && prev.showContent)
+                        return String(prev.modelData ?? "")
+                }
+                return ""
+            }
+            readonly property bool hasPreviousContent: previousContentId.length > 0
+            readonly property bool showDotBefore: showContent && modelData === "clock" && previousContentId === "weather"
+            readonly property int gapBefore: {
+                if (!showContent || !hasPreviousContent || showDotBefore)
+                    return 0
+                if (modelData === "workspaces" && previousContentId === "start")
+                    return root.zoneSpacing + root.theme.spacingTokens.xsPlus
+                if (previousContentId === "tray")
+                    return root.zoneSpacing + root.theme.spacingTokens.md
+                return root.zoneSpacing
             }
 
-            // Breathing room between Start and Workspaces, or subtle dot between Weather and Clock.
+            height: root.theme.barIslandHeight
+            spacing: 0
+
             Item {
-                visible: moduleSlot.showGapAfter
-                width: root.theme.spacingTokens.xsPlus
+                visible: moduleSlot.gapBefore > 0
+                width: moduleSlot.gapBefore
                 height: 1
-                anchors.verticalCenter: parent.verticalCenter
             }
 
-            Text {
-                visible: moduleSlot.showDotAfter
-                anchors.verticalCenter: parent.verticalCenter
-                text: "·"
-                color: root.theme.grey
-                opacity: 0.75
-                font.family: root.theme.fontFamily
-                font.pixelSize: root.theme.typeTokens.bodyEmphasis
+            Row {
+                visible: moduleSlot.showDotBefore
+                height: parent.height
+                spacing: 0
+
+                Item {
+                    width: root.theme.spacingTokens.smPlus
+                    height: 1
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "·"
+                    color: root.theme.grey
+                    opacity: 0.75
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: root.theme.typeTokens.bodyEmphasis
+                }
+                Item {
+                    width: root.theme.spacingTokens.smPlus
+                    height: 1
+                }
+            }
+
+            Item {
+                width: moduleSlot.showContent ? moduleLoader.implicitWidth : 0
+                height: parent.height
+
+                Loader {
+                    id: moduleLoader
+                    anchors.verticalCenter: parent.verticalCenter
+                    sourceComponent: root.componentFor(moduleSlot.modelData)
+                }
             }
         }
     }
