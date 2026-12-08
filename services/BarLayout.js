@@ -130,6 +130,31 @@ function moveModuleToZone(layout, moduleId, targetZone) {
     return copy
 }
 
+function zoneSegments(moduleIds) {
+    const ids = Array.isArray(moduleIds) ? moduleIds : []
+    const segments = []
+    let current = []
+
+    for (let i = 0; i < ids.length; i++) {
+        const id = String(ids[i] ?? "")
+        if (!isKnownModule(id))
+            continue
+        if (id === "media" || id === "status") {
+            if (current.length > 0) {
+                segments.push({ standalone: false, moduleIds: current })
+                current = []
+            }
+            segments.push({ standalone: true, moduleIds: [id] })
+        } else {
+            current.push(id)
+        }
+    }
+
+    if (current.length > 0)
+        segments.push({ standalone: false, moduleIds: current })
+    return segments
+}
+
 function moveModule(layout, moduleId, delta) {
     const normalized = normalizeLayout(layout)
     const id = String(moduleId ?? "")

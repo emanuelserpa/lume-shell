@@ -42,4 +42,15 @@ TestCase {
         compare(layout.center, ["weather"])
         compare(layout.right[layout.right.length - 1], "clock")
     }
+
+    function test_zoneSegmentsIsolateMediaAndStatusIslands() {
+        const segments = BarLayout.zoneSegments(["media", "status", "tray", "network", "audio"])
+        compare(segments.length, 3)
+        compare(segments[0].standalone, true)
+        compare(segments[0].moduleIds, ["media"])
+        compare(segments[1].standalone, true)
+        compare(segments[1].moduleIds, ["status"])
+        compare(segments[2].standalone, false)
+        compare(segments[2].moduleIds, ["tray", "network", "audio"])
+    }
 }

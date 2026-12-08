@@ -76,23 +76,8 @@ PanelWindow {
 
         BarIslandSurface {
             theme: barTheme
-            target: leftIsland
-            visible: barTheme.barStyleSpec.usesIslands && leftIsland.hasVisibleModules
-        }
-        BarIslandSurface {
-            theme: barTheme
             target: submapIslandSlot
             visible: barTheme.barStyleSpec.usesIslands && submapWidget.visible
-        }
-        BarIslandSurface {
-            theme: barTheme
-            target: centerCluster
-            visible: barTheme.barStyleSpec.usesIslands && centerCluster.hasVisibleModules
-        }
-        BarIslandSurface {
-            theme: barTheme
-            target: rightIsland
-            visible: barTheme.barStyleSpec.usesIslands && rightIsland.hasVisibleModules
         }
 
         BarZoneCluster {
@@ -104,7 +89,9 @@ PanelWindow {
             zoneId: "left"
             moduleIds: BarPreferenceState.layout.left
             anchors.left: parent.left
-            anchors.leftMargin: barTheme.spacingTokens.md
+            anchors.leftMargin: barTheme.barStyleSpec.usesIslands
+                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
+                : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -112,7 +99,9 @@ PanelWindow {
             id: submapIslandSlot
             anchors.left: leftIsland.right
             anchors.leftMargin: leftIsland.hasVisibleModules
-                ? barTheme.barIslandPadding * 2 + barTheme.spacingTokens.xs
+                ? (barTheme.barStyleSpec.usesIslands
+                   ? barTheme.barIslandPadding + barTheme.spacingTokens.sm
+                   : barTheme.spacingTokens.sm)
                 : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
             implicitWidth: submapWidget.visible ? submapWidget.implicitWidth : 0
@@ -147,7 +136,9 @@ PanelWindow {
             zoneId: "right"
             moduleIds: BarPreferenceState.layout.right
             anchors.right: parent.right
-            anchors.rightMargin: barTheme.spacingTokens.md
+            anchors.rightMargin: barTheme.barStyleSpec.usesIslands
+                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
+                : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
         }
 
