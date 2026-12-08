@@ -208,8 +208,8 @@ Item {
             root.switchStudioSection()
             return
         }
-        if (root.kbZone === "wsBarPos") {
-            workspaceSection.cycleBarPosition(1)
+        if (root.kbZone === "barLayout") {
+            barLayoutSection.cycleSelectedZone()
             return
         }
         if (root.kbZone === "wsSlots") {
@@ -271,8 +271,8 @@ Item {
         root.activateStudioPrimary()
     }
 
-    function wsBarPosMove(delta) {
-        workspaceSection.cycleBarPosition(delta)
+    function barLayoutMove(delta, reorder) {
+        barLayoutSection.stepSelectedModule(delta, reorder)
     }
 
     function wsSlotMove(delta, reorder) {
@@ -573,7 +573,7 @@ Item {
             zones = ["studioTab", "barStyle"]
             if (!root.themeColors.labwcSession)
                 zones.push("glass")
-            zones.push("wsBarPos", "wsSlots", "wsIcons")
+            zones.push("barLayout", "wsSlots", "wsIcons")
         } else {
             zones = ["studioTab"]
             if (hasVariants)
@@ -3140,6 +3140,14 @@ Item {
                             wrapMode: Text.Wrap
                         }
                     }
+                }
+
+                BarLayoutSection {
+                    id: barLayoutSection
+                    width: parent.width
+                    themeColors: root.themeColors
+                    kbZone: root.kbZone
+                    onZoneSelected: function(zone) { root.kbZone = zone }
                 }
 
                 WorkspaceCustomizerSection {

@@ -138,7 +138,7 @@ PanelWindow {
                 : themePane.kbZone === "variant" ? "Aplicar variante"
                 : themePane.kbZone === "colors" ? "Aplicar cor"
                 : themePane.kbZone === "glass" ? "Restaurar vidro padrão"
-                : themePane.kbZone === "wsBarPos" ? "Alterar posição na barra"
+                : themePane.kbZone === "barLayout" ? "Mover módulo / Shift+◀▶"
                 : themePane.kbZone === "wsSlots" ? "Selecionar / Shift+◀▶ mover"
                 : themePane.kbZone === "wsIcons" ? "Aplicar ícone"
                 : "Aplicar papel de parede"
@@ -165,8 +165,8 @@ PanelWindow {
             return "Aplicar tom"
         if (themePane.kbZone === "glass")
             return "Restaurar vidro padrão"
-        if (themePane.kbZone === "wsBarPos")
-            return "Alterar posição na barra"
+        if (themePane.kbZone === "barLayout")
+            return "Alternar zona / Shift+◀▶ mover"
         if (themePane.kbZone === "wsSlots")
             return "Selecionar / Shift+◀▶ mover"
         if (themePane.kbZone === "wsIcons")
@@ -845,8 +845,8 @@ PanelWindow {
                 themePane.variantMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "actions")
                 themePane.colorActionMove(event.key === Qt.Key_Right ? 1 : -1)
-            else if (themePane.kbZone === "wsBarPos")
-                themePane.wsBarPosMove(event.key === Qt.Key_Right ? 1 : -1)
+            else if (themePane.kbZone === "barLayout")
+                themePane.barLayoutMove(event.key === Qt.Key_Right ? 1 : -1, Boolean(event.modifiers & Qt.ShiftModifier))
             else if (themePane.kbZone === "wsSlots")
                 themePane.wsSlotMove(event.key === Qt.Key_Right ? 1 : -1, Boolean(event.modifiers & Qt.ShiftModifier))
             else if (themePane.kbZone === "wsIcons")
@@ -872,8 +872,8 @@ PanelWindow {
                     themePane.variantMove(1)
                 else if (themePane.kbZone === "actions")
                     themePane.colorActionMove(1)
-                else if (themePane.kbZone === "wsBarPos")
-                    themePane.wsBarPosMove(1)
+                else if (themePane.kbZone === "barLayout")
+                    themePane.barLayoutMove(1, Boolean(event.modifiers & Qt.ShiftModifier))
                 else if (themePane.kbZone === "wsSlots")
                     themePane.wsSlotMove(1, Boolean(event.modifiers & Qt.ShiftModifier))
                 else if (themePane.kbZone === "wsIcons")
@@ -908,8 +908,8 @@ PanelWindow {
                     themePane.variantMove(-1)
                 else if (themePane.kbZone === "actions")
                     themePane.colorActionMove(-1)
-                else if (themePane.kbZone === "wsBarPos")
-                    themePane.wsBarPosMove(-1)
+                else if (themePane.kbZone === "barLayout")
+                    themePane.barLayoutMove(-1, Boolean(event.modifiers & Qt.ShiftModifier))
                 else if (themePane.kbZone === "wsSlots")
                     themePane.wsSlotMove(-1, Boolean(event.modifiers & Qt.ShiftModifier))
                 else if (themePane.kbZone === "wsIcons")
@@ -977,7 +977,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass", "wsBarPos", "wsSlots", "wsIcons"].includes(themePane.kbZone))
+                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass", "barLayout", "wsSlots", "wsIcons"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()

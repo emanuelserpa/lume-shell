@@ -36,7 +36,7 @@ Column {
         const activeMatch = palette.find(function(entry) { return entry.glyph === root.selectedCustomIcon })
         if (activeMatch)
             return activeMatch.label + " · " + activeMatch.glyph
-        return "Clique em um símbolo ou digite um rótulo"
+        return "Escolha um símbolo abaixo ou digite um texto"
     }
 
     signal zoneSelected(string zone)
@@ -89,16 +89,6 @@ Column {
         root.zoneSelected("wsSlots")
     }
 
-    function cycleBarPosition(delta) {
-        const positions = WorkspacePreferenceState.barPositions
-        let idx = positions.findIndex(function(p) { return p.id === WorkspacePreferenceState.barPosition })
-        if (idx < 0)
-            idx = 0
-        idx = (idx + (delta < 0 ? -1 : 1) + positions.length) % positions.length
-        WorkspacePreferenceState.setBarPosition(positions[idx].id)
-        root.zoneSelected("wsBarPos")
-    }
-
     function moveIconCursor(dx, dy) {
         const palette = WorkspacePreferenceState.iconPalette
         if (palette.length === 0)
@@ -125,517 +115,15 @@ Column {
         return true
     }
 
-    // 1. INTERACTIVE LIVE BAR PREVIEW (clicável direto para escolher workspace + ver posição na barra)
-    Rectangle {
-        width: parent.width
-        height: 58
-        radius: root.themeColors.radiusMd
-        clip: true
-        color: root.themeColors.glassPanelSurface
-        border.width: root.kbZone === "wsSlots" ? 2 : 1
-        border.color: root.kbZone === "wsSlots" ? root.cAccent : root.themeColors.glassBorderSubtle
-
-        Item {
-            id: previewBarTrack
-            readonly property var spec: BarPreferenceState.styleSpec
-            anchors.fill: parent
-            anchors.margins: 8
-
-            Rectangle {
-                anchors.fill: parent
-                visible: previewBarTrack.spec.hasBarBackdrop
-                radius: previewBarTrack.spec.docked ? 2 : 12
-                color: previewBarTrack.spec.docked ? root.themeColors.backgroundOpaque : root.themeColors.surface
-                border.width: 1
-                border.color: root.themeColors.barIslandBorder
-            }
-
-            // Left cluster
-            Row {
-                anchors.left: parent.left
-                anchors.leftMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                Rectangle {
-                    width: 24
-                    height: 26
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 7 : 2
-                    color: root.themeColors.glassCardSurface
-                    Text {
-                        anchors.centerIn: parent
-                        text: ""
-                        color: root.cAccent
-                        font.family: root.themeColors.nerdFontFamily
-                        font.pixelSize: root.themeColors.iconTokens.sm
-                    }
-                }
-
-                Rectangle {
-                    visible: WorkspacePreferenceState.barPosition === "left"
-                    width: previewLeftWsRow.implicitWidth + 10
-                    height: 28
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 8 : 2
-                    color: previewBarTrack.spec.usesIslands ? root.themeColors.glassCardSurface : "transparent"
-                    border.width: previewBarTrack.spec.usesIslands ? 1 : 0
-                    border.color: root.themeColors.barIslandBorder
-
-                    Row {
-                        id: previewLeftWsRow
-                        anchors.centerIn: parent
-                        spacing: 3
-                        Repeater {
-                            model: WorkspacePreferenceState.orderedVisibleIds
-                            delegate: Rectangle {
-                                id: previewLeftChip
-                                required property int modelData
-                                readonly property bool isSel: modelData === root.selectedWorkspaceId
-                                width: Math.max(22, previewLeftLbl.implicitWidth + 10)
-                                height: 22
-                                radius: previewBarTrack.spec.itemRadius > 0 ? 6 : 1
-                                color: isSel
-                                       ? root.cAccent
-                                       : (leftChipHov.hovered ? root.cCardHover : root.themeColors.pillBackground)
-                                border.width: isSel ? 0 : 1
-                                border.color: root.themeColors.pillBorder
-                                Text {
-                                    id: previewLeftLbl
-                                    anchors.centerIn: parent
-                                    text: root.previewLabelFor(previewLeftChip.modelData)
-                                    color: previewLeftChip.isSel ? root.themeColors.primaryForeground : root.cForeground
-                                    font.family: root.themeColors.nerdFontFamily
-                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                    font.weight: Font.DemiBold
-                                }
-                                HoverHandler { id: leftChipHov; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        root.selectedWorkspaceId = previewLeftChip.modelData
-                                        root.zoneSelected("wsSlots")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Center cluster
-            Row {
-                anchors.centerIn: parent
-                spacing: 5
-
-                Rectangle {
-                    visible: WorkspacePreferenceState.barPosition === "center"
-                    width: previewCenterWsRow.implicitWidth + 10
-                    height: 28
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 8 : 2
-                    color: previewBarTrack.spec.usesIslands ? root.themeColors.glassCardSurface : "transparent"
-                    border.width: previewBarTrack.spec.usesIslands ? 1 : 0
-                    border.color: root.themeColors.barIslandBorder
-
-                    Row {
-                        id: previewCenterWsRow
-                        anchors.centerIn: parent
-                        spacing: 3
-                        Repeater {
-                            model: WorkspacePreferenceState.orderedVisibleIds
-                            delegate: Rectangle {
-                                id: previewCenterChip
-                                required property int modelData
-                                readonly property bool isSel: modelData === root.selectedWorkspaceId
-                                width: Math.max(22, previewCenterLbl.implicitWidth + 10)
-                                height: 22
-                                radius: previewBarTrack.spec.itemRadius > 0 ? 6 : 1
-                                color: isSel
-                                       ? root.cAccent
-                                       : (centerChipHov.hovered ? root.cCardHover : root.themeColors.pillBackground)
-                                border.width: isSel ? 0 : 1
-                                border.color: root.themeColors.pillBorder
-                                Text {
-                                    id: previewCenterLbl
-                                    anchors.centerIn: parent
-                                    text: root.previewLabelFor(previewCenterChip.modelData)
-                                    color: previewCenterChip.isSel ? root.themeColors.primaryForeground : root.cForeground
-                                    font.family: root.themeColors.nerdFontFamily
-                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                    font.weight: Font.DemiBold
-                                }
-                                HoverHandler { id: centerChipHov; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        root.selectedWorkspaceId = previewCenterChip.modelData
-                                        root.zoneSelected("wsSlots")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: 52
-                    height: 26
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 7 : 2
-                    color: previewBarTrack.spec.usesIslands ? root.themeColors.glassCardSurface : "transparent"
-                    Text {
-                        anchors.centerIn: parent
-                        text: "17:25"
-                        color: root.cMuted
-                        font.family: previewBarTrack.spec.monospaceClock ? root.themeColors.monoFontFamily : root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                        font.weight: Font.Medium
-                    }
-                }
-            }
-
-            // Right cluster
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                Rectangle {
-                    visible: WorkspacePreferenceState.barPosition === "right"
-                    width: previewRightWsRow.implicitWidth + 10
-                    height: 28
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 8 : 2
-                    color: previewBarTrack.spec.usesIslands ? root.themeColors.glassCardSurface : "transparent"
-                    border.width: previewBarTrack.spec.usesIslands ? 1 : 0
-                    border.color: root.themeColors.barIslandBorder
-
-                    Row {
-                        id: previewRightWsRow
-                        anchors.centerIn: parent
-                        spacing: 3
-                        Repeater {
-                            model: WorkspacePreferenceState.orderedVisibleIds
-                            delegate: Rectangle {
-                                id: previewRightChip
-                                required property int modelData
-                                readonly property bool isSel: modelData === root.selectedWorkspaceId
-                                width: Math.max(22, previewRightLbl.implicitWidth + 10)
-                                height: 22
-                                radius: previewBarTrack.spec.itemRadius > 0 ? 6 : 1
-                                color: isSel
-                                       ? root.cAccent
-                                       : (rightChipHov.hovered ? root.cCardHover : root.themeColors.pillBackground)
-                                border.width: isSel ? 0 : 1
-                                border.color: root.themeColors.pillBorder
-                                Text {
-                                    id: previewRightLbl
-                                    anchors.centerIn: parent
-                                    text: root.previewLabelFor(previewRightChip.modelData)
-                                    color: previewRightChip.isSel ? root.themeColors.primaryForeground : root.cForeground
-                                    font.family: root.themeColors.nerdFontFamily
-                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                    font.weight: Font.DemiBold
-                                }
-                                HoverHandler { id: rightChipHov; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        root.selectedWorkspaceId = previewRightChip.modelData
-                                        root.zoneSelected("wsSlots")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: 36
-                    height: 26
-                    radius: previewBarTrack.spec.itemRadius > 0 ? 7 : 2
-                    color: previewBarTrack.spec.usesIslands ? root.themeColors.glassCardSurface : "transparent"
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰖩 󰕾"
-                        color: root.cMuted
-                        font.family: root.themeColors.nerdFontFamily
-                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. INSET GROUPED: POSIÇÃO, EXIBIÇÃO, SLOTS & NUMERAÇÃO
-    Rectangle {
-        width: parent.width
-        height: layoutGroupColumn.implicitHeight
-        radius: root.themeColors.radiusMd
-        color: root.themeColors.glassPanelSurface
-        border.width: root.kbZone === "wsBarPos" ? 2 : 1
-        border.color: root.kbZone === "wsBarPos" ? root.cAccent : root.themeColors.glassBorderSubtle
-
-        Column {
-            id: layoutGroupColumn
-            width: parent.width
-
-            // Linha 1: Posição na barra + Slots
-            Item {
-                width: parent.width
-                height: 40
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 8
-
-                    Text {
-                        text: root.kbZone === "wsBarPos" ? "Posição na barra · ◀ ▶" : "Posição na barra"
-                        color: root.kbZone === "wsBarPos" ? root.cAccent : root.cForeground
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.spotlightLabelFontSize
-                        font.weight: Font.DemiBold
-                    }
-
-                    Rectangle {
-                        height: 26
-                        width: barPosRow.implicitWidth + 4
-                        radius: 8
-                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.48)
-                        border.width: 1
-                        border.color: root.themeColors.glassBorderSubtle
-
-                        Row {
-                            id: barPosRow
-                            anchors.centerIn: parent
-                            spacing: 2
-                            Repeater {
-                                model: WorkspacePreferenceState.barPositions
-                                delegate: Rectangle {
-                                    id: barPosChip
-                                    required property var modelData
-                                    readonly property bool selected: WorkspacePreferenceState.barPosition === modelData.id
-                                    width: barPosTxt.implicitWidth + 14
-                                    height: 22
-                                    radius: 6
-                                    color: selected
-                                           ? root.themeColors.surfaceElevated
-                                           : (barPosHov.hovered ? root.cCardHover : "transparent")
-                                    border.width: selected ? 1 : 0
-                                    border.color: root.kbZone === "wsBarPos" && selected
-                                                  ? root.cAccent : root.themeColors.glassBorderSubtle
-                                    Text {
-                                        id: barPosTxt
-                                        anchors.centerIn: parent
-                                        text: barPosChip.modelData.label
-                                        color: barPosChip.selected ? root.cForeground : root.cMuted
-                                        font.family: root.themeColors.fontFamily
-                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                        font.weight: barPosChip.selected ? Font.DemiBold : Font.Medium
-                                    }
-                                    HoverHandler { id: barPosHov; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: {
-                                            root.zoneSelected("wsBarPos")
-                                            WorkspacePreferenceState.setBarPosition(barPosChip.modelData.id)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Text {
-                        text: "Slots"
-                        color: root.cSecondary
-                        font.family: root.themeColors.fontFamily
-                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                    }
-
-                    Row {
-                        spacing: 4
-                        Rectangle {
-                            width: 24
-                            height: 24
-                            radius: 6
-                            color: countMinusHov.hovered ? root.cCardHover : root.themeColors.glassCardSurface
-                            border.width: 1
-                            border.color: root.themeColors.glassBorderSubtle
-                            opacity: WorkspacePreferenceState.workspaceCount > 1 ? 1.0 : 0.4
-                            Text {
-                                anchors.centerIn: parent
-                                text: "−"
-                                color: root.cForeground
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.spotlightBodyFontSize
-                                font.weight: Font.Bold
-                            }
-                            HoverHandler { id: countMinusHov; cursorShape: Qt.PointingHandCursor }
-                            TapHandler {
-                                enabled: WorkspacePreferenceState.workspaceCount > 1
-                                onTapped: WorkspacePreferenceState.setWorkspaceCount(WorkspacePreferenceState.workspaceCount - 1)
-                            }
-                        }
-
-                        Text {
-                            width: 22
-                            anchors.verticalCenter: parent.verticalCenter
-                            horizontalAlignment: Text.AlignHCenter
-                            text: String(WorkspacePreferenceState.workspaceCount)
-                            color: root.cForeground
-                            font.family: root.themeColors.monoFontFamily
-                            font.pixelSize: root.themeColors.spotlightLabelFontSize
-                            font.weight: Font.Bold
-                        }
-
-                        Rectangle {
-                            width: 24
-                            height: 24
-                            radius: 6
-                            color: countPlusHov.hovered ? root.cCardHover : root.themeColors.glassCardSurface
-                            border.width: 1
-                            border.color: root.themeColors.glassBorderSubtle
-                            opacity: WorkspacePreferenceState.workspaceCount < 10 ? 1.0 : 0.4
-                            Text {
-                                anchors.centerIn: parent
-                                text: "+"
-                                color: root.cForeground
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.spotlightBodyFontSize
-                                font.weight: Font.Bold
-                            }
-                            HoverHandler { id: countPlusHov; cursorShape: Qt.PointingHandCursor }
-                            TapHandler {
-                                enabled: WorkspacePreferenceState.workspaceCount < 10
-                                onTapped: WorkspacePreferenceState.setWorkspaceCount(WorkspacePreferenceState.workspaceCount + 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width - 24
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: 1
-                color: root.themeColors.glassBorderSubtle
-                opacity: 0.45
-            }
-
-            // Linha 2: Exibição + Numeração
-            Item {
-                width: parent.width
-                height: 40
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 8
-
-                    Rectangle {
-                        height: 26
-                        width: visModeRow.implicitWidth + 4
-                        radius: 8
-                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.48)
-                        border.width: 1
-                        border.color: root.themeColors.glassBorderSubtle
-
-                        Row {
-                            id: visModeRow
-                            anchors.centerIn: parent
-                            spacing: 2
-                            Repeater {
-                                model: [
-                                    { id: true, label: "Em uso" },
-                                    { id: false, label: "Fixos" }
-                                ]
-                                delegate: Rectangle {
-                                    id: visChip
-                                    required property var modelData
-                                    readonly property bool selected: WorkspacePreferenceState.occupiedOnly === modelData.id
-                                    width: visChipTxt.implicitWidth + 12
-                                    height: 22
-                                    radius: 6
-                                    color: selected
-                                           ? root.themeColors.surfaceElevated
-                                           : (visHov.hovered ? root.cCardHover : "transparent")
-                                    border.width: selected ? 1 : 0
-                                    border.color: root.themeColors.glassBorderSubtle
-                                    Text {
-                                        id: visChipTxt
-                                        anchors.centerIn: parent
-                                        text: visChip.modelData.label
-                                        color: visChip.selected ? root.cForeground : root.cMuted
-                                        font.family: root.themeColors.fontFamily
-                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                        font.weight: visChip.selected ? Font.DemiBold : Font.Medium
-                                    }
-                                    HoverHandler { id: visHov; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: WorkspacePreferenceState.setOccupiedOnly(visChip.modelData.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Rectangle {
-                        height: 26
-                        width: numModeRow.implicitWidth + 4
-                        radius: 8
-                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.48)
-                        border.width: 1
-                        border.color: root.themeColors.glassBorderSubtle
-
-                        Row {
-                            id: numModeRow
-                            anchors.centerIn: parent
-                            spacing: 2
-                            Repeater {
-                                model: WorkspacePreferenceState.numberModes
-                                delegate: Rectangle {
-                                    id: numChip
-                                    required property var modelData
-                                    readonly property bool selected: WorkspacePreferenceState.numberMode === modelData.id
-                                    width: numChipTxt.implicitWidth + 10
-                                    height: 22
-                                    radius: 6
-                                    color: selected
-                                           ? root.themeColors.surfaceElevated
-                                           : (numHov.hovered ? root.cCardHover : "transparent")
-                                    border.width: selected ? 1 : 0
-                                    border.color: root.themeColors.glassBorderSubtle
-                                    Text {
-                                        id: numChipTxt
-                                        anchors.centerIn: parent
-                                        text: numChip.modelData.label
-                                        color: numChip.selected ? root.cForeground : root.cMuted
-                                        font.family: root.themeColors.fontFamily
-                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
-                                        font.weight: numChip.selected ? Font.DemiBold : Font.Medium
-                                    }
-                                    HoverHandler { id: numHov; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: WorkspacePreferenceState.setNumberMode(numChip.modelData.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. EDITOR DO WORKSPACE SELECIONADO + GRADE LIMPA SÓ DE SÍMBOLOS (10x3)
+    // 1. WORKSPACES: EXIBIÇÃO, SLOTS, NUMERAÇÃO + ORDEM + GRADE DE SÍMBOLOS (HIG LIMPO)
     Rectangle {
         width: parent.width
         height: editorGroupColumn.implicitHeight + 20
         radius: root.themeColors.radiusMd
         color: root.themeColors.glassPanelSurface
-        border.width: root.kbZone === "wsIcons" ? 2 : 1
-        border.color: root.kbZone === "wsIcons" ? root.cAccent : root.themeColors.glassBorderSubtle
+        border.width: (root.kbZone === "wsSlots" || root.kbZone === "wsIcons") ? 2 : 1
+        border.color: (root.kbZone === "wsSlots" || root.kbZone === "wsIcons")
+                      ? root.cAccent : root.themeColors.glassBorderSubtle
 
         Column {
             id: editorGroupColumn
@@ -645,14 +133,16 @@ Column {
             anchors.margins: 10
             spacing: 8
 
-            // Header com contexto do workspace + ações globais discretas
+            // Header com nome + dica de símbolo + presets globais
             RowLayout {
                 width: parent.width
                 spacing: 6
 
                 Text {
-                    text: "Workspace " + root.selectedWorkspaceId + " · posição " + (root.selectedPositionIndex + 1)
-                    color: root.cForeground
+                    text: root.kbZone === "wsSlots"
+                          ? "Workspaces · Shift+◀▶ reordenar"
+                          : "Workspaces · WS " + root.selectedWorkspaceId
+                    color: root.kbZone === "wsSlots" ? root.cAccent : root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightLabelFontSize
                     font.weight: Font.DemiBold
@@ -706,6 +196,208 @@ Column {
                     }
                     HoverHandler { id: resetAllHov; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: WorkspacePreferenceState.resetAll() }
+                }
+            }
+
+            // Linha de exibição: [Em uso | Fixos] + [Slots - 10 +] + [Auto | Subscrito | Número | Só ícone]
+            RowLayout {
+                width: parent.width
+                spacing: 6
+
+                Rectangle {
+                    height: 26
+                    width: visModeRow.implicitWidth + 4
+                    radius: 8
+                    color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.48)
+                    border.width: 1
+                    border.color: root.themeColors.glassBorderSubtle
+
+                    Row {
+                        id: visModeRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater {
+                            model: [
+                                { id: true, label: "Em uso" },
+                                { id: false, label: "Fixos" }
+                            ]
+                            delegate: Rectangle {
+                                id: visChip
+                                required property var modelData
+                                readonly property bool selected: WorkspacePreferenceState.occupiedOnly === modelData.id
+                                width: visChipTxt.implicitWidth + 10
+                                height: 22
+                                radius: 6
+                                color: selected
+                                       ? root.themeColors.surfaceElevated
+                                       : (visHov.hovered ? root.cCardHover : "transparent")
+                                border.width: selected ? 1 : 0
+                                border.color: root.themeColors.glassBorderSubtle
+                                Text {
+                                    id: visChipTxt
+                                    anchors.centerIn: parent
+                                    text: visChip.modelData.label
+                                    color: visChip.selected ? root.cForeground : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    font.weight: visChip.selected ? Font.DemiBold : Font.Medium
+                                }
+                                HoverHandler { id: visHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: WorkspacePreferenceState.setOccupiedOnly(visChip.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    spacing: 3
+                    Rectangle {
+                        width: 22
+                        height: 22
+                        radius: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: countMinusHov.hovered ? root.cCardHover : root.themeColors.glassCardSurface
+                        border.width: 1
+                        border.color: root.themeColors.glassBorderSubtle
+                        opacity: WorkspacePreferenceState.workspaceCount > 1 ? 1.0 : 0.4
+                        Text {
+                            anchors.centerIn: parent
+                            text: "−"
+                            color: root.cForeground
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightLabelFontSize
+                            font.weight: Font.Bold
+                        }
+                        HoverHandler { id: countMinusHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            enabled: WorkspacePreferenceState.workspaceCount > 1
+                            onTapped: WorkspacePreferenceState.setWorkspaceCount(WorkspacePreferenceState.workspaceCount - 1)
+                        }
+                    }
+                    Text {
+                        width: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        text: String(WorkspacePreferenceState.workspaceCount)
+                        color: root.cForeground
+                        font.family: root.themeColors.monoFontFamily
+                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                        font.weight: Font.Bold
+                    }
+                    Rectangle {
+                        width: 22
+                        height: 22
+                        radius: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: countPlusHov.hovered ? root.cCardHover : root.themeColors.glassCardSurface
+                        border.width: 1
+                        border.color: root.themeColors.glassBorderSubtle
+                        opacity: WorkspacePreferenceState.workspaceCount < 10 ? 1.0 : 0.4
+                        Text {
+                            anchors.centerIn: parent
+                            text: "+"
+                            color: root.cForeground
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightLabelFontSize
+                            font.weight: Font.Bold
+                        }
+                        HoverHandler { id: countPlusHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            enabled: WorkspacePreferenceState.workspaceCount < 10
+                            onTapped: WorkspacePreferenceState.setWorkspaceCount(WorkspacePreferenceState.workspaceCount + 1)
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    height: 26
+                    width: numModeRow.implicitWidth + 4
+                    radius: 8
+                    color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.48)
+                    border.width: 1
+                    border.color: root.themeColors.glassBorderSubtle
+
+                    Row {
+                        id: numModeRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater {
+                            model: WorkspacePreferenceState.numberModes
+                            delegate: Rectangle {
+                                id: numChip
+                                required property var modelData
+                                readonly property bool selected: WorkspacePreferenceState.numberMode === modelData.id
+                                width: numChipTxt.implicitWidth + 9
+                                height: 22
+                                radius: 6
+                                color: selected
+                                       ? root.themeColors.surfaceElevated
+                                       : (numHov.hovered ? root.cCardHover : "transparent")
+                                border.width: selected ? 1 : 0
+                                border.color: root.themeColors.glassBorderSubtle
+                                Text {
+                                    id: numChipTxt
+                                    anchors.centerIn: parent
+                                    text: numChip.modelData.label
+                                    color: numChip.selected ? root.cForeground : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    font.weight: numChip.selected ? Font.DemiBold : Font.Medium
+                                }
+                                HoverHandler { id: numHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: WorkspacePreferenceState.setNumberMode(numChip.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Faixa de seleção dos workspaces (ordem atual na barra)
+            Row {
+                id: slotStripRow
+                width: parent.width
+                spacing: 4
+
+                Repeater {
+                    model: WorkspacePreferenceState.orderedVisibleIds
+                    delegate: Rectangle {
+                        id: slotPill
+                        required property int modelData
+                        readonly property bool selected: modelData === root.selectedWorkspaceId
+                        readonly property int count: Math.max(1, WorkspacePreferenceState.orderedVisibleIds.length)
+
+                        width: Math.floor((slotStripRow.width - slotStripRow.spacing * (count - 1)) / count)
+                        height: 28
+                        radius: root.themeColors.radiusSm
+                        color: selected
+                               ? root.cAccent
+                               : (slotPillHov.hovered ? root.cCardHover : root.themeColors.pillBackground)
+                        border.width: selected ? 0 : 1
+                        border.color: root.themeColors.pillBorder
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.previewLabelFor(slotPill.modelData)
+                            color: slotPill.selected ? root.themeColors.primaryForeground : root.cForeground
+                            font.family: root.themeColors.nerdFontFamily
+                            font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                            font.weight: Font.DemiBold
+                        }
+
+                        HoverHandler { id: slotPillHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                root.selectedWorkspaceId = slotPill.modelData
+                                root.zoneSelected("wsSlots")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -860,7 +552,7 @@ Column {
                 }
             }
 
-            // Grade limpa só de símbolos (10 colunas x 3 linhas, estilo macOS Focus Icon Picker)
+            // Grade limpa só de símbolos (10 colunas x 3 linhas)
             Grid {
                 id: iconGrid
                 width: parent.width
@@ -878,7 +570,7 @@ Column {
                         readonly property bool isKbFocused: root.kbZone === "wsIcons" && root.wsIconIndex === index
 
                         width: Math.floor((iconGrid.width - iconGrid.columnSpacing * (root.iconColumns - 1)) / root.iconColumns)
-                        height: 32
+                        height: 30
                         radius: root.themeColors.radiusSm
                         color: isCurrentGlyph
                                ? root.themeColors.withAlpha(root.cAccent, 0.22)

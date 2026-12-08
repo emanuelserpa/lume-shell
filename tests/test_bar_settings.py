@@ -42,6 +42,22 @@ class TestBarSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             bar_settings.write_mode("free-layout")
 
+    def test_layout_persistence_and_reset_preserves_surface(self):
+        bar_settings.write_mode("omarchy")
+        saved = bar_settings.write_layout({
+            "left": ["clock", "start"],
+            "center": ["workspaces"],
+            "right": ["audio", "battery"],
+        })
+        self.assertEqual(saved["left"][:2], ["clock", "start"])
+        self.assertEqual(saved["center"][0], "workspaces")
+        self.assertEqual(bar_settings.read_mode(), "omarchy")
+        self.assertEqual(bar_settings.read_layout(), saved)
+
+        bar_settings.reset_layout()
+        self.assertEqual(bar_settings.read_mode(), "omarchy")
+        self.assertEqual(bar_settings.read_layout(), bar_settings.default_layout())
+
 
 if __name__ == "__main__":
     unittest.main()
