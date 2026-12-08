@@ -206,7 +206,8 @@ Item {
             return
         }
         if (root.kbZone === "galleryTab") {
-            root.toggleGalleryTab()
+            const nextTab = root.galleryTab === "online" ? "local" : "online"
+            root.setGalleryTab(nextTab)
             return
         }
         if (root.kbZone === "onlineFilter") {
@@ -680,6 +681,8 @@ Item {
         root.galleryTab = tab === "online" ? "online" : "local"
         root.studioSection = "wallpaper"
         root.kbZone = "gallery"
+        if (onlineKeywordInput.activeFocus)
+            root.onlineKeywordFocusReleased()
         if (root.galleryTab === "online") {
             const items = WallpaperState.onlineItems ?? []
             if (items.length === 0 && !WallpaperState.onlineLoading)
@@ -960,6 +963,7 @@ Item {
 
     Flickable {
         id: studioFlick
+        activeFocusOnTab: false
         anchors.fill: parent
         anchors.margins: 4
         clip: true
@@ -1726,9 +1730,10 @@ Item {
                                     font.pixelSize: root.themeColors.spotlightBodyFontSize
                                 }
 
-                                SearchField {
+                                    SearchField {
                                     id: onlineKeywordInput
                                     theme: root.themeColors
+                                    activeFocusOnTab: false
                                     width: Math.max(40, parent.width - (clearKeywordBtn.visible ? 36 : 20))
                                     height: parent.height
                                     verticalAlignment: TextInput.AlignVCenter
@@ -1840,6 +1845,7 @@ Item {
 
                         Flickable {
                             id: onlineFlick
+                            activeFocusOnTab: false
                             anchors.fill: parent
                             clip: true
                             contentWidth: width
@@ -1868,8 +1874,6 @@ Item {
                                         radius: root.themeColors.radiusMd
                                         clip: true
                                         color: root.themeColors.surface
-                                        border.width: focused ? 2 : (modelData.downloaded ? 1 : 0)
-                                        border.color: focused ? root.cAccent : root.themeColors.withAlpha(root.themeColors.green, 0.7)
 
                                         Image {
                                             anchors.fill: parent
@@ -1881,11 +1885,14 @@ Item {
                                         }
 
                                         Rectangle {
+                                            z: 3
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.bottom: parent.bottom
-                                            height: 18
-                                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.72)
+                                            height: 20
+                                            color: onlineTile.focused
+                                                   ? root.themeColors.withAlpha(root.cAccent, 0.88)
+                                                   : root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.72)
 
                                             Text {
                                                 anchors.fill: parent
@@ -1895,11 +1902,24 @@ Item {
                                                 text: String(onlineTile.modelData.source === "bing"
                                                              ? (onlineTile.modelData.title ?? "Bing")
                                                              : (onlineTile.modelData.resolution ?? ""))
-                                                color: root.cForeground
+                                                color: onlineTile.focused ? root.themeColors.primaryForeground : root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: 9
+                                                font.weight: onlineTile.focused ? Font.DemiBold : Font.Normal
                                                 elide: Text.ElideRight
                                             }
+                                        }
+
+                                        // Anel de foco acima da imagem para nunca ser encoberto por Image.PreserveAspectCrop
+                                        Rectangle {
+                                            z: 4
+                                            anchors.fill: parent
+                                            radius: parent.radius
+                                            color: "transparent"
+                                            border.width: onlineTile.focused ? 3 : (onlineTile.modelData.downloaded ? 1 : 0)
+                                            border.color: onlineTile.focused
+                                                          ? root.cAccent
+                                                          : root.themeColors.withAlpha(root.themeColors.green, 0.7)
                                         }
 
                                         MouseArea {
@@ -1911,6 +1931,7 @@ Item {
                                             onClicked: {
                                                 root.kbZone = "gallery"
                                                 root.onlineIndex = onlineTile.index
+                                                root.onlineKeywordFocusReleased()
                                                 WallpaperState.applyOnline(onlineTile.modelData.fullUrl, onlineTile.modelData.filename)
                                             }
                                         }
@@ -2016,6 +2037,7 @@ Item {
                 // Tira horizontal de miniaturas locais abaixo do carrossel ampliado
                 Flickable {
                     id: localStripFlick
+                    activeFocusOnTab: false
                     visible: root.galleryTab === "local" && root.wallpaperItems.length > 0
                     width: parent.width
                     height: 68
@@ -2044,8 +2066,6 @@ Item {
                                 radius: root.themeColors.radiusSm
                                 clip: true
                                 color: root.themeColors.surface
-                                border.width: selected ? 2 : (modelData?.current ? 1 : 0)
-                                border.color: selected ? root.cAccent : root.themeColors.green
 
                                 Image {
                                     anchors.fill: parent
@@ -2055,6 +2075,15 @@ Item {
                                     sourceSize.height: 124
                                     visible: !localThumbItem.needsPreview
                                     source: localThumbItem.needsPreview ? "" : ("file://" + encodeURI(String(localThumbItem.modelData?.path ?? "")))
+                                }
+
+                                Rectangle {
+                                    z: 4
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    color: "transparent"
+                                    border.width: localThumbItem.selected ? 2 : (localThumbItem.modelData?.current ? 1 : 0)
+                                    border.color: localThumbItem.selected ? root.cAccent : root.themeColors.green
                                 }
 
                                 Text {
@@ -2887,6 +2916,7 @@ Item {
             // =================================================================
             Flickable {
                 id: themesFlick
+                activeFocusOnTab: false
                 width: parent.width
                 height: Math.min(204, themesFlow.implicitHeight)
                 contentWidth: width

@@ -733,7 +733,7 @@ PanelWindow {
                    && !root.actionPanelOpen && !root.categoryMenuOpen
                    && !root.commandMode && !root.calcMode && !root.fileMode
                    && !root.clipboardMode && !root.actionMode && !root.emojiMode
-                   && !root.killMode && !root.windowMode
+                   && !root.killMode && !root.windowMode && !root.themeMode
                    && (!fromSearchInput
                        || (searchInput.cursorPosition === 0
                            && searchInput.selectedText.length === 0))) {
@@ -843,7 +843,7 @@ PanelWindow {
             if (root.themeMode) {
                 if (themePane.kbZone === "studioTab")
                     themePane.enterStudioTab()
-                else if (themePane.kbZone === "galleryTab" || themePane.kbZone === "onlineFilter")
+                else if (themePane.kbZone === "galleryTab" || themePane.kbZone === "onlineFilter" || themePane.kbZone === "onlineSearch")
                     themePane.kbZone = "gallery"
                 else if (themePane.kbZone === "barStyle")
                     themePane.barStyleMove(1)
@@ -1256,6 +1256,20 @@ PanelWindow {
                     event.accepted = true
             }
 
+            Keys.onTabPressed: function(event) {
+                if (root.themeMode) {
+                    themePane.toggleKbZone(false)
+                    event.accepted = true
+                }
+            }
+
+            Keys.onBacktabPressed: function(event) {
+                if (root.themeMode) {
+                    themePane.toggleKbZone(true)
+                    event.accepted = true
+                }
+            }
+
             Keys.onPressed: function(event) {
                 root.handleLauncherKey(event, false)
             }
@@ -1372,6 +1386,20 @@ PanelWindow {
                             Keys.onShortcutOverride: function(event) {
                                 if (root.isLauncherShortcutOverride(event, true))
                                     event.accepted = true
+                            }
+
+                            Keys.onTabPressed: function(event) {
+                                if (root.themeMode) {
+                                    themePane.toggleKbZone(false)
+                                    event.accepted = true
+                                }
+                            }
+
+                            Keys.onBacktabPressed: function(event) {
+                                if (root.themeMode) {
+                                    themePane.toggleKbZone(true)
+                                    event.accepted = true
+                                }
                             }
 
                             Keys.onPressed: function(event) {
