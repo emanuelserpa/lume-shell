@@ -25,24 +25,28 @@ Item {
     readonly property bool hyprlandActive: CompositorState.hyprlandNativeEnabled
     readonly property bool mangoActive:
         CompositorState.mangoCompatibilityEnabled && MangoState.available
-    readonly property int hyprlandWorkspaceCount: 10
-    readonly property var hyprlandWorkspaceSlots: {
-        const slots = []
-        for (let id = 1; id <= root.hyprlandWorkspaceCount; id++)
-            slots.push({ id: id })
-        return slots
-    }
+    readonly property int hyprlandWorkspaceCount: WorkspacePreferenceState.workspaceCount
+    readonly property var hyprlandWorkspaceSlots: WorkspacePreferenceState.orderedVisibleIds.map(
+        function(id) { return { id: id } }
+    )
 
     // qmllint disable unresolved-type
     readonly property var protocolWindowsets:
-        WorkspaceModel.visibleWindowsets(
-            root.screen ? WindowManager.screenProjection(root.screen).windowsets : [],
-            root.compositor === "mango"
+        WorkspacePreferenceState.sortWorkspaces(
+            WorkspaceModel.visibleWindowsets(
+                root.screen ? WindowManager.screenProjection(root.screen).windowsets : [],
+                root.compositor === "mango"
+            ),
+            WorkspacePreferenceState.workspaceCount
         )
     // qmllint enable unresolved-type
     readonly property bool protocolWorkspacesAvailable: root.protocolWindowsets.length > 0
 
-    readonly property var mangoVisibleWorkspaces: MangoState.visibleTags(root.screen?.name ?? "")
+    readonly property var mangoVisibleWorkspaces:
+        WorkspacePreferenceState.sortWorkspaces(
+            MangoState.visibleTags(root.screen?.name ?? ""),
+            WorkspacePreferenceState.workspaceCount
+        )
 
     readonly property var visibleWorkspaces:
         root.hyprlandActive ? root.hyprlandWorkspaceSlots
@@ -50,6 +54,39 @@ Item {
         : root.mangoActive ? root.mangoVisibleWorkspaces : []
 
     Component.onCompleted: workspaceRefresh.start()
+
+    function visibleHyprlandSlots() {
+        const slots = []
+        // qmllint disable unqualified
+        const monitor = root.hyprlandActive && root.screen ? Hyprland.monitorFor(root.screen) : null
+        const allWorkspaces = Hyprland.workspaces.values
+        // qmllint enable unqualified
+        const monitorName = String(monitor?.name ?? root.screen?.name ?? "")
+        const activeMonitorWorkspace = monitor?.activeWorkspace ?? null
+
+        for (let i = 0; i < root.hyprlandWorkspaceSlots.length; i++) {
+            const slotId = Number(root.hyprlandWorkspaceSlots[i].id)
+            let wsObj = null
+            for (let j = 0; j < allWorkspaces.length; j++) {
+                if (Number(allWorkspaces[j].id) === slotId) {
+                    wsObj = allWorkspaces[j]
+                    break
+                }
+            }
+            const wsMon = String(wsObj?.monitor?.name ?? "")
+            const belongs = !monitorName || !wsMon || wsMon === monitorName
+            const isActive = activeMonitorWorkspace
+                ? Number(activeMonitorWorkspace.id) === slotId
+                : WorkspaceModel.isHyprlandWorkspaceActiveOnMonitor(wsObj, monitor)
+            const isUrgent = Boolean(wsObj?.urgent)
+            const shown = WorkspacePreferenceState.occupiedOnly
+                ? belongs && (isActive || isUrgent || WorkspaceModel.hasHyprlandWindows(wsObj))
+                : belongs
+            if (shown)
+                slots.push({ id: slotId, active: isActive })
+        }
+        return slots
+    }
 
     function focusWorkspace(selector) {
         Quickshell.execDetached([
@@ -144,11 +181,13 @@ Item {
                     : ws !== null ? ws.active : false
                 property bool urgent: ws !== null ? ws.urgent : false
 
-                // Keep stable numeric IDs for every slot, but display only
-                // workspaces that are active or currently contain windows.
+                // Keep stable numeric IDs for every slot; allow switching between
+                // occupied-only and fixed N slots from WorkspacePreferenceState.
                 // Clicks dispatch the slot ID directly, independent of index.
                 visible: root.hyprlandActive
-                    ? belongsToScreen && (active || WorkspaceModel.hasHyprlandWindows(ws))
+                    ? (WorkspacePreferenceState.occupiedOnly
+                        ? belongsToScreen && (active || urgent || WorkspaceModel.hasHyprlandWindows(ws))
+                        : belongsToScreen)
                     : true
 
                 width: Math.max(root.theme.barWorkspaceMinWidth,
@@ -201,15 +240,32 @@ Item {
 
                 Text {
                     id: label
+                    readonly property int displayNumber: {
+                        if (root.hyprlandActive)
+                            return workspaceDelegate.workspaceNumber
+                        return WorkspaceModel.numericWorkspaceNumber(
+                            workspaceDelegate.ws,
+                            {
+                                protocol: root.protocolWorkspacesAvailable,
+                                mango: root.mangoActive,
+                                maximum: 10
+                            }
+                        )
+                    }
+                    readonly property string rawCompositorLabel: String(
+                        workspaceDelegate.ws?.name ?? workspaceDelegate.ws?.id ?? (workspaceDelegate.workspaceIndex + 1)
+                    )
                     anchors.fill: parent
                     anchors.topMargin: -1
                     anchors.bottomMargin: 1
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     renderType: Text.NativeRendering
-                    text: String(parent.ws?.name ?? parent.ws?.id ?? (parent.workspaceIndex + 1))
-                    color: parent.urgent ? root.theme.backgroundOpaque
-                         : parent.active ? (root.theme.barStyleSpec.underlineActiveWorkspace
+                    text: displayNumber > 0
+                        ? WorkspacePreferenceState.formatLabel(displayNumber, rawCompositorLabel)
+                        : rawCompositorLabel
+                    color: workspaceDelegate.urgent ? root.theme.backgroundOpaque
+                         : workspaceDelegate.active ? (root.theme.barStyleSpec.underlineActiveWorkspace
                                             ? root.theme.accent : root.theme.primaryForeground)
                          : hover.containsMouse ? root.theme.accent
                          : (root.theme.isLight ? root.theme.foreground : root.theme.offWhite)
@@ -289,8 +345,20 @@ Item {
                 return
 
             if (root.hyprlandActive) {
-                // Keep Hyprland's relative dispatch semantics and native order.
-                root.focusWorkspace(root.wheelAccumulator > 0 ? "e-1" : "e+1")
+                if (WorkspacePreferenceState.isDefaultOrder && WorkspacePreferenceState.occupiedOnly) {
+                    // Keep Hyprland's relative dispatch semantics and native order.
+                    root.focusWorkspace(root.wheelAccumulator > 0 ? "e-1" : "e+1")
+                } else {
+                    const slots = root.visibleHyprlandSlots()
+                    const currentSlot = slots.find(function(slot) { return slot.active })
+                    const nextId = WorkspacePreferenceState.adjacentSlotId(
+                        slots,
+                        currentSlot?.id ?? 0,
+                        root.wheelAccumulator > 0 ? -1 : 1
+                    )
+                    if (nextId !== null)
+                        root.focusWorkspace(String(nextId))
+                }
             } else if (root.protocolWorkspacesAvailable) {
                 const current = root.protocolWindowsets.find(w => w.active)
                 const next = WorkspaceModel.adjacentWindowset(

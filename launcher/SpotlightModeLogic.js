@@ -1,7 +1,7 @@
 .pragma library
 
 var actionRoutes = [
-    {id: "themes", prefixes: [":tema", ":theme", ":config"], title: "Temas", sources: ["themeActions"]},
+    {id: "themes", prefixes: [":tema", ":theme", ":config", ":barra", ":bar", ":workspaces", ":ws"], title: "Personalização", sources: ["themeActions"]},
     {id: "display-energy", prefixes: [":tela"], title: "Tela & Energia", sources: ["nightlightActions", "energyActions"]},
     {id: "nightlight", prefixes: [":luz", ":night", ":display"], title: "Luz Noturna", sources: ["nightlightActions"]},
     {id: "energy", prefixes: [":energia", ":power", ":bateria"], title: "Energia", sources: ["energyActions"]},

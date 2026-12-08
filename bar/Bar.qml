@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -79,6 +81,15 @@ PanelWindow {
         BarIslandSurface { theme: barTheme; target: statusIslandSlot; visible: barTheme.barStyleSpec.usesIslands && statusIslandSlot.islandVisible }
         BarIslandSurface { theme: barTheme; target: rightIsland; visible: barTheme.barStyleSpec.usesIslands }
 
+        Component {
+            id: workspacesWidgetComponent
+            Workspaces {
+                theme: barTheme
+                screen: root.screen
+                plain: true
+            }
+        }
+
         Row {
             id: leftIsland
             anchors.left: parent.left
@@ -93,12 +104,19 @@ PanelWindow {
             }
 
             // Breathing room so workspace 1 is not hit by mistake.
-            Item { width: barTheme.spacingTokens.xsPlus; height: 1 }
+            Item {
+                visible: leftWorkspacesLoader.active
+                width: barTheme.spacingTokens.xsPlus
+                height: 1
+            }
 
-            Workspaces {
-                theme: barTheme
-                screen: root.screen
-                plain: true
+            Loader {
+                id: leftWorkspacesLoader
+                active: WorkspacePreferenceState.barPosition === "left"
+                visible: active
+                width: active ? implicitWidth : 0
+                anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: workspacesWidgetComponent
             }
 
         }
@@ -125,6 +143,25 @@ PanelWindow {
             anchors.centerIn: parent
             spacing: barTheme.spacingTokens.smPlus
             width: implicitWidth
+
+            Loader {
+                id: centerWorkspacesLoader
+                active: WorkspacePreferenceState.barPosition === "center"
+                visible: active
+                width: active ? implicitWidth : 0
+                anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: workspacesWidgetComponent
+            }
+
+            Text {
+                visible: centerWorkspacesLoader.active
+                anchors.verticalCenter: parent.verticalCenter
+                text: "·"
+                color: barTheme.grey
+                opacity: 0.75
+                font.family: barTheme.fontFamily
+                font.pixelSize: barTheme.typeTokens.bodyEmphasis
+            }
 
             Weather {
                 theme: barTheme
@@ -197,6 +234,21 @@ PanelWindow {
             anchors.rightMargin: barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
             spacing: barTheme.spacingTokens.xsPlus
+
+            Loader {
+                id: rightWorkspacesLoader
+                active: WorkspacePreferenceState.barPosition === "right"
+                visible: active
+                width: active ? implicitWidth : 0
+                anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: workspacesWidgetComponent
+            }
+
+            Item {
+                visible: rightWorkspacesLoader.active
+                width: barTheme.spacingTokens.sm
+                height: 1
+            }
 
             Tray {
                 theme: barTheme

@@ -65,6 +65,15 @@ QtObject {
             },
             {
                 kind: "config_category",
+                prefix: ":barra ",
+                title: "Barra e workspaces",
+                subtitle: "Estilo da barra, transparência, ícones e posição dos workspaces",
+                icon: "󱂬",
+                tablerIcon: "bar-settings",
+                color: root.cCyan
+            },
+            {
+                kind: "config_category",
                 prefix: ":sistema ",
                 title: "Sistema e sessão",
                 subtitle: "Informações e monitoramento do sistema, bloqueio e opções de energia",

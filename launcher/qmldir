@@ -20,4 +20,5 @@ SpotlightSearch 1.0 SpotlightSearch.qml
 SpotlightSearchController 1.0 SpotlightSearchController.qml
 SystemInfoPopup 1.0 SystemInfoPopup.qml
 ThemePreviewPane 1.0 ThemePreviewPane.qml
+WorkspaceCustomizerSection 1.0 WorkspaceCustomizerSection.qml
 WindowsProvider 1.0 WindowsProvider.qml
