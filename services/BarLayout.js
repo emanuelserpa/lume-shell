@@ -31,6 +31,11 @@ var DATE_FORMATS = [
     { id: "ddd, dd MMM", label: "qua, 09 dez" }
 ]
 
+var PT_WEEKDAYS_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+var PT_WEEKDAYS_FULL = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
+var PT_MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+var PT_MONTHS_FULL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
 var _KNOWN_BY_ID = (function() {
     const map = ({})
     for (let i = 0; i < MODULES.length; i++)
@@ -93,6 +98,40 @@ function clockTimePattern(clock) {
     if (cfg.format24h)
         return cfg.showSeconds ? "HH:mm:ss" : "HH:mm"
     return cfg.showSeconds ? "h:mm:ss ap" : "h:mm ap"
+}
+
+function _pad2(value) {
+    return value < 10 ? "0" + String(value) : String(value)
+}
+
+function formatClockDate(date, formatId) {
+    const d = date instanceof Date ? date : new Date(date)
+    if (isNaN(d.getTime()))
+        return ""
+    const day = _pad2(d.getDate())
+    const monthNum = _pad2(d.getMonth() + 1)
+    const weekday = PT_WEEKDAYS_SHORT[d.getDay()] ?? ""
+    const monthName = PT_MONTHS_SHORT[d.getMonth()] ?? ""
+    switch (String(formatId ?? "dd/MM")) {
+    case "ddd dd/MM":
+        return weekday + " " + day + "/" + monthNum
+    case "dd MMM":
+        return day + " " + monthName
+    case "ddd, dd MMM":
+        return weekday + ", " + day + " " + monthName
+    case "dd/MM":
+    default:
+        return day + "/" + monthNum
+    }
+}
+
+function formatClockFullDate(date) {
+    const d = date instanceof Date ? date : new Date(date)
+    if (isNaN(d.getTime()))
+        return ""
+    const weekday = PT_WEEKDAYS_FULL[d.getDay()] ?? ""
+    const monthName = PT_MONTHS_FULL[d.getMonth()] ?? ""
+    return weekday + ", " + String(d.getDate()) + " de " + monthName + " de " + String(d.getFullYear())
 }
 
 function defaultLayout() {

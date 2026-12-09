@@ -51,6 +51,14 @@ Item {
         return BarLayout.clockTimePattern(root.clock)
     }
 
+    function formatClockDate(date) {
+        return BarLayout.formatClockDate(date, root.clock.dateFormat)
+    }
+
+    function formatClockFullDate(date) {
+        return BarLayout.formatClockFullDate(date)
+    }
+
     function setSurface(value) {
         if (!BarStyle.isValidMode(value)) return
         root.surface = value

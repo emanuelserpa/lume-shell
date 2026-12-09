@@ -12,7 +12,7 @@ Item {
 
     readonly property var clockCfg: BarPreferenceState.clock
     readonly property string dateText: clockCfg.showDate
-        ? Qt.formatDateTime(clock.date, String(clockCfg.dateFormat || "dd/MM"))
+        ? BarPreferenceState.formatClockDate(clock.date)
         : ""
     readonly property string timeText: Qt.formatDateTime(clock.date, BarPreferenceState.clockTimePattern())
 
@@ -105,7 +105,11 @@ Item {
             }
         }
 
-        tooltipText: "Calendário e clima"
+        tooltipText: BarPreferenceState.formatClockFullDate(clock.date)
+            + "\n"
+            + (IdleState.inhibited
+               ? "Calendário e clima • Tela mantida acesa (botão direito)"
+               : "Calendário e clima • Botão direito: manter tela acesa")
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {

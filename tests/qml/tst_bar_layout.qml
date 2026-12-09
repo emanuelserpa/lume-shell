@@ -87,5 +87,12 @@ TestCase {
         compare(custom.dateFormat, "dd/MM")
         verify(!custom.showIcons)
         compare(BarLayout.clockTimePattern(custom), "h:mm:ss ap")
+
+        const wednesday = new Date(2026, 11, 9)
+        compare(BarLayout.formatClockDate(wednesday, "dd/MM"), "09/12")
+        compare(BarLayout.formatClockDate(wednesday, "ddd dd/MM"), "qua 09/12")
+        compare(BarLayout.formatClockDate(wednesday, "dd MMM"), "09 dez")
+        compare(BarLayout.formatClockDate(wednesday, "ddd, dd MMM"), "qua, 09 dez")
+        compare(BarLayout.formatClockFullDate(wednesday), "quarta-feira, 9 de dezembro de 2026")
     }
 }

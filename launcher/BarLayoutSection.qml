@@ -26,7 +26,7 @@ Column {
         const timeStr = Qt.formatDateTime(now, BarPreferenceState.clockTimePattern())
         if (!clockCfg.showDate)
             return timeStr
-        const dateStr = Qt.formatDateTime(now, String(clockCfg.dateFormat || "dd/MM"))
+        const dateStr = BarPreferenceState.formatClockDate(now)
         return dateStr + " · " + timeStr
     }
 
