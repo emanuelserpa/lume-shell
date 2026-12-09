@@ -38,6 +38,19 @@ Item {
     readonly property bool isExtraLowPower: root.activeProfile === "extra-low-power"
     readonly property bool isAutoActivated: Boolean(root.statusData?.auto_activated) || Boolean(root.policyState?.autoApplied)
 
+    property bool autoUltraEcoEnabled: false
+    property bool restoreCpuBoostOnLogin: false
+    property bool acProfileSwitch: false
+    property bool restoreChargeLimit80: false
+    property bool preferDeepSleep: false
+    property bool memSleepSupported: false
+    property string memSleepActive: ""
+    property bool chargeLimitSupported: false
+    property string conflictService: ""
+    property bool powerServiceActive: false
+    property bool policyBusy: false
+    property string policyError: ""
+
     function profileValue(profileId) {
         if (profileId === "performance") return PowerProfile.Performance
         if (profileId === "power-saver" || profileId === "extra-low-power") return PowerProfile.PowerSaver
@@ -70,8 +83,58 @@ Item {
         return device.state === UPowerDeviceState.Discharging
     }
 
+    function applyPolicyStatus(res) {
+        if (!res || !res.ok)
+            return
+        const data = res.data ?? res
+        root.autoUltraEcoEnabled = Boolean(data.auto_ultra_eco_15)
+        root.restoreCpuBoostOnLogin = Boolean(data.restore_cpu_boost_on_login)
+        root.acProfileSwitch = Boolean(data.ac_profile_switch)
+        root.restoreChargeLimit80 = Boolean(data.restore_charge_limit_80)
+        root.preferDeepSleep = Boolean(data.prefer_deep_sleep)
+        root.memSleepSupported = Boolean(data.mem_sleep_supported)
+        root.memSleepActive = String(data.mem_sleep_active ?? "")
+        root.chargeLimitSupported = Boolean(data.charge_limit_supported)
+        root.conflictService = String(data.conflict_service ?? "")
+        root.powerServiceActive = Boolean(data.service_active)
+    }
+
+    function refreshPolicyStatus() {
+        policyStatusState.refresh()
+    }
+
+    function setUserAutomation(autoUltraEco, restoreBoost) {
+        if (policyMutationProc.running)
+            return
+        root.policyBusy = true
+        root.policyError = ""
+        policyMutationProc.command = [
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "power-user-automations",
+            autoUltraEco ? "1" : "0",
+            restoreBoost ? "1" : "0"
+        ]
+        policyMutationProc.running = true
+    }
+
+    function setSystemPolicy(acSwitch, charge80, deepSleep) {
+        if (policyMutationProc.running)
+            return
+        root.policyBusy = true
+        root.policyError = ""
+        policyMutationProc.command = [
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "power-system-policy-set",
+            acSwitch ? "1" : "0",
+            charge80 ? "1" : "0",
+            deepSleep ? "1" : "0"
+        ]
+        policyMutationProc.running = true
+    }
+
     function refresh() {
         statusState.refresh()
+        policyStatusState.refresh()
     }
 
     function applyStatus(res) {
@@ -159,7 +222,8 @@ Item {
             root.batteryPercentage(),
             root.isDischarging(),
             root.isPlugged(),
-            root.activeProfile
+            root.activeProfile,
+            root.autoUltraEcoEnabled
         )
         root.policyState = ({
             autoApplied: decision.autoApplied,
@@ -231,6 +295,32 @@ Item {
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/energy-profile.py", "status"]
         interval: 0
         onResultChanged: root.applyStatus(statusState.result)
+    }
+
+    CommandJson {
+        id: policyStatusState
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "power-policy-status"]
+        interval: 0
+        onResultChanged: root.applyPolicyStatus(policyStatusState.result)
+    }
+
+    Process {
+        id: policyMutationProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.policyBusy = false
+                try {
+                    const res = CommandResult.decode(this.text)
+                    if (!res.ok)
+                        root.policyError = String(res.error || "Falha ao salvar política de energia.")
+                    else
+                        root.applyPolicyStatus(res)
+                } catch (e) {
+                    root.policyError = "Resposta inválida ao atualizar automações."
+                }
+                root.refresh()
+            }
+        }
     }
 
     Process {

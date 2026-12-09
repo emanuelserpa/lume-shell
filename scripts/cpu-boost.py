@@ -162,8 +162,26 @@ def set_state(enabled, sys_root="/sys", runner=run_command, which=shutil.which,
     return True, ""
 
 
+def automations_path():
+    return config_dir() / "power" / "automations.json"
+
+
+def boost_restore_opted_in(path=None):
+    target = Path(path) if path else automations_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and data.get("restore_cpu_boost_on_login") is True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def restore_preference(runner=run_command, which=shutil.which,
-                       helper_path=PRIVILEGED_HELPER, sys_root="/sys", path=None):
+                       helper_path=PRIVILEGED_HELPER, sys_root="/sys", path=None,
+                       automations_file=None):
+    if automations_file is not None or path is None:
+        if not boost_restore_opted_in(automations_file):
+            return {"ok": True, "version": VERSION, "restored": False,
+                    "available": detect_backend(sys_root) is not None, "error": None}
     enabled = read_preference(path)
     if enabled is None:
         return {"ok": True, "version": VERSION, "restored": False,

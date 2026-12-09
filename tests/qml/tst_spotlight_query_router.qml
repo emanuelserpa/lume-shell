@@ -198,6 +198,12 @@ TestCase {
         compare(ModeLogic.modeForQuery(query), "themes")
     }
 
+    function test_displayAndEnergyAliasesUseDisplayEnergyStudioMode() {
+        compare(ModeLogic.modeForQuery(":tela "), "display-energy")
+        compare(ModeLogic.modeForQuery(":energia "), "display-energy")
+        compare(ModeLogic.modeForQuery(":luz "), "display-energy")
+    }
+
     function test_universalSearchKeepsSubtitleMatchesFromActions() {
         const results = searchControllerInstance.searchUniversal("audio", [], {}, [])
 

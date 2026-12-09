@@ -50,6 +50,24 @@ Item {
         root.config = IdlePowerPolicy.parseConfigText(rawText)
     }
 
+    function saveConfig(nextConfig) {
+        const normalized = IdlePowerPolicy.normalizeConfig(nextConfig)
+        root.config = normalized
+        if (idleConfigSaveProc.running)
+            return
+        idleConfigSaveProc.command = [
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "idle-config-set",
+            normalized.enabled ? "1" : "0",
+            String(normalized.dimSeconds),
+            String(normalized.dimPercent),
+            String(normalized.lockSeconds),
+            String(normalized.dpmsSeconds),
+            String(normalized.suspendBatterySeconds)
+        ]
+        idleConfigSaveProc.running = true
+    }
+
     function pauseMprisPlayers() {
         // qmllint disable missing-property
         const players = Mpris.players.values
@@ -136,6 +154,10 @@ Item {
             idleConfigFile.reload()
             root.applyConfigText(idleConfigFile.text())
         }
+    }
+
+    Process {
+        id: idleConfigSaveProc
     }
 
     Process {

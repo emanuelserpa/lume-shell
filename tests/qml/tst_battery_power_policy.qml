@@ -91,4 +91,12 @@ TestCase {
             manualState, 75, true, false, "extra-low-power")
         compare(manualStays.action, "none")
     }
+
+    function test_autoUltraEcoDisabledWhenOptInFlagIsFalse() {
+        const state = { autoApplied: false, manualOverride: false, wasPlugged: false, previousProfile: "balanced" }
+        const disabled = BatteryPowerPolicy.evaluateBatteryTransition(
+            state, 10, true, false, "balanced", false)
+        compare(disabled.action, "none")
+        verify(!disabled.autoApplied)
+    }
 }

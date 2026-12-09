@@ -1,4 +1,4 @@
-_enable_lumeshell_system_integrations() {
+_migrate_legacy_power_units() {
   # Remove the former manually installed unit and helper names.
   systemctl disable --now quickshell-power-source-policy.service >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/quickshell-power-source-policy.service \
@@ -7,25 +7,25 @@ _enable_lumeshell_system_integrations() {
     /etc/polkit-1/rules.d/50-quickshell-battery-charge-limit.rules \
     /etc/polkit-1/rules.d/50-quickshell-cpu-boost.rules
   systemctl daemon-reload
-  systemctl enable lumeshell-power-source-policy.service >/dev/null 2>&1 || true
-  if ! systemctl restart lumeshell-power-source-policy.service; then
-    systemctl start lumeshell-power-source-policy.service || \
-      echo 'Lume power policy is installed; start it with: sudo systemctl enable --now lumeshell-power-source-policy.service'
-  fi
-  systemctl --global enable lumeshell-cpu-boost-restore.service >/dev/null 2>&1 || true
 }
 
 _remove_lumeshell_system_integrations() {
+  if [ -x /usr/lib/lumeshell/lumeshell-battery-charge-limit ]; then
+    /usr/lib/lumeshell/lumeshell-battery-charge-limit reset-policy >/dev/null 2>&1 || true
+  fi
   systemctl disable --now lumeshell-power-source-policy.service >/dev/null 2>&1 || true
   systemctl --global disable lumeshell-cpu-boost-restore.service >/dev/null 2>&1 || true
   systemctl daemon-reload
 }
 
 post_install() {
-  _enable_lumeshell_system_integrations
+  _migrate_legacy_power_units
   cat <<'EOF'
-Lume system power controls are installed. To start the desktop shell in your
-graphical session, first disable any existing quickshell.service instance, then run:
+Lume Shell is installed. System power automations (AC/battery switching,
+battery 80% threshold restore, deep sleep override, CPU boost login restore)
+remain OFF by default and can be opted into from Spotlight (:tela or :energia).
+
+To start the desktop shell in your graphical session:
   systemctl --user daemon-reload
   systemctl --user enable --now lume-shell.service
 
@@ -36,7 +36,10 @@ EOF
 }
 
 post_upgrade() {
-  _enable_lumeshell_system_integrations
+  _migrate_legacy_power_units
+  if systemctl is-active --quiet lumeshell-power-source-policy.service >/dev/null 2>&1; then
+    systemctl try-restart lumeshell-power-source-policy.service >/dev/null 2>&1 || true
+  fi
 }
 
 pre_remove() {

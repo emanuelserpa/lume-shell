@@ -122,12 +122,14 @@ PanelWindow {
     readonly property bool actionBarVisible: !root.modeMenuOpen
         && (root.actionPanelOpen
             || (root.query.trim().length > 0 && root.selectedResult !== null)
-            || root.themeMode)
+            || root.studioMode)
     // Etapa 2 Raycast: painel de ações.
     property bool actionPanelOpen: false
     property int actionIndex: 0
     property string panelBaseQuery: ""
     readonly property string actionBarPrimary: {
+        if (root.displayEnergyMode)
+            return displayEnergyPane.studioSection === "display" ? "Alternar aba · Tela & Conforto" : "Alternar aba · Energia"
         if (root.themeMode) {
             return themePane.kbZone === "studioTab" ? "Alternar aba"
                 : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
@@ -174,7 +176,7 @@ PanelWindow {
         return "Aplicar paleta"
     }
     readonly property string actionBarSecondary: {
-        if (root.themeMode)
+        if (root.studioMode)
             return ""
         const a = actionRegistry.secondaryAction(root.selectedResult)
         if (!a)
@@ -207,8 +209,10 @@ PanelWindow {
     readonly property bool calcMode: queryMode === "calculation"
     readonly property bool fileMode: queryMode === "files"
     readonly property bool clipboardMode: queryMode === "clipboard"
-    readonly property bool actionMode: queryMode === "actions" || queryMode === "themes"
+    readonly property bool actionMode: queryMode === "actions" || root.studioMode
     readonly property bool themeMode: queryMode === "themes"
+    readonly property bool displayEnergyMode: queryMode === "display-energy"
+    readonly property bool studioMode: root.themeMode || root.displayEnergyMode
     readonly property bool emojiMode: queryMode === "emoji"
     readonly property bool killMode: queryMode === "kill"
     readonly property bool windowMode: queryMode === "windows"
@@ -248,6 +252,8 @@ PanelWindow {
         function config(): void { root.openWithPrefix(":tema ") }
         function bar(): void { root.openWithPrefix(":barra ") }
         function workspaces(): void { root.openWithPrefix(":barra ") }
+        function displayEnergy(): void { root.openWithPrefix(":tela ") }
+        function energy(): void { root.openWithPrefix(":energia ") }
         function emoji(): void { root.openWithPrefix(";") }
         function kill(): void { root.openWithPrefix("!") }
         function windows(): void { root.openWithPrefix("~") }
@@ -744,7 +750,7 @@ PanelWindow {
                    && !root.actionPanelOpen && !root.categoryMenuOpen
                    && !root.commandMode && !root.calcMode && !root.fileMode
                    && !root.clipboardMode && !root.actionMode && !root.emojiMode
-                   && !root.killMode && !root.windowMode && !root.themeMode
+                   && !root.killMode && !root.windowMode && !root.studioMode
                    && (!fromSearchInput
                        || (searchInput.cursorPosition === 0
                            && searchInput.selectedText.length === 0))) {
@@ -753,10 +759,13 @@ PanelWindow {
         } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.themeMode) {
             themePane.toggleKbZone(event.key === Qt.Key_Backtab || !!(event.modifiers & Qt.ShiftModifier))
             event.accepted = true
+        } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.displayEnergyMode) {
+            displayEnergyPane.cycleSection()
+            event.accepted = true
         } else if (event.key === Qt.Key_K
                    && (event.modifiers & Qt.ControlModifier)
                    && root.resultHasActionPanel
-                   && !root.themeMode) {
+                   && !root.studioMode) {
             root.modeMenuOpen = false
             root.actionPanelOpen = !root.actionPanelOpen
             root.actionIndex = 0
@@ -767,7 +776,7 @@ PanelWindow {
                    && !hasMainModifier
                    && !root.actionPanelOpen
                    && root.resultHasActionPanel
-                   && !root.themeMode && !root.emojiMode
+                   && !root.studioMode && !root.emojiMode
                    && (!fromSearchInput
                        || (searchInput.cursorPosition === searchInput.text.length
                            && searchInput.selectedText.length === 0))) {
@@ -985,6 +994,9 @@ PanelWindow {
                     done = themePane.wpActivateSelected()
                 if (!done)
                     root.activate(root.selectedIndex)
+                event.accepted = true
+            } else if (root.displayEnergyMode) {
+                displayEnergyPane.cycleSection()
                 event.accepted = true
             } else {
                 root.activate(root.selectedIndex)
@@ -1216,7 +1228,7 @@ PanelWindow {
 
     Item {
         id: centerAnchor
-        width: root.themeMode ? Math.min(1000, parent.width - 32)
+        width: root.studioMode ? Math.min(1000, parent.width - 32)
                : root.emojiMode && root.actionPanelOpen && root.resultHasActionPanel ? 1000
                : (root.clipboardMode || (root.actionPanelOpen && root.resultHasActionPanel)) ? 820
                : (root.emojiMode ? 600 : 560)
@@ -1253,6 +1265,7 @@ PanelWindow {
                     : root.emojiMode
                     ? (117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
                     : root.themeMode ? Math.min(730, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.displayEnergyMode ? Math.min(730, Math.max(440, displayEnergyPane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
@@ -1289,12 +1302,18 @@ PanelWindow {
                 if (root.themeMode) {
                     themePane.toggleKbZone(false)
                     event.accepted = true
+                } else if (root.displayEnergyMode) {
+                    displayEnergyPane.cycleSection()
+                    event.accepted = true
                 }
             }
 
             Keys.onBacktabPressed: function(event) {
                 if (root.themeMode) {
                     themePane.toggleKbZone(true)
+                    event.accepted = true
+                } else if (root.displayEnergyMode) {
+                    displayEnergyPane.cycleSection()
                     event.accepted = true
                 }
             }
@@ -1333,6 +1352,7 @@ PanelWindow {
                             readonly property string headerTablerIcon: {
                                 if (root.appBrowserMode) return "layout-grid"
                                 if (root.themeMode) return "palette"
+                                if (root.displayEnergyMode) return "bolt"
                                 if (root.commandMode) return "bar-terminal"
                                 if (root.calcMode) return "calculator"
                                 if (root.fileMode) return "bar-file"
@@ -1421,12 +1441,18 @@ PanelWindow {
                                 if (root.themeMode) {
                                     themePane.toggleKbZone(false)
                                     event.accepted = true
+                                } else if (root.displayEnergyMode) {
+                                    displayEnergyPane.cycleSection()
+                                    event.accepted = true
                                 }
                             }
 
                             Keys.onBacktabPressed: function(event) {
                                 if (root.themeMode) {
                                     themePane.toggleKbZone(true)
+                                    event.accepted = true
+                                } else if (root.displayEnergyMode) {
+                                    displayEnergyPane.cycleSection()
                                     event.accepted = true
                                 }
                             }
@@ -1708,11 +1734,11 @@ PanelWindow {
                     // keyboard nav still works through the model)
                     Item {
                         id: listContainer
-                        visible: !root.themeMode
+                        visible: !root.studioMode
                         width: root.clipboardMode ? 380
                                : (root.actionPanelOpen && root.resultHasActionPanel)
                                  ? (root.emojiMode ? 600 : 380)
-                               : (root.themeMode ? 0 : parent.width)
+                               : (root.studioMode ? 0 : parent.width)
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
@@ -1762,7 +1788,7 @@ PanelWindow {
 
                             anchors.fill: parent
                             anchors.leftMargin: root.categoryMenuOpen ? 166 : 8
-                            anchors.rightMargin: (root.clipboardMode || root.themeMode || (root.actionPanelOpen && root.resultHasActionPanel)) ? 4 : 8
+                            anchors.rightMargin: (root.clipboardMode || root.studioMode || (root.actionPanelOpen && root.resultHasActionPanel)) ? 4 : 8
                             anchors.topMargin: palette.spacingTokens.smPlus
                             anchors.bottomMargin: palette.spacingTokens.tiny
 
@@ -1878,9 +1904,9 @@ PanelWindow {
                     // DIVIDER: Visible in clipboard mode & action panel mode
                     Rectangle {
                         id: clipboardDivider
-                        visible: root.clipboardMode || (root.actionPanelOpen && root.resultHasActionPanel && !root.themeMode)
+                        visible: root.clipboardMode || (root.actionPanelOpen && root.resultHasActionPanel && !root.studioMode)
                         width: 1
-                        anchors.left: root.themeMode ? parent.left : listContainer.right
+                        anchors.left: root.studioMode ? parent.left : listContainer.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.topMargin: palette.spacingTokens.xs
@@ -1946,10 +1972,27 @@ PanelWindow {
                         onWallpaperSelectionRequested: searchInput.forceActiveFocus()
                     }
 
+                    // RIGHT PANE: Display & Opt-in Energy Studio
+                    DisplayEnergyPane {
+                        id: displayEnergyPane
+                        visible: root.displayEnergyMode
+                        anchors.left: clipboardDivider.right
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: palette.spacingTokens.xl
+                        anchors.rightMargin: palette.spacingTokens.xl
+                        anchors.topMargin: palette.spacingTokens.sm
+                        anchors.bottomMargin: palette.spacingTokens.sm
+                        themeColors: palette
+                        active: root.displayEnergyMode && root.visible
+                        filterText: root.query
+                    }
+
                     // RIGHT PANE: Detalhes & Ações Contextuais (Raycast Detail & Actions, Ctrl+K)
                     SpotlightActionPanel {
                         id: actionPanel
-                        visible: root.actionPanelOpen && root.resultHasActionPanel && !root.themeMode
+                        visible: root.actionPanelOpen && root.resultHasActionPanel && !root.studioMode
                         anchors.left: clipboardDivider.right
                         anchors.right: parent.right
                         anchors.top: parent.top
@@ -1993,6 +2036,11 @@ PanelWindow {
                                  : (root.selectedResult !== null ? "Abrir" : "")
                     secondaryText: root.actionBarVisible ? root.actionBarSecondary : ""
                     contextText: {
+                        if (root.displayEnergyMode) {
+                            return NightLightState.nightLightEnabled
+                                ? ("Luz noturna " + NightLightState.currentTemp + "K · F6/Tab troca aba")
+                                : "Tela & Energia · Automações opcionais (Tab troca aba)"
+                        }
                         if (root.themeMode) {
                             const name = palette.palette?.name ?? palette.currentTheme
                             return "󰔎 " + name + " · " + WallpaperState.wpItems.length + " papéis de parede"
@@ -2001,7 +2049,7 @@ PanelWindow {
                         const r = root.selectedResult
                         if (r.kind === "clipboard") return "Área de transferência · " + root.results.length + (root.results.length === 1 ? " item" : " itens")
                         if (r.kind === "config_category") return "Categorias"
-                        if (root.actionMode && !root.themeMode) {
+                        if (root.actionMode && !root.studioMode) {
                             const route = ModeLogic.actionRoute(root.query)
                             if (route)
                                 return route.title
@@ -2019,7 +2067,7 @@ PanelWindow {
                         return r.section ?? ""
                     }
                     hasActions: root.actionBarVisible && root.resultHasActionPanel
-                                && !root.actionPanelOpen && !root.themeMode
+                                && !root.actionPanelOpen && !root.studioMode
                     arrowActions: root.clipboardMode
                     hasSelection: root.selectedResult !== null
                     showCategories: !root.actionBarVisible
@@ -2031,6 +2079,10 @@ PanelWindow {
                     modeMenuOpen: root.modeMenuOpen
                     modeMenuIndex: root.modeMenuIndex
                     onPrimaryClicked: {
+                        if (root.displayEnergyMode) {
+                            displayEnergyPane.cycleSection()
+                            return
+                        }
                         if (root.themeMode) {
                             themePane.activateStudioPrimary()
                             return

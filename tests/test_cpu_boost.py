@@ -104,6 +104,29 @@ class CpuBoostTests(unittest.TestCase):
         self.assertTrue(result["restored"])
         self.assertEqual(calls, [["/usr/bin/pkexec", str(helper), "on"]])
 
+    def test_restore_requires_opt_in_when_automations_file_missing_or_disabled(self):
+        root, _sysfs = self.make_sysfs("devices/system/cpu/cpufreq/boost", "0\n")
+        with tempfile.TemporaryDirectory() as temp:
+            preference = Path(temp) / "cpu-boost.json"
+            automations = Path(temp) / "automations.json"
+            cpu_boost.write_preference(True, preference)
+            calls = []
+            res_missing = cpu_boost.restore_preference(
+                runner=lambda *a, **k: calls.append(a) or (0, "", ""),
+                sys_root=root, path=preference, automations_file=automations,
+            )
+            self.assertTrue(res_missing["ok"])
+            self.assertFalse(res_missing["restored"])
+            self.assertEqual(calls, [])
+
+            automations.write_text('{"restore_cpu_boost_on_login": false}', encoding="utf-8")
+            res_off = cpu_boost.restore_preference(
+                runner=lambda *a, **k: calls.append(a) or (0, "", ""),
+                sys_root=root, path=preference, automations_file=automations,
+            )
+            self.assertFalse(res_off["restored"])
+            self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()
