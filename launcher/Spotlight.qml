@@ -137,7 +137,7 @@ PanelWindow {
                 : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
                 : themePane.kbZone === "colors" ? "Aplicar cor"
-                : themePane.kbZone === "glass" ? "Restaurar vidro padrão"
+                : themePane.kbZone === "glass" ? "Restaurar transparência padrão"
                 : themePane.kbZone === "barLayout" ? "Mover módulo / Shift+◀▶"
                 : themePane.kbZone === "wsSlots" ? "Selecionar / Shift+◀▶ mover"
                 : themePane.kbZone === "wsIcons" ? "Aplicar ícone"
@@ -164,7 +164,7 @@ PanelWindow {
         if (themePane.kbZone === "colors")
             return "Aplicar tom"
         if (themePane.kbZone === "glass")
-            return "Restaurar vidro padrão"
+            return "Restaurar transparência padrão"
         if (themePane.kbZone === "barLayout")
             return "Alternar zona / Shift+◀▶ mover"
         if (themePane.kbZone === "wsSlots")

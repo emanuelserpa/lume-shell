@@ -570,16 +570,15 @@ Item {
             if (hasColors)
                 zones.push("colors")
         } else if (root.studioSection === "bar") {
-            zones = ["studioTab", "barStyle"]
-            if (!root.themeColors.labwcSession)
-                zones.push("glass")
-            zones.push("barLayout", "wsSlots", "wsIcons")
+            zones = ["studioTab", "barStyle", "barLayout", "wsSlots", "wsIcons"]
         } else {
             zones = ["studioTab"]
             if (hasVariants)
                 zones.push("variant")
             if (hasColors)
                 zones.push("colors")
+            if (!root.themeColors.labwcSession)
+                zones.push("glass")
             zones.push("catalog")
         }
         let zoneIndex = zones.indexOf(root.kbZone)
@@ -2448,8 +2447,8 @@ Item {
                 height: appearanceGroupColumn.implicitHeight
                 radius: root.themeColors.radiusMd
                 color: root.themeColors.glassPanelSurface
-                border.width: (root.kbZone === "variant" || root.kbZone === "colors") ? 2 : 1
-                border.color: (root.kbZone === "variant" || root.kbZone === "colors")
+                border.width: (root.kbZone === "variant" || root.kbZone === "colors" || root.kbZone === "glass") ? 2 : 1
+                border.color: (root.kbZone === "variant" || root.kbZone === "colors" || root.kbZone === "glass")
                               ? root.cAccent : root.themeColors.glassBorderSubtle
 
                 // Brilho especular sutil no topo (Liquid Glass rim)
@@ -2651,7 +2650,93 @@ Item {
                             }
                         }
                     }
+
+                    // Divisor hairline interno estilo Inset Grouped
+                    Rectangle {
+                        width: parent.width - 24
+                        height: 1
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        color: root.themeColors.glassBorderSubtle
+                    }
+
+                    // Linha 2: Transparência do fundo
+                    Item {
+                        width: parent.width
+                        height: 40
+
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: root.themeColors.spacingTokens.md
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Transparência"
+                                color: root.kbZone === "glass" ? root.cAccent : root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.bodyEmphasis
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Mais transparente"
+                                color: root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                            }
+
+                            SliderRow {
+                                id: glassSlider
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(120, parent.width - 340)
+                                height: 34
+                                theme: root.themeColors
+                                showIcon: false
+                                showValue: false
+                                minimum: 0.35
+                                maximum: 0.90
+                                value: GlassState.alpha
+                                accent: root.cAccent
+                                available: !root.themeColors.labwcSession
+                                thumbAlwaysVisible: true
+                                onValueRequested: function(value) { GlassState.setAlpha(value) }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Mais opaco"
+                                color: root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Padrão"
+                                color: resetHover.hovered ? root.cAccent : root.cMuted
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+
+                                HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: GlassState.setAlpha(0.68) }
+                            }
+                        }
+                    }
                 }
+            }
+
+            Text {
+                visible: root.themeColors.labwcSession || GlassState.error.length > 0
+                width: parent.width
+                text: GlassState.error.length > 0
+                      ? GlassState.error
+                      : "O labwc mantém as superfícies mais opacas porque não aplica desfoque."
+                color: GlassState.error.length > 0 ? root.themeColors.red : root.cMuted
+                font.family: root.themeColors.fontFamily
+                font.pixelSize: root.themeColors.typeTokens.meta
+                wrapMode: Text.Wrap
             }
 
             // =================================================================
@@ -2661,7 +2746,7 @@ Item {
                 id: themesFlick
                 activeFocusOnTab: false
                 width: parent.width
-                height: Math.min(268, themesFlow.implicitHeight)
+                height: Math.min(216, themesFlow.implicitHeight)
                 contentWidth: width
                 contentHeight: themesFlow.implicitHeight
                 clip: true
@@ -2835,14 +2920,14 @@ Item {
                 width: parent.width
                 spacing: root.themeColors.spacingTokens.sm
 
-                // Card único de Superfície: Estilo da barra + Vidro líquido
+                // Card de Estilo da Barra
                 Rectangle {
                     width: parent.width
                     height: barSurfaceColumn.implicitHeight + 20
                     radius: root.themeColors.radiusMd
                     color: root.themeColors.glassPanelSurface
-                    border.width: (root.kbZone === "barStyle" || root.kbZone === "glass") ? 2 : 1
-                    border.color: (root.kbZone === "barStyle" || root.kbZone === "glass")
+                    border.width: root.kbZone === "barStyle" ? 2 : 1
+                    border.color: root.kbZone === "barStyle"
                                   ? root.cAccent : root.themeColors.glassBorderSubtle
 
                     Column {
@@ -3060,84 +3145,6 @@ Item {
                                     }
                                 }
                             }
-                        }
-
-                        Rectangle {
-                            width: parent.width - 4
-                            height: 1
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.themeColors.glassBorderSubtle
-                        }
-
-                        Row {
-                            width: parent.width
-                            height: 32
-                            spacing: root.themeColors.spacingTokens.md
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Vidro líquido"
-                                color: root.kbZone === "glass" ? root.cAccent : root.cForeground
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.spotlightLabelFontSize
-                                font.weight: Font.DemiBold
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Transparente"
-                                color: root.cMuted
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-                            }
-
-                            SliderRow {
-                                id: glassSlider
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.max(130, parent.width - 295)
-                                height: 32
-                                theme: root.themeColors
-                                showIcon: false
-                                showValue: false
-                                minimum: 0.35
-                                maximum: 0.90
-                                value: GlassState.alpha
-                                accent: root.cAccent
-                                available: !root.themeColors.labwcSession
-                                thumbAlwaysVisible: true
-                                onValueRequested: function(value) { GlassState.setAlpha(value) }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Opaco"
-                                color: root.cMuted
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Padrão"
-                                color: resetHover.hovered ? root.cAccent : root.cMuted
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-
-                                HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: GlassState.setAlpha(0.68) }
-                            }
-                        }
-
-                        Text {
-                            visible: root.themeColors.labwcSession || GlassState.error.length > 0
-                            width: parent.width
-                            text: GlassState.error.length > 0
-                                  ? GlassState.error
-                                  : "O labwc mantém as superfícies mais opacas porque não aplica desfoque."
-                            color: GlassState.error.length > 0 ? root.themeColors.red : root.cMuted
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.meta
-                            wrapMode: Text.Wrap
                         }
                     }
                 }

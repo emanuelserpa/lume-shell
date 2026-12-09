@@ -33,9 +33,9 @@ QtObject {
     }
     readonly property real backgroundAlpha: {
         const base = root.requestedGlassAlpha
-        // Keep all shell surfaces translucent enough for compositor blur to
-        // read as frosted glass, while leaving a solid floor on no-blur labwc.
-        return root.labwcSession ? Math.min(1.0, Math.max(base, 0.92)) : Math.min(base, 0.68)
+        // Keep all shell surfaces within readable bounds on blur compositors,
+        // while leaving a solid floor on no-blur labwc.
+        return root.labwcSession ? Math.min(1.0, Math.max(base, 0.92)) : Math.max(0.35, Math.min(base, 0.90))
     }
     readonly property color backgroundOpaque: palette.backgroundOpaque ?? (isLight ? "#eff1f5" : "#1e1e2e")
     readonly property color background: Qt.rgba(backgroundOpaque.r, backgroundOpaque.g, backgroundOpaque.b, backgroundAlpha)
