@@ -80,3 +80,32 @@ function parseDaemonEvent(line) {
         return null
     }
 }
+
+function formatOomKillNotice(evt) {
+    if (!evt || evt.type !== "oom_kill")
+        return null
+    const target = String(evt.target ?? "").trim() || "um aplicativo"
+    const source = String(evt.source ?? "").trim()
+    const reason = String(evt.reason ?? "").trim()
+    const origin = source === "systemd-oomd" ? " pelo systemd-oomd"
+                 : source === "earlyoom" ? " pelo earlyoom"
+                 : source === "systemd" ? " pelo kernel"
+                 : ""
+    const body = reason && reason !== "oom-kill" && source === "systemd-oomd"
+        ? target + " foi encerrado" + origin + " por falta de memória (" + reason + ")."
+        : target + " foi encerrado" + origin + " porque o sistema ficou sem memória."
+    return {
+        appName: "Memória",
+        appIcon: "dialog-warning",
+        summary: "Falta de memória evitada",
+        body: body,
+        urgency: "critical",
+        dedupKey: target.toLowerCase()
+    }
+}
+
+function isDuplicateOomKill(lastKey, lastAtMs, nextKey, nowMs) {
+    if (!lastKey || !nextKey || lastKey !== nextKey)
+        return false
+    return (Number(nowMs) - Number(lastAtMs)) < 4000
+}
