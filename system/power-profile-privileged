@@ -11,18 +11,39 @@ platform_value=$2
 cap_mode=$3
 boost_mode=$4
 
+# Validate all arguments before modifying any sysfs attribute.
 case "$platform_value" in
-    low-power|quiet|balanced|balanced-performance|performance)
+    low-power|quiet|balanced|balanced-performance|performance|skip) ;;
+    *)
+        echo "invalid platform profile: $platform_value" >&2
+        exit 2
+        ;;
+esac
+
+case "$cap_mode" in
+    cap-1600000|max|keep) ;;
+    *)
+        echo "invalid cpu cap mode: $cap_mode" >&2
+        exit 2
+        ;;
+esac
+
+case "$boost_mode" in
+    boost-on|boost-off|keep) ;;
+    *)
+        echo "invalid boost mode: $boost_mode" >&2
+        exit 2
+        ;;
+esac
+
+case "$platform_value" in
+    skip)
+        ;;
+    *)
         platform_path=/sys/firmware/acpi/platform_profile
         if [ -f "$platform_path" ]; then
             printf '%s' "$platform_value" > "$platform_path"
         fi
-        ;;
-    skip)
-        ;;
-    *)
-        echo "invalid platform profile: $platform_value" >&2
-        exit 2
         ;;
 esac
 

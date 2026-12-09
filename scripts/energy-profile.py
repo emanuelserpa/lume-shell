@@ -426,6 +426,10 @@ def apply_profile(profile, auto=False, sys_root="/sys", state_path=None, boost_p
                     "skip", "cap-1600000", "boost-off",
                     runner=runner, which=which, helper_path=helper_path,
                 )
+                if not ok and prev_profile != "power-saver":
+                    rb_ok, rb_err = set_ppd(prev_profile, runner=runner, which=which)
+                    if not rb_ok and rb_err:
+                        err = f"{err} (falha ao reverter perfil PPD: {rb_err})"
         else:
             ok, err = set_platform(
                 EXTRA_LOW_POWER_ID, cap_mode="cap-1600000", boost_mode="boost-off",
@@ -461,6 +465,10 @@ def apply_profile(profile, auto=False, sys_root="/sys", state_path=None, boost_p
                 "skip", cap_mode, boost_mode,
                 runner=runner, which=which, helper_path=helper_path,
             )
+            if not ok:
+                rb_ok, rb_err = set_ppd("power-saver", runner=runner, which=which)
+                if not rb_ok and rb_err:
+                    err = f"{err} (falha ao reverter perfil PPD: {rb_err})"
     else:
         ok, err = set_platform(
             profile, cap_mode=cap_mode, boost_mode=boost_mode,
@@ -470,8 +478,8 @@ def apply_profile(profile, auto=False, sys_root="/sys", state_path=None, boost_p
     if ok and was_extra:
         try:
             write_saved_state({"extra_low_power": False, "auto": False}, state_path)
-        except OSError:
-            pass
+        except OSError as exc:
+            return False, f"Perfil restaurado, mas falhou ao limpar estado Ultra Eco: {exc}"
     return ok, err
 
 

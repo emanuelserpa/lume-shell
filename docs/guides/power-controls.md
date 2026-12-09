@@ -83,9 +83,13 @@ The Arch package installs a root-owned writer at
 **disabled by default** on fresh installations: the package neither forces CPU
 boost off nor enables restore units automatically. When enabled by explicit
 opt-in from `:tela` / `:energia`, toggling CPU boost writes `~/.config/lume-shell/power/cpu-boost.json`
-and enables `lumeshell-cpu-boost-restore.service`. The Polkit rule limits
-passwordless execution to active local sessions in `wheel`/`sudo` running only
-that allowlisted binary.
+and enables `lumeshell-cpu-boost-restore.service` under the user's own
+`~/.config/systemd/user/`. The Polkit rules for `lumeshell-cpu-boost` and
+`lumeshell-power-profile` permit passwordless execution for active local sessions
+in `wheel` or `sudo` (common on Arch, Fedora, and Debian/Ubuntu), and fall back
+to `AUTH_SELF_KEEP` on distributions without those group conventions. System-wide
+policy updates and ThinkPad charge-limit changes via `lumeshell-battery-charge-limit`
+require `AUTH_ADMIN_KEEP` administrative authorization.
 
 To remove the integration, uninstall the package. For a source checkout,
 remove the package-owned system unit and helpers explicitly:

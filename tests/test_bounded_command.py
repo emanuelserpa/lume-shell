@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import time
@@ -10,16 +11,22 @@ DAEMON_SH = Path(__file__).resolve().parent.parent / "scripts" / "session-daemon
 
 
 class BoundedCommandTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Ensure the checkout binary is compiled before timing any bounded subprocess test.
+        cls.bin_path = session_bin()
+
     def run_helper(self, timeout_ms, *command):
         return subprocess.run(
             [str(DAEMON_SH), "run-bounded", str(timeout_ms), *command],
+            env={**os.environ, "LUMESHELL_SESSION_BIN": self.bin_path},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=5,
         )
 
     def test_passes_through_bounded_success_output(self):
-        self.assertTrue(Path(session_bin()).is_file())
+        self.assertTrue(Path(self.bin_path).is_file())
         result = self.run_helper(
             1000, sys.executable, "-c", "import sys; print('olá'); print('aviso', file=sys.stderr)"
         )

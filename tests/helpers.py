@@ -1,4 +1,5 @@
 """Shared loading and helper utilities for tests."""
+import functools
 import importlib.util
 import json
 import os
@@ -30,7 +31,12 @@ def read_fixture(filename):
         return fixture.read()
 
 
+@functools.lru_cache(maxsize=1)
 def session_bin():
+    explicit = os.environ.get("LUMESHELL_SESSION_BIN", "").strip()
+    if explicit and os.path.isfile(explicit) and os.access(explicit, os.X_OK):
+        return explicit
+
     debug_bin = os.path.join(
         REPO_ROOT,
         "system",
@@ -47,19 +53,33 @@ def session_bin():
         "release",
         "lumeshell-session",
     )
-    for candidate in (release_bin, debug_bin, "/usr/lib/lume-shell/lumeshell-session"):
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+    if os.environ.get("LUMESHELL_PREBUILT_SESSION") == "1":
+        for candidate in (debug_bin, release_bin):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
 
     cargo = shutil.which("cargo")
     if cargo:
         subprocess.run(
-            [cargo, "build", "--manifest-path", MANIFEST_PATH, "--offline"],
+            [
+                cargo,
+                "build",
+                "--locked",
+                "--offline",
+                "--manifest-path",
+                MANIFEST_PATH,
+                "--bin",
+                "lumeshell-session",
+            ],
             check=True,
-            timeout=120,
+            timeout=180,
         )
         if os.path.isfile(debug_bin) and os.access(debug_bin, os.X_OK):
             return debug_bin
+
+    for candidate in (debug_bin, release_bin, "/usr/lib/lume-shell/lumeshell-session"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
 
     raise unittest.SkipTest("lumeshell-session binary and cargo not available")
 

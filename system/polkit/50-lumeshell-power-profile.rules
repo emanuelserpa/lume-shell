@@ -2,8 +2,10 @@ polkit.addRule(function(action, subject) {
     if (action.id === "org.freedesktop.policykit.exec"
         && action.lookup("program") === "/usr/lib/lumeshell/lumeshell-power-profile"
         && subject.local
-        && subject.active
-        && (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
-        return polkit.Result.YES;
+        && subject.active) {
+        if (subject.isInGroup("wheel") || subject.isInGroup("sudo")) {
+            return polkit.Result.YES;
+        }
+        return polkit.Result.AUTH_SELF_KEEP;
     }
 });

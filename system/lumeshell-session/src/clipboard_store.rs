@@ -22,6 +22,7 @@ pub const MAX_UNPINNED_ITEMS: usize = 500;
 pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_BLOB_BYTES: usize = 25 * 1024 * 1024;
 pub const MAX_BLOBS_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_THUMB_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_SIDE: u32 = 16_384;
 const MAX_IMAGE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -31,6 +32,65 @@ fn bounded_image_limits() -> Limits {
     limits.max_image_height = Some(MAX_IMAGE_SIDE);
     limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
     limits
+}
+
+fn validate_blob_file(path: &Path) -> io::Result<u64> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing symlink in clipboard blobs",
+        ));
+    }
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "clipboard blob is not a regular file",
+        ));
+    }
+    if meta.len() > MAX_BLOB_BYTES as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "clipboard image exceeds maximum size limit",
+        ));
+    }
+    Ok(meta.len())
+}
+
+fn valid_cached_thumb(thumb: &Path, src_modified: Option<std::time::SystemTime>) -> bool {
+    let Ok(tm) = fs::symlink_metadata(thumb) else {
+        return false;
+    };
+    if tm.file_type().is_symlink() || !tm.is_file() {
+        return false;
+    }
+    let len = tm.len();
+    if len == 0 || len > MAX_THUMB_BYTES {
+        return false;
+    }
+    if let (Ok(tt), Some(st)) = (tm.modified(), src_modified) {
+        if tt < st {
+            return false;
+        }
+    }
+    let Ok(reader) = ImageReader::open(thumb) else {
+        return false;
+    };
+    let Ok(mut reader) = reader.with_guessed_format() else {
+        return false;
+    };
+    if reader.format() != Some(ImageFormat::Jpeg) {
+        return false;
+    }
+    reader.limits(bounded_image_limits());
+    let Ok((w, h)) = reader.into_dimensions() else {
+        return false;
+    };
+    if w == 0 || h == 0 || w > THUMB_MAX_SIDE || h > THUMB_MAX_SIDE {
+        return false;
+    }
+    let _ = paths::ensure_mode(thumb, 0o600);
+    true
 }
 
 #[derive(Clone, Debug)]
@@ -599,6 +659,7 @@ pub fn get_snapshot(cfg: &ClipboardPaths, limit: usize) -> Result<Vec<SnapshotIt
 }
 
 pub fn restore_image_payload(full_path: &Path, primary_mime: Option<&str>) -> io::Result<(String, Vec<u8>)> {
+    validate_blob_file(full_path)?;
     let img_bytes = fs::read(full_path)?;
     if img_bytes.len() > MAX_BLOB_BYTES {
         return Err(io::Error::new(
@@ -610,17 +671,24 @@ pub fn restore_image_payload(full_path: &Path, primary_mime: Option<&str>) -> io
     if matches!(mime, "image/png" | "image/gif" | "image/svg+xml") {
         return Ok((mime.to_string(), img_bytes));
     }
-    let decoded = ImageReader::new(Cursor::new(&img_bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|mut reader| {
-            reader.limits(bounded_image_limits());
-            reader.decode().ok()
-        });
-    if let Some(img) = decoded {
-        let mut png_out = Vec::new();
-        if img.write_to(&mut Cursor::new(&mut png_out), ImageFormat::Png).is_ok() {
-            return Ok(("image/png".to_string(), png_out));
+    if let Ok(mut reader) = ImageReader::new(Cursor::new(&img_bytes)).with_guessed_format() {
+        reader.limits(bounded_image_limits());
+        match reader.decode() {
+            Ok(img) => {
+                let mut png_out = Vec::new();
+                if img.write_to(&mut Cursor::new(&mut png_out), ImageFormat::Png).is_ok()
+                    && png_out.len() <= MAX_BLOB_BYTES
+                {
+                    return Ok(("image/png".to_string(), png_out));
+                }
+            }
+            Err(image::ImageError::Limits(_)) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "clipboard image exceeds safe decoding limits",
+                ));
+            }
+            Err(_) => {}
         }
     }
     Ok((mime.to_string(), img_bytes))
@@ -940,70 +1008,56 @@ pub fn thumb_for_blob(
 ) -> Option<String> {
     let rel = blob_path.filter(|s| !s.is_empty())?;
     let src = cfg.blobs_dir.join(rel);
-    if !src.is_file() {
+    if validate_blob_file(&src).is_err() {
         return None;
     }
+    let src_modified = fs::metadata(&src).ok().and_then(|m| m.modified().ok());
     if ensure_cache_dirs(cfg).is_err() {
-        return Some(paths::path_to_file_uri(&src));
+        return None;
     }
 
     let thumb = cfg.thumbs_dir.join(format!("{content_hash}.jpg"));
     if paths::is_symlink(&thumb) && fs::remove_file(&thumb).is_err() {
-        return Some(paths::path_to_file_uri(&src));
+        return None;
     }
 
-    let needs_regen = match (fs::metadata(&thumb), fs::metadata(&src)) {
-        (Ok(tm), Ok(sm)) => {
-            if sm.len() > MAX_BLOB_BYTES as u64 {
-                return Some(paths::path_to_file_uri(&src));
-            }
-            if !tm.is_file() {
-                true
-            } else {
-                match (tm.modified(), sm.modified()) {
-                    (Ok(tt), Ok(st)) => tt < st,
-                    _ => false,
-                }
-            }
-        }
-        (Err(_), Ok(sm)) if sm.len() > MAX_BLOB_BYTES as u64 => {
-            return Some(paths::path_to_file_uri(&src));
-        }
-        _ => true,
-    };
+    if valid_cached_thumb(&thumb, src_modified) {
+        return Some(paths::path_to_file_uri(&thumb));
+    }
 
-    if needs_regen {
-        let generated = (|| -> Result<(), ()> {
-            let mut reader = ImageReader::open(&src)
-                .map_err(|_| ())?
-                .with_guessed_format()
-                .map_err(|_| ())?;
-            reader.limits(bounded_image_limits());
-            let img = reader.decode().map_err(|_| ())?;
-            let resized = if img.width() > THUMB_MAX_SIDE || img.height() > THUMB_MAX_SIDE {
-                img.resize(THUMB_MAX_SIDE, THUMB_MAX_SIDE, FilterType::Lanczos3)
-            } else {
-                img
-            };
-            let rgb = resized.to_rgb8();
-            let mut jpg_bytes = Vec::new();
-            let mut encoder = JpegEncoder::new_with_quality(&mut jpg_bytes, 72);
-            encoder
-                .encode(
-                    rgb.as_raw(),
-                    rgb.width(),
-                    rgb.height(),
-                    image::ExtendedColorType::Rgb8,
-                )
-                .map_err(|_| ())?;
-            paths::write_atomic_private(&thumb, &jpg_bytes).map_err(|_| ())?;
-            let _ = fs::set_permissions(&thumb, fs::Permissions::from_mode(0o600));
-            Ok(())
-        })();
-        if generated.is_err() {
-            let _ = fs::remove_file(&thumb);
-            return Some(paths::path_to_file_uri(&src));
+    let generated = (|| -> Result<(), ()> {
+        let mut reader = ImageReader::open(&src)
+            .map_err(|_| ())?
+            .with_guessed_format()
+            .map_err(|_| ())?;
+        reader.limits(bounded_image_limits());
+        let img = reader.decode().map_err(|_| ())?;
+        let resized = if img.width() > THUMB_MAX_SIDE || img.height() > THUMB_MAX_SIDE {
+            img.resize(THUMB_MAX_SIDE, THUMB_MAX_SIDE, FilterType::Lanczos3)
+        } else {
+            img
+        };
+        let rgb = resized.to_rgb8();
+        let mut jpg_bytes = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpg_bytes, 72);
+        encoder
+            .encode(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|_| ())?;
+        if jpg_bytes.is_empty() || jpg_bytes.len() > MAX_THUMB_BYTES as usize {
+            return Err(());
         }
+        paths::write_atomic_private(&thumb, &jpg_bytes).map_err(|_| ())?;
+        let _ = fs::set_permissions(&thumb, fs::Permissions::from_mode(0o600));
+        Ok(())
+    })();
+    if generated.is_err() {
+        let _ = fs::remove_file(&thumb);
+        return None;
     }
 
     Some(paths::path_to_file_uri(&thumb))
@@ -1266,22 +1320,85 @@ mod tests {
     }
 
     #[test]
-    fn bounded_image_limits_reject_oversized_dimensions() {
-        // Minimal PNG signature + IHDR chunk claiming 50000x50000 RGBA dimensions.
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(b"IHDR");
-        ihdr.extend_from_slice(&50_000u32.to_be_bytes());
-        ihdr.extend_from_slice(&50_000u32.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-        png.extend_from_slice(&13u32.to_be_bytes());
-        png.extend_from_slice(&ihdr);
-        png.extend_from_slice(&[0u8; 4]);
+    fn bounded_image_limits_reject_valid_oversized_malformed_and_oversized_blobs_without_raw_fallback() {
+        let (root, cfg) = temp_cfg("img_safety");
+        ensure_dirs(&cfg).unwrap();
 
-        let mut reader = ImageReader::new(Cursor::new(&png))
+        // 1) Valid encoded 17000x1 RGBA PNG exceeding MAX_IMAGE_SIDE (16384): must trigger Limits error
+        //    on decode and return None from thumb_for_blob (never falling back to raw blob URI).
+        let huge_img = ImageBuffer::from_pixel(17_000, 1, Rgba([10u8, 20u8, 30u8, 255u8]));
+        let mut valid_oversized_png = Vec::new();
+        image::DynamicImage::ImageRgba8(huge_img)
+            .write_to(&mut Cursor::new(&mut valid_oversized_png), ImageFormat::Png)
+            .unwrap();
+        let (blob_huge, hash_huge) = save_blob(&cfg, &valid_oversized_png, ".png").unwrap();
+
+        let mut reader_huge = ImageReader::new(Cursor::new(&valid_oversized_png))
             .with_guessed_format()
             .unwrap();
-        reader.limits(bounded_image_limits());
-        assert!(reader.decode().is_err());
+        reader_huge.limits(bounded_image_limits());
+        assert!(matches!(reader_huge.decode(), Err(image::ImageError::Limits(_))));
+        assert_eq!(thumb_for_blob(&cfg, &hash_huge, Some(&blob_huge)), None);
+
+        // 2) Valid non-PNG/GIF raster (17000x1 BMP) in restore_image_payload triggers Limits error too.
+        let huge_bmp_img = ImageBuffer::from_pixel(17_000, 1, Rgba([1u8, 2u8, 3u8, 255u8]));
+        let mut huge_bmp_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(huge_bmp_img)
+            .write_to(&mut Cursor::new(&mut huge_bmp_bytes), ImageFormat::Bmp)
+            .unwrap();
+        let (blob_bmp, _) = save_blob(&cfg, &huge_bmp_bytes, ".bmp").unwrap();
+        let restore_err = restore_image_payload(&cfg.blobs_dir.join(&blob_bmp), Some("image/bmp"))
+            .unwrap_err();
+        assert_eq!(restore_err.kind(), io::ErrorKind::InvalidData);
+
+        // 3) Malformed PNG bytes: fails decoding (Decoding/IoError, not Limits) and returns None (no raw fallback).
+        let malformed = b"\x89PNG\r\n\x1a\ncorrupt-payload".to_vec();
+        let (blob_bad, hash_bad) = save_blob(&cfg, &malformed, ".png").unwrap();
+        let mut reader_bad = ImageReader::new(Cursor::new(&malformed))
+            .with_guessed_format()
+            .unwrap();
+        reader_bad.limits(bounded_image_limits());
+        assert!(!matches!(reader_bad.decode(), Ok(_) | Err(image::ImageError::Limits(_))));
+        assert_eq!(thumb_for_blob(&cfg, &hash_bad, Some(&blob_bad)), None);
+
+        // 4) SVG image: thumb_for_blob returns None (no raw SVG ever returned to Qt Image).
+        let svg_bytes = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"/>";
+        let (blob_svg, hash_svg) = save_blob(&cfg, svg_bytes, ".svg").unwrap();
+        assert_eq!(thumb_for_blob(&cfg, &hash_svg, Some(&blob_svg)), None);
+
+        // 5) Oversized blob (> MAX_BLOB_BYTES) created via truncate/sparse file: rejected before read.
+        let oversized_path = cfg.blobs_dir.join("oversized.png");
+        let f = fs::File::create(&oversized_path).unwrap();
+        f.set_len((MAX_BLOB_BYTES as u64) + 1024).unwrap();
+        assert_eq!(thumb_for_blob(&cfg, "oversizedhash", Some("oversized.png")), None);
+        let oversized_err = restore_image_payload(&oversized_path, Some("image/png")).unwrap_err();
+        assert_eq!(oversized_err.kind(), io::ErrorKind::InvalidData);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn corrupt_cached_thumbnail_is_invalidated_never_returned() {
+        let (root, cfg) = temp_cfg("thumb_cache_validate");
+        ensure_dirs(&cfg).unwrap();
+        ensure_cache_dirs(&cfg).unwrap();
+
+        let img = ImageBuffer::from_pixel(64, 64, Rgba([1u8, 2u8, 3u8, 255u8]));
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+            .unwrap();
+        let (blob, hash) = save_blob(&cfg, &png_bytes, ".png").unwrap();
+
+        // Plant a corrupt non-JPEG file at the cached thumb path; thumb_for_blob must regenerate a valid JPEG.
+        let cached = cfg.thumbs_dir.join(format!("{hash}.jpg"));
+        fs::write(&cached, b"not-a-jpeg").unwrap();
+        let uri = thumb_for_blob(&cfg, &hash, Some(&blob)).unwrap();
+        let restored_path = uri.strip_prefix("file://").unwrap();
+        assert!(restored_path.contains("/clipboard-thumbs/"));
+        let decoded = ImageReader::open(restored_path).unwrap().with_guessed_format().unwrap();
+        assert_eq!(decoded.format(), Some(ImageFormat::Jpeg));
+
+        let _ = fs::remove_dir_all(root);
     }
 }

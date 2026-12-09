@@ -21,11 +21,16 @@ Item {
         const mapped = root.store && root.store.thumbs && clipId !== undefined && clipId !== null
             ? String(root.store.thumbs[String(clipId)] ?? "")
             : ""
-        return mapped.length > 0 ? mapped : String(root.resultPayload.thumbnail ?? "")
+        const candidate = mapped.length > 0 ? mapped : String(root.resultPayload.thumbnail ?? "")
+        // Never allow Qt Image to auto-decode unvalidated raw clipboard blobs.
+        return candidate.indexOf("/clipboard-thumbs/") !== -1 ? candidate : ""
     }
     readonly property bool selectedImage: root.result !== null
                                           && root.result.kind === "clipboard"
                                           && root.resultPayload.clipType === "image"
+    readonly property bool previewUnavailable: root.selectedImage
+                                               && (root.resolvedThumbnail.length === 0
+                                                   || previewImage.status === Image.Error)
 
     signal deleteRequested()
     signal pasteRequested()
@@ -215,21 +220,34 @@ Item {
                 titleSize: root.themeColors.spotlightBodyFontSize
             }
 
-            // Image Preview
+            // Image Preview (validated cached thumbnail only)
             Image {
                 id: previewImage
                 anchors.fill: parent
                 anchors.margins: 12
-                visible: root.result !== null
-                         && root.result.kind === "clipboard"
-                         && root.resultPayload.clipType === "image"
-                source: visible ? root.resolvedThumbnail : ""
+                visible: root.selectedImage
+                         && root.resolvedThumbnail.length > 0
+                         && status !== Image.Error
+                source: (root.selectedImage && root.resolvedThumbnail.length > 0)
+                        ? root.resolvedThumbnail
+                        : ""
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 mipmap: true
                 asynchronous: true
                 sourceSize.width: 840
                 sourceSize.height: 560
+            }
+
+            // Explicit unavailable preview state when thumbnail was omitted/rejected
+            EmptyState {
+                anchors.centerIn: parent
+                visible: root.previewUnavailable
+                theme: root.themeColors
+                title: "Prévia indisponível"
+                subtitle: "Imagem muito grande, SVG ou formato fora do limite seguro de miniatura."
+                titleColor: root.launcherMuted
+                titleSize: root.themeColors.spotlightBodyFontSize
             }
 
             // Text Preview
