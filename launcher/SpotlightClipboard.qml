@@ -74,7 +74,8 @@ Item {
             return
         captureControlError = ""
         captureControlProc.command = [
-            "python3", Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-capture-state"
         ]
         captureControlProc.running = true
@@ -85,7 +86,8 @@ Item {
             return false
         captureControlError = ""
         captureControlProc.command = [
-            "python3", Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-capture", paused ? "pause" : "resume"
         ]
         captureControlProc.running = true
@@ -162,8 +164,8 @@ Item {
         })
 
         deleteProc.command = [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-remove",
             targetId,
             String(clipSignature ?? "")
@@ -192,8 +194,8 @@ Item {
 
         root.restoreError = ""
         imageOpenProc.command = [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-open-image",
             targetId,
             String(clipSignature ?? "")
@@ -257,8 +259,8 @@ Item {
 
         root.attemptedThumbIds = nextAttempted
         thumbProc.command = [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-thumbnails",
             JSON.stringify(requests)
         ]
@@ -268,8 +270,8 @@ Item {
     Process {
         id: snapshotProc
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-snapshot",
             "200"
         ]
@@ -365,7 +367,8 @@ Item {
     Process {
         id: captureControlProc
         command: [
-            "python3", Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "clipboard-capture-state"
         ]
         onRunningChanged: root.captureControlRunning = running

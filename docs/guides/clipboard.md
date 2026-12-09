@@ -6,8 +6,8 @@ O histórico do clipboard usa um backend nativo de Wayland integrado ao Quickshe
 
 A arquitetura combina:
 - **`wl-paste --watch`**: observador de eventos de seleção do Wayland em tempo real;
-- **`scripts/clipboard-daemon.py`**: daemon em Python responsável pela supervisão e orquestração;
-- **`scripts/clipboard_store.py`**: camada de persistência com SQLite (modo WAL) e transações seguras;
+- **`lumeshell-session clipboard-daemon`** (`system/lumeshell-session/src/clipboard_daemon.rs`): daemon nativo em Rust responsável pela supervisão e captura;
+- **`lumeshell-session clipboard_store`** (`system/lumeshell-session/src/clipboard_store.rs`): camada de persistência em Rust com SQLite (modo WAL) e transações seguras;
 - **Blob storage**: armazenamento eficiente de imagens em disco no diretório dedicado;
 - **`launcher/Spotlight.qml`**: frontend estilo Raycast / Alfred (`#` ou `SUPER+C`) com visualização instantânea, split-view e preview rico.
 
@@ -78,7 +78,7 @@ Wayland Compositor (Hyprland)
    wl-paste --watch
             │
             ▼
-scripts/clipboard-daemon.py (--capture)
+scripts/session-daemon.sh clipboard-capture (chamado via wl-paste --watch)
             │
             ├─► Detecção de tipos MIME (wl-paste --list-types)
             │   ├─► Imagens: captura blob e calcula SHA-256
@@ -215,7 +215,7 @@ Ao pressionar `Shift+Delete` (ou clicar em `󰆴 Del` no cabeçalho do preview):
 
 ## Ciclo de Vida do Daemon
 
-O daemon `clipboard-daemon.py` é gerenciado diretamente pelo Quickshell via `services/ClipboardService.qml` instanciado no `ShellRoot` de `shell.qml`:
+O daemon `clipboard-daemon` (`lumeshell-session clipboard-daemon`) é gerenciado diretamente pelo Quickshell via `services/ClipboardService.qml` instanciado no `ShellRoot` de `shell.qml`:
 - Inicia uma única vez por sessão do desktop (nunca por monitor).
 - Escuta sinais `SIGTERM`, `SIGINT` e `SIGHUP` para encerrar o processo filho `wl-paste` de forma limpa.
 - Se o `wl-paste` encerrar inesperadamente (por exemplo, durante reinício do compositor), o supervisor reinicia o monitor após 1 segundo.
@@ -225,7 +225,7 @@ O daemon `clipboard-daemon.py` é gerenciado diretamente pelo Quickshell via `se
 
 ## Dependências
 
-- **Python 3** (módulos da biblioteca padrão: `sqlite3`, `hashlib`, `json`, `subprocess`, `fcntl`, `signal`, `shutil`).
+- **lumeshell-session** (binário Rust nativo em `/usr/lib/lume-shell/lumeshell-session`, linkado a `libsqlite3`).
 - **wl-clipboard** (`wl-paste` e `wl-copy`).
 
 Se o `wl-clipboard` não estiver disponível no `PATH`, o backend retorna:
@@ -245,12 +245,12 @@ e a interface exibe a mensagem de indisponibilidade de forma amigável.
 
 1. **Verificar status do clipboard**:
    ```bash
-   python3 ~/.config/lume-shell/scripts/clipboard-daemon.py --status
+   scripts/session-daemon.sh clipboard-status
    ```
 2. **Testar captura pontual**:
    ```bash
    wl-copy "Teste manual"
-   python3 ~/.config/lume-shell/scripts/clipboard-daemon.py --capture
+   scripts/session-daemon.sh clipboard-capture < /dev/null
    ```
 3. **Verificar processo em execução**:
    ```bash
@@ -258,5 +258,6 @@ e a interface exibe a mensagem de indisponibilidade de forma amigável.
    ```
 4. **Executar suite de testes unitários**:
    ```bash
-   python3 -m unittest discover -s ~/.config/lume-shell/tests -p "test_*.py"
+   python3 -m unittest discover -s tests -p "test_*.py"
+   cargo test --manifest-path system/lumeshell-session/Cargo.toml --offline
    ```

@@ -294,8 +294,8 @@ PanelWindow {
         }
         onUsageBumpRequested: function(appName) {
             usageBumpProc.command = [
-                "python3",
-                Quickshell.shellDir + "/scripts/launcher-data.py",
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "launcher",
                 "bump",
                 appName
             ]
@@ -1032,8 +1032,8 @@ PanelWindow {
     Process {
         id: usageLoadProc
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "usage"
         ]
 

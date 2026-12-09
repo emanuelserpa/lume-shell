@@ -20,7 +20,8 @@ jobs:
 
       - name: Install validation dependencies
         run: |
-          pacman -Syu --needed --noconfirm git python python-requests python-pillow qt6-declarative rust dbus
+          pacman -Syu --needed --noconfirm git python python-requests python-pillow sqlite qt6-declarative rust dbus
+          cargo fetch --locked --manifest-path system/lumeshell-session/Cargo.toml
 
       - name: Run offline checks and regression tests
         env:

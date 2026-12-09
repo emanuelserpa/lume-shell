@@ -39,7 +39,8 @@ Item {
         const char = String(value ?? "")
         if (char.length > 0)
             Quickshell.execDetached([
-                "python3", Quickshell.shellDir + "/scripts/launcher-data.py",
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "launcher",
                 "emoji-mark", char
             ])
     }

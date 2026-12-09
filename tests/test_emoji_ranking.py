@@ -1,18 +1,10 @@
 import json
-import importlib.util
-import io
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
-from unittest.mock import patch
 from pathlib import Path
 
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-HELPER = REPO_ROOT / "scripts" / "launcher-data.py"
+from tests.helpers import run_session_json
 
 
 class EmojiRankingTests(unittest.TestCase):
@@ -20,14 +12,9 @@ class EmojiRankingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state_home:
             env = os.environ.copy()
             env["XDG_STATE_HOME"] = state_home
-            result = subprocess.run(
-                [sys.executable, str(HELPER), "emoji", ""],
-                check=True,
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            items = json.loads(result.stdout)["items"]
+            rc, data, _ = run_session_json("launcher", "emoji", "", env=env)
+            self.assertEqual(rc, 0)
+            items = data["items"]
 
             self.assertEqual(len(items), 40)
             chars = {item["char"] for item in items}
@@ -38,14 +25,9 @@ class EmojiRankingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state_home:
             env = os.environ.copy()
             env["XDG_STATE_HOME"] = state_home
-            result = subprocess.run(
-                [sys.executable, str(HELPER), "emoji", "abertura"],
-                check=True,
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            chars = {item["char"] for item in json.loads(result.stdout)["items"]}
+            rc, data, _ = run_session_json("launcher", "emoji", "abertura", env=env)
+            self.assertEqual(rc, 0)
+            chars = {item["char"] for item in data["items"]}
             self.assertIn("🪟", chars)
             self.assertNotIn("[", chars)
 
@@ -53,29 +35,17 @@ class EmojiRankingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state_home:
             env = os.environ.copy()
             env["XDG_STATE_HOME"] = state_home
-
             least_popular = "🪟"
 
-            def run(*args):
-                result = subprocess.run(
-                    [sys.executable, str(HELPER), *args],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    env=env,
-                )
-                return json.loads(result.stdout)
-
             for _ in range(2):
-                run("emoji-mark", least_popular)
+                rc, _, _ = run_session_json("launcher", "emoji-mark", least_popular, env=env)
+                self.assertEqual(rc, 0)
 
-            ranked = run("emoji", "")
+            rc, ranked, _ = run_session_json("launcher", "emoji", "", env=env)
+            self.assertEqual(rc, 0)
             self.assertEqual(ranked["items"][0]["char"], least_popular)
 
     def test_popular_punctuation_is_filtered_before_ranking(self):
-        spec = importlib.util.spec_from_file_location("launcher_data", HELPER)
-        helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(helper)
         with tempfile.TemporaryDirectory() as directory:
             catalog = Path(directory) / "emojis.json"
             catalog.write_text(json.dumps([
@@ -83,11 +53,14 @@ class EmojiRankingTests(unittest.TestCase):
                 {"char": "🏽", "name": "Pele morena", "keywords": ["abertura", "pele"], "pop": 8888},
                 {"char": "🪟", "name": "Janela", "keywords": ["abertura"], "pop": 0},
             ]), encoding="utf-8")
-            with patch.object(helper, "EMOJI_DB_FILE", catalog), patch.object(helper, "load_emoji_usage", return_value={}):
-                for query in ("", "abertura"):
-                    with self.subTest(query=query), redirect_stdout(io.StringIO()) as output:
-                        helper.emoji(query)
-                        self.assertEqual([item["char"] for item in json.loads(output.getvalue())["items"]], ["🪟"])
+            env = os.environ.copy()
+            env["XDG_STATE_HOME"] = directory
+            env["LUMESHELL_EMOJI_DB"] = str(catalog)
+            for query in ("", "abertura"):
+                with self.subTest(query=query):
+                    rc, data, _ = run_session_json("launcher", "emoji", query, env=env)
+                    self.assertEqual(rc, 0)
+                    self.assertEqual([item["char"] for item in data["items"]], ["🪟"])
 
 
 if __name__ == "__main__":

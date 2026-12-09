@@ -1,8 +1,13 @@
 mod bounded;
+mod clipboard_daemon;
+mod clipboard_store;
 mod compositor;
 mod dbus;
 mod hw;
+mod launcher;
 mod netlink;
+mod notification_store;
+mod paths;
 mod policy;
 mod power_policy;
 mod status;
@@ -46,6 +51,11 @@ USAGE:
   lumeshell-session game-status                   Print running Steam games JSON from /proc
   lumeshell-session recording-status              Print screen-recording status JSON
   lumeshell-session run-bounded <ms> <cmd...>     Execute command with deadline and 64 KiB cap
+  lumeshell-session clipboard-daemon              Supervise wl-paste --watch and persist clipboard history
+  lumeshell-session clipboard-capture             Capture one clipboard selection (used by wl-paste --watch)
+  lumeshell-session clipboard-status              Print recent clipboard history summary JSON
+  lumeshell-session launcher <action> [args...]   Serve Spotlight data queries and clipboard actions
+  lumeshell-session notification-store            Run line-delimited JSON notification SQLite worker
   lumeshell-session dispatch <action> [args...]   Dispatch workspace/window/submap/dpms natively
   lumeshell-session session <action>              Run lock/suspend/logout/reboot/poweroff"
     );
@@ -212,6 +222,24 @@ fn main() -> ExitCode {
         "run-bounded" => {
             let code = bounded::exec_bounded(&args[2..]);
             return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "clipboard-daemon" => {
+            let cfg = clipboard_store::ClipboardPaths::default_xdg();
+            return clipboard_daemon::run_daemon(&cfg);
+        }
+        "clipboard-capture" => {
+            clipboard_daemon::drain_watch_stdin();
+            let cfg = clipboard_store::ClipboardPaths::default_xdg();
+            clipboard_daemon::capture_clipboard(&cfg);
+        }
+        "clipboard-status" => {
+            let cfg = clipboard_store::ClipboardPaths::default_xdg();
+            println!("{}", clipboard_daemon::status_json(&cfg));
+        }
+        "launcher" => return launcher::run_cli(&args[2..]),
+        "notification-store" => {
+            let cfg = notification_store::NotificationPaths::default_xdg();
+            return notification_store::serve(&cfg);
         }
         "dispatch" => match compositor::dispatch_compositor(&args[2..]) {
             Ok(Some(out)) => print!("{out}"),

@@ -20,8 +20,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-DAEMON = ROOT / "scripts" / "clipboard-daemon.py"
-LAUNCHER = ROOT / "scripts" / "launcher-data.py"
+SESSION = ROOT / "scripts" / "session-daemon.sh"
 
 
 def require_commands() -> None:
@@ -33,7 +32,7 @@ def require_commands() -> None:
 
 def run_helper(env: dict[str, str], *args: str) -> dict:
     result = subprocess.run(
-        [sys.executable, "-B", str(LAUNCHER), *args],
+        [str(SESSION), "launcher", *args],
         env=env, capture_output=True, text=True, timeout=5,
     )
     if result.returncode != 0:
@@ -49,7 +48,7 @@ def run_helper(env: dict[str, str], *args: str) -> dict:
 
 def snapshot(env: dict[str, str]) -> dict:
     result = subprocess.run(
-        [sys.executable, "-B", str(DAEMON), "--status"],
+        [str(SESSION), "clipboard-status"],
         env=env, capture_output=True, text=True, timeout=5,
     )
     if result.returncode != 0:
@@ -147,7 +146,7 @@ def main() -> int:
 
             copy_text(env, "lume-p1-baseline-sentinel-20261108")
             daemon = subprocess.Popen(
-                [sys.executable, "-B", str(DAEMON)],
+                [str(SESSION), "clipboard-daemon"],
                 env=env, stdout=daemon_log, stderr=subprocess.STDOUT,
             )
             deadline = time.monotonic() + 5

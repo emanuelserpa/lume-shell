@@ -22,10 +22,21 @@ ln -s "$REPO_ROOT/services/NotificationContent.js" \
     "$test_dir/services/NotificationContent.js"
 ln -s "$REPO_ROOT/services/NotificationStoreQueue.js" \
     "$test_dir/services/NotificationStoreQueue.js"
+ln -s "$REPO_ROOT/services/DesktopLaunch.js" \
+    "$test_dir/services/DesktopLaunch.js"
 cp "$REPO_ROOT/tests/quickshell-notification-store/shell.qml" "$test_dir/shell.qml"
 mkdir "$test_dir/scripts" "$test_dir/fixtures" "$test_dir/no-python"
 cp "$REPO_ROOT/tests/quickshell-notification-store/fixtures/failing-store.py" \
     "$test_dir/scripts/notification_store.py"
+cat >"$test_dir/scripts/session-daemon.sh" <<'EOF'
+#!/bin/sh
+if [ "${LUME_STORE_TEST_MODE:-}" = "failing-helper" ]; then
+    exec python3 -B "$(dirname "$0")/notification_store.py"
+fi
+printf 'lumeshell-session notification-store unavailable\n' >&2
+exit 127
+EOF
+chmod +x "$test_dir/scripts/session-daemon.sh"
 ln -s "$REPO_ROOT/tests/quickshell-notification-store/fixtures" \
     "$test_dir/fixtures"
 
