@@ -13,6 +13,11 @@ SPEC = importlib.util.spec_from_file_location("theme_manager", SCRIPT_PATH)
 tm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tm)
 
+CATALOG_PATH = Path(__file__).resolve().parents[1] / "scripts" / "theme_catalog.py"
+CATALOG_SPEC = importlib.util.spec_from_file_location("theme_catalog_mod", CATALOG_PATH)
+tc = importlib.util.module_from_spec(CATALOG_SPEC)
+CATALOG_SPEC.loader.exec_module(tc)
+
 
 def relative_luminance(hex_color):
     rgb = tm.hex_to_rgb_tuple(hex_color)
@@ -1053,6 +1058,89 @@ class TestThemeManager(unittest.TestCase):
         self.assertFalse(tm.sync_omarchy_theme("tokyo-night", tm.THEMES["tokyo-night"]))
         self.assertEqual(colors_file.read_text(encoding="utf-8"), external)
         self.assertFalse(tm.adapter_in_sync("omarchy", "tokyo-night", tm.THEMES["tokyo-night"]))
+
+    def test_batch_a_curated_official_catalog_and_origin_separation(self):
+        self.assertEqual(len(tc.OFFICIAL_THEMES), 14)
+        self.assertEqual(len(tc.LEGACY_THEMES), 4)
+        for hidden in (
+            "tokyo-night",
+            "kanagawa",
+            "solarized-dark",
+            "ghostty",
+            "dracula-pro",
+            "dracula-pro-blade",
+            "dracula-pro-van-helsing",
+        ):
+            self.assertNotIn(hidden, tc.OFFICIAL_THEMES)
+
+        res = tm.cmd_list()
+        self.assertTrue(res["ok"])
+        listed_ids = {t["id"] for t in res["themes"]}
+        self.assertEqual(listed_ids, set(tc.OFFICIAL_THEMES.keys()))
+        self.assertEqual({t["id"] for t in res["legacy_themes"]}, set(tc.LEGACY_THEMES.keys()))
+
+        res_all = tm.cmd_list(include_legacy=True)
+        self.assertEqual(
+            {t["id"] for t in res_all["themes"]},
+            set(tc.OFFICIAL_THEMES.keys()) | set(tc.LEGACY_THEMES.keys()),
+        )
+
+    def test_batch_a_proprietary_dracula_pro_removed_and_migrated_safely(self):
+        import json as _json
+        repo = Path(__file__).resolve().parent.parent
+        qml_state = (repo / "services" / "ThemeState.qml").read_text(encoding="utf-8")
+        qml_studio = (repo / "launcher" / "ThemePreviewPane.qml").read_text(encoding="utf-8")
+
+        for prop_id in ("dracula-pro", "dracula-pro-blade", "dracula-pro-van-helsing"):
+            self.assertNotIn(prop_id, tc.THEMES)
+            self.assertNotIn(prop_id, tc.GHOSTTY_THEME_MAP)
+            self.assertNotIn(prop_id, qml_state)
+            self.assertNotIn(prop_id, qml_studio)
+
+        tm.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        raw_saved = _json.dumps({"theme": "dracula-pro-blade"}) + "\n"
+        tm.STATE_FILE.write_text(raw_saved, encoding="utf-8")
+
+        got = tm.cmd_get()
+        self.assertTrue(got["ok"])
+        self.assertEqual(got["current"], "dracula")
+        self.assertEqual(got["origin"], "official")
+        self.assertEqual(got["resolved_from"], "dracula-pro-blade")
+        self.assertTrue(got["migration_notice"])
+        # Existing preference file must not be overwritten silently on read.
+        self.assertEqual(tm.STATE_FILE.read_text(encoding="utf-8"), raw_saved)
+
+        denied = tm.cmd_set("dracula-pro")
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["suggested"], "dracula")
+
+    def test_batch_a_existing_legacy_oss_theme_preserved_and_listed_when_active(self):
+        import json as _json
+        tm.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        tm.STATE_FILE.write_text(_json.dumps({"theme": "tokyo-night"}) + "\n", encoding="utf-8")
+
+        self.assertEqual(tm.read_current_theme_id(), "tokyo-night")
+        got = tm.cmd_get()
+        self.assertTrue(got["ok"])
+        self.assertEqual(got["current"], "tokyo-night")
+        self.assertEqual(got["origin"], "legacy")
+        self.assertIsNone(got["migration_notice"])
+        self.assertIn("tokyo-night", {t["id"] for t in got["catalog"]["themes"]})
+
+        listed = tm.cmd_list()
+        self.assertEqual(listed["current"], "tokyo-night")
+        self.assertEqual(listed["origin"], "legacy")
+        self.assertIn("tokyo-night", {t["id"] for t in listed["themes"]})
+
+    def test_batch_a_qml_theme_state_avoids_duplicating_legacy_palettes(self):
+        repo = Path(__file__).resolve().parent.parent
+        qml_state = (repo / "services" / "ThemeState.qml").read_text(encoding="utf-8")
+        for legacy_id in ("tokyo-night", "kanagawa", "solarized-dark"):
+            self.assertNotIn(legacy_id, qml_state)
+        self.assertNotIn('id: "ghostty"', qml_state)
+        self.assertIn("catalogThemes", qml_state)
+        self.assertIn("catalogFamilies", qml_state)
+        self.assertIn("resolvedDynamicPalette", qml_state)
 
 
 if __name__ == "__main__":

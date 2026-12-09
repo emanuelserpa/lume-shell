@@ -24,11 +24,7 @@ Item {
     property string filterText: ""
     property string kbZone: "gallery"
     property int catIndex: -1
-    readonly property var themeFamilies: [
-        { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: ThemeState.palettes["catppuccin-mocha"].accent },
-        { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: ThemeState.palettes["rose-pine"].accent },
-        { id: "dracula", name: "Dracula", variants: ["dracula", "dracula-pro", "dracula-pro-blade", "dracula-pro-van-helsing"], labels: ["Classic", "Pro", "Blade", "Van Helsing"], defaultId: "dracula", accent: ThemeState.palettes["dracula"].accent }
-    ]
+    readonly property var themeFamilies: ThemeState.catalogFamilies
     property var wallpaperColors: []
     property string colorWallpaper: ""
     property string selectedSourceColor: "auto"

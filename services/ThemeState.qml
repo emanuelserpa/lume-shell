@@ -13,8 +13,15 @@ Item {
     height: 0
 
     property string currentTheme: "catppuccin-mocha"
+    property string activeOrigin: "official"
+    property string migrationNotice: ""
     property string error: ""
     property var themeRequest: ThemeRequest.create()
+    property var catalogThemes: []
+    property var catalogFamilies: [
+        { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: "#89b4fa" },
+        { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: "#c4a7e7" }
+    ]
 
     function applyCommandResult(text, includeCurrentTheme) {
         const response = CommandResult.decode(text)
@@ -27,40 +34,52 @@ Item {
         const result = response.data
         if (result.variants)
             root.dynamicVariants = result.variants
-        if (result.theme && result.theme.id
-                && result.theme.id.startsWith("chameleon") && result.theme.colors)
-            root.dynamicChameleon = result.theme.colors
-        if (includeCurrentTheme && result.current && root.palettes[result.current])
+        if (result.theme && result.theme.id && result.theme.colors) {
+            if (result.theme.id.startsWith("chameleon")) {
+                root.dynamicChameleon = result.theme.colors
+            } else if (!root.palettes[result.theme.id]) {
+                // Keep non-official legacy or user themes synchronized without hardcoding them in QML.
+                const nextDyn = Object.assign({}, root.dynamicVariants)
+                nextDyn[result.theme.id] = result.theme
+                root.dynamicVariants = nextDyn
+            }
+        }
+        if (result.catalog) {
+            if (Array.isArray(result.catalog.themes))
+                root.catalogThemes = result.catalog.themes
+            if (Array.isArray(result.catalog.families))
+                root.catalogFamilies = result.catalog.families
+        }
+        if (result.origin)
+            root.activeOrigin = String(result.origin)
+        root.migrationNotice = String(result.migration_notice ?? "")
+        if (includeCurrentTheme && result.current
+                && (root.palettes[result.current] || root.dynamicVariants[result.current]
+                    || (result.theme && result.theme.id === result.current)))
             root.currentTheme = result.current
         if (result.adapters)
             root.syncedAdapters = result.adapters
         root.error = ""
     }
 
-
-    readonly property var themesList: [
-        { id: "catppuccin-latte", name: "Catppuccin Latte", category: "light", accent: "#1e66f5" },
-        { id: "catppuccin-frappe", name: "Catppuccin Frappé", category: "dark", accent: "#8caaee" },
-        { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", category: "dark", accent: "#8aadf4" },
-        { id: "catppuccin-mocha", name: "Catppuccin Mocha", category: "dark", accent: "#89b4fa" },
-        { id: "chameleon", name: "Chameleon", category: "dark", accent: root.palettes["chameleon"]?.accent ?? "#4ca8e0" },
-        { id: "chameleon-light", name: "Chameleon Light", category: "light", accent: root.palettes["chameleon-light"]?.accent ?? "#4a6fa5" },
-        { id: "chameleon-oled", name: "Chameleon OLED", category: "dark", accent: root.palettes["chameleon-oled"]?.accent ?? "#3ea9e7" },
-        { id: "dracula", name: "Dracula", category: "dark", accent: "#bd93f9" },
-        { id: "dracula-pro", name: "Dracula Pro", category: "dark", accent: "#9580ff" },
-        { id: "dracula-pro-blade", name: "Dracula Pro Blade", category: "dark", accent: "#80ffea" },
-        { id: "dracula-pro-van-helsing", name: "Dracula Pro Van Helsing", category: "dark", accent: "#9580ff" },
-        { id: "everforest", name: "Everforest", category: "dark", accent: "#a7c080" },
-        { id: "ghostty", name: "Ghostty", category: "dark", accent: "#82a2be" },
-        { id: "gruvbox", name: "Gruvbox", category: "dark", accent: "#fe8019" },
-        { id: "kanagawa", name: "Kanagawa Wave", category: "dark", accent: "#7e9cd8" },
-        { id: "nord", name: "Nord", category: "dark", accent: "#88c0d0" },
-        { id: "rose-pine", name: "Rosé Pine", category: "dark", accent: "#c4a7e7" },
-        { id: "rose-pine-moon", name: "Rosé Pine Moon", category: "dark", accent: "#c4a7e7" },
-        { id: "rose-pine-dawn", name: "Rosé Pine Dawn", category: "light", accent: "#286983" },
-        { id: "solarized-dark", name: "Solarized", category: "dark", accent: "#268bd2" },
-        { id: "tokyo-night", name: "Tokyo Night", category: "dark", accent: "#7aa2f7" }
+    readonly property var defaultThemesList: [
+        { id: "catppuccin-latte", name: "Catppuccin Latte", category: "light", origin: "official", accent: "#1e66f5" },
+        { id: "catppuccin-frappe", name: "Catppuccin Frappé", category: "dark", origin: "official", accent: "#8caaee" },
+        { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", category: "dark", origin: "official", accent: "#8aadf4" },
+        { id: "catppuccin-mocha", name: "Catppuccin Mocha", category: "dark", origin: "official", accent: "#89b4fa" },
+        { id: "chameleon", name: "Chameleon", category: "dark", origin: "dynamic", accent: root.palettes["chameleon"]?.accent ?? "#4ca8e0" },
+        { id: "chameleon-light", name: "Chameleon Light", category: "light", origin: "dynamic", accent: root.palettes["chameleon-light"]?.accent ?? "#4a6fa5" },
+        { id: "chameleon-oled", name: "Chameleon OLED", category: "dark", origin: "dynamic", accent: root.palettes["chameleon-oled"]?.accent ?? "#3ea9e7" },
+        { id: "dracula", name: "Dracula", category: "dark", origin: "official", accent: "#bd93f9" },
+        { id: "everforest", name: "Everforest", category: "dark", origin: "official", accent: "#a7c080" },
+        { id: "gruvbox", name: "Gruvbox", category: "dark", origin: "official", accent: "#fe8019" },
+        { id: "nord", name: "Nord", category: "dark", origin: "official", accent: "#88c0d0" },
+        { id: "rose-pine", name: "Rosé Pine", category: "dark", origin: "official", accent: "#c4a7e7" },
+        { id: "rose-pine-moon", name: "Rosé Pine Moon", category: "dark", origin: "official", accent: "#c4a7e7" },
+        { id: "rose-pine-dawn", name: "Rosé Pine Dawn", category: "light", origin: "official", accent: "#286983" }
     ]
+
+    readonly property var themesList: root.catalogThemes.length > 0 ? root.catalogThemes : root.defaultThemesList
 
     readonly property var palettes: ({
         "catppuccin-mocha": {
@@ -132,25 +151,6 @@ Item {
             heroBackdropCenter: "#24273a",
             heroBackdropEnd: "#181926"
         },
-        "tokyo-night": {
-            id: "tokyo-night",
-            name: "Tokyo Night",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#1a1b26",
-            surface: "#24283b",
-            surfaceHover: "#2f3549",
-            foreground: "#c0caf5",
-            offWhite: "#a9b1d6",
-            grey: "#565f89",
-            red: "#f7768e",
-            green: "#9ece6a",
-            yellow: "#e0af68",
-            blue: "#7aa2f7",
-            pink: "#bb9af7",
-            cyan: "#7dcfff",
-            orange: "#ff9e64",
-            accent: "#7aa2f7"
-        },
         "nord": {
             id: "nord",
             name: "Nord",
@@ -208,63 +208,6 @@ Item {
             orange: "#ffb86c",
             accent: "#bd93f9"
         },
-        "dracula-pro": {
-            id: "dracula-pro",
-            name: "Dracula Pro",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#22212c",
-            surface: "#343346",
-            surfaceHover: "#454158",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#7970a9",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#9580ff"
-        },
-        "dracula-pro-blade": {
-            id: "dracula-pro-blade",
-            name: "Dracula Pro Blade",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#212c2a",
-            surface: "#313f3c",
-            surfaceHover: "#415854",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#70a99f",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#80ffea"
-        },
-        "dracula-pro-van-helsing": {
-            id: "dracula-pro-van-helsing",
-            name: "Dracula Pro Van Helsing",
-            backgroundAlpha: 0.85,
-            backgroundOpaque: "#0b0d0f",
-            surface: "#1b232a",
-            surfaceHover: "#2c3742",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#708ca9",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#9580ff"
-        },
         "everforest": {
             id: "everforest",
             name: "Everforest",
@@ -283,44 +226,6 @@ Item {
             cyan: "#83c092",
             orange: "#e69875",
             accent: "#a7c080"
-        },
-        "kanagawa": {
-            id: "kanagawa",
-            name: "Kanagawa Wave",
-            backgroundAlpha: 0.80,
-            backgroundOpaque: "#1f1f28",
-            surface: "#2a2a37",
-            surfaceHover: "#363646",
-            foreground: "#dcd7ba",
-            offWhite: "#c8c093",
-            grey: "#727169",
-            red: "#c34043",
-            green: "#76946a",
-            yellow: "#c0a36e",
-            blue: "#7e9cd8",
-            pink: "#957fb8",
-            cyan: "#7aa89f",
-            orange: "#ffa066",
-            accent: "#7e9cd8"
-        },
-        "solarized-dark": {
-            id: "solarized-dark",
-            name: "Solarized",
-            backgroundAlpha: 0.80,
-            backgroundOpaque: "#002b36",
-            surface: "#073642",
-            surfaceHover: "#0f4a59",
-            foreground: "#b8c4c5",
-            offWhite: "#b8c4c5",
-            grey: "#586e75",
-            red: "#dc322f",
-            green: "#859900",
-            yellow: "#b58900",
-            blue: "#268bd2",
-            pink: "#d33682",
-            cyan: "#2aa198",
-            orange: "#cb4b16",
-            accent: "#268bd2"
         },
         "rose-pine": {
             id: "rose-pine",
@@ -408,26 +313,6 @@ Item {
             orange: "#fe640b",
             accent: "#1e66f5",
             surfaceVariant: "#dce0e8"
-        },
-        "ghostty": {
-            id: "ghostty",
-            name: "Ghostty",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#282c34",
-            surface: "#353b45",
-            surfaceHover: "#404754",
-            foreground: "#eaeaea",
-            offWhite: "#c4c8c6",
-            grey: "#7c828d",
-            red: "#d54e53",
-            green: "#b9ca4b",
-            yellow: "#e7c547",
-            blue: "#82a2be",
-            pink: "#c397d8",
-            cyan: "#70c0b1",
-            orange: "#e78c45",
-            accent: "#82a2be",
-            surfaceVariant: "#404754"
         },
         "chameleon": {
             id: "chameleon",
@@ -522,7 +407,22 @@ Item {
     property var dynamicChameleon: null
     property var syncedAdapters: ({ "lume-shell": true, "kitty": false, "ghostty": false, "hyprland": false, "hyprlock": false, "gtk": false, "btop": false, "qt": false, "labwc": false, "mango": false, "fastfetch": false, "omarchy": false, "regreet": false })
 
-    readonly property var currentPalette: palettes[currentTheme] ?? palettes["catppuccin-mocha"]
+    function resolvedDynamicPalette(themeId) {
+        const dyn = dynamicVariants[themeId]
+        if (!dyn)
+            return null
+        if (dyn.colors) {
+            return Object.assign({}, dyn.colors, {
+                id: dyn.id ?? themeId,
+                name: dyn.name ?? themeId,
+                category: dyn.category ?? "dark",
+                accent: dyn.accent ?? dyn.colors.accent
+            })
+        }
+        return null
+    }
+
+    readonly property var currentPalette: palettes[currentTheme] ?? resolvedDynamicPalette(currentTheme) ?? palettes["catppuccin-mocha"]
 
     function refresh() {
         if (!initProc.running && !setProc.running && !updateProc.running
@@ -532,7 +432,7 @@ Item {
 
     function setTheme(name) {
         const id = String(name ?? "").trim().toLowerCase()
-        if (palettes[id]) {
+        if (palettes[id] || dynamicVariants[id] || themesList.some(t => t.id === id)) {
             root.currentTheme = id
             ThemeRequest.request(root.themeRequest, id)
             setDebounce.restart()

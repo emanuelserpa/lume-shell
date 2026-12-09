@@ -1,0 +1,62 @@
+# Theme System 2.0 — Plano Mestre e Registro de Decisões
+
+Rastreador GitHub: [Issue #49](https://github.com/emanuelserpa/lume-shell/issues/49)
+
+Este documento acompanha a consolidação do subsistema de temas do Lume Shell em lotes independentes (**Lote A → Lote F**).
+
+## 1. Inventário do Baseline (Auditoria Inicial)
+
+| Componente | Responsabilidade atual | Achados confirmados no baseline |
+|---|---|---|
+| [Theme.qml](../../Theme.qml) | Tokens semânticos QML/MD3, alpha por compositor (`labwc`, `mango`, `hyprland`) | Ainda sem tokens opcionais de acento funcional (`workspaceAccent`, `mediaAccent`, etc.). Único ponto autorizado de literais de cor junto com `ThemeState.qml`. |
+| [services/ThemeState.qml](../../services/ThemeState.qml) | Cache QML, debounce de seleção (`ThemeRequest.js`), watchers | Duplicava `themesList` (L41–63) e `palettes` (L65–519) manualmente contra `theme_catalog.py`, incluindo `dracula-pro*`. `currentTheme` default era `catppuccin-mocha`. |
+| [launcher/ThemePreviewPane.qml](../../launcher/ThemePreviewPane.qml) | Theme Studio (Temas, Papel de parede, Aparência) | 3.221 linhas; definia `themeFamilies` localmente (L27–31), incluindo `dracula-pro*`. Necessita fatiamento futuro para integrações (Lote D). |
+| [scripts/theme_catalog.py](../../scripts/theme_catalog.py) | Catálogo Python estático e mapa Ghostty | Misturava temas oficiais, temas legados OSS e variantes proprietárias `dracula-pro*` sem campo `origin` nem `license`. |
+| [scripts/theme_colors.py](../../scripts/theme_colors.py) | Conversões RGB/HSL/OKLCH e harmonização semântica | Base matemática limpa reutilizada pelo Chameleon. |
+| [scripts/theme-manager.py](../../scripts/theme-manager.py) | CLI, lock (`theme-manager.lock`), Chameleon Material You e 12+ adaptadores | ~3.180 linhas; agregações enganosas `ok = gsettings_ok or ini_ok or adw_ok` (L2619) e `ok = qtengine_ok or kde_ok or kv_ok or colors_ok` (L2404); caminhos pessoais hardcoded `catppuccin-mocha-pink-standard-default` (L1591, L1782, L2145); branches `dracula-pro` (L1213, L2903). |
+| [tests/test_theme.py](../../tests/test_theme.py) | Regressão de paletas, contraste, Chameleon, lock e adaptadores | Boa base isolada; precisava validação explícita de curadoria oficial vs legado, remoção proprietária e fallback. |
+
+## 2. Auditoria de Licenciamento
+
+| Família / Tema | Licença Upstream | Status no Theme System 2.0 |
+|---|---|---|
+| Lume Original (Dark / Light / OLED) | MIT (próprio Lume Shell) | Oficial (Lote B) — padrão para novas instalações |
+| Chameleon (Dark / Light / OLED) | MIT + Apache-2.0 (`materialyoucolor` vendored) | Oficial (preservado integralmente) |
+| Catppuccin (Mocha, Frappé, Macchiato, Latte) | MIT | Oficial |
+| Gruvbox Dark | MIT | Oficial |
+| Nord Dark | MIT | Oficial |
+| Rosé Pine (Main, Moon, Dawn) | MIT | Oficial |
+| Everforest Dark | MIT | Oficial |
+| Dracula Classic | MIT | Oficial |
+| Tokyo Night / Kanagawa Wave / Solarized Dark / Ghostty | MIT / MIT-compatível | Movidos para registro `legacy` (não exibidos no catálogo oficial padrão; usuários existentes preservados) |
+| Dracula Pro / Blade / Van Helsing | **Proprietária / Comercial** | **Removidos** do repositório (paletas e branches removidos; IDs antigos migram em runtime para `dracula` Classic sem sobrescrever `theme.json`, com aviso explícito) |
+
+## 3. Catálogo Oficial Alvo (8 Famílias / 17 Variantes)
+
+1. **Lume Original**: Dark, Light, OLED *(entra no Lote B)*
+2. **Chameleon**: Dark (`chameleon`), Light (`chameleon-light`), OLED (`chameleon-oled`)
+3. **Catppuccin**: Mocha, Frappé, Macchiato, Latte
+4. **Gruvbox**: Dark (`gruvbox`)
+5. **Nord**: Dark (`nord`)
+6. **Rosé Pine**: Main (`rose-pine`), Moon (`rose-pine-moon`), Dawn (`rose-pine-dawn`)
+7. **Everforest**: Dark (`everforest`)
+8. **Dracula**: Classic (`dracula`)
+
+## 4. Estratégia de Origens e Migração
+
+- **`origin = "dynamic"`:** variantes Chameleon derivadas do papel de parede.
+- **`origin = "official"`:** temas estáticos do catálogo oficial curado.
+- **`origin = "legacy"`:** temas OSS legados (`tokyo-night`, `kanagawa`, `solarized-dark`, `ghostty`). Usuários que já possuem um deles ativo continuam carregando normalmente após upgrade e o adaptador Ghostty mantém seu mapeamento; instalações novas veem apenas o catálogo oficial.
+- **`origin = "user"`:** reservado ao schema declarativo JSON v1 em `$XDG_DATA_HOME/lume-shell/themes/` (Lote E).
+- **Temas proprietários removidos (`dracula-pro*`):** `resolve_theme_id()` resolve em runtime para `dracula` Classic com `migration_notice` explícito, preservando `theme.json` caso o usuário instale sua própria definição local futuramente via Lote E.
+
+## 5. Status dos Lotes e Débitos Mapeados
+
+| Lote | Escopo | Status | Observações |
+|---|---|---|---|
+| **Lote A** | Auditoria, licenciamento, catálogo curado, separação de origens, sincronização Python→QML e testes base | Concluído nesta entrega | Catálogo oficial de 7 famílias existentes (14 variantes) + reserva Lote B; `dracula-pro*` removido. |
+| **Lote B** | Identidade **Lume Original** (Dark/Light/OLED), acentos funcionais opcionais, ANSI 16 cores, contraste WCAG AA e default `lume-original` | Pendente | Referências em `#10131C` / `#EEF1F8` / `#000000`. |
+| **Lote C** | Adaptadores GTK3/4/libadwaita, Qt5/6, templates determinísticos (remover `catppuccin-mocha-pink-standard-default`), status estruturado | Pendente | Substituir `ok = ... or ...` em GTK/Qt. |
+| **Lote D** | Preferências opt-in por adaptador, restauração segura, `diagnose` read-only, fatiamento de integrações no Theme Studio | Pendente | Extrair subcomponentes fora de `ThemePreviewPane.qml`. |
+| **Lote E** | Schema declarativo comunitário `schemaVersion: 1` em `$XDG_DATA_HOME/lume-shell/themes/` | Pendente | Validação estrita sem execução de código. |
+| **Lote F** | Modularização interna (`theme_system/`), empacotamento, performance e validação gráfica (Hyprland + labwc) | Pendente | Pré-requisitos para futura migração Rust. |

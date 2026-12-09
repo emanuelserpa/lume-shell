@@ -40,7 +40,17 @@ from theme_colors import (
     rgb_to_oklch,
     srgb_to_linear,
 )
-from theme_catalog import DEFAULT_THEME, GHOSTTY_THEME_MAP, THEMES
+from theme_catalog import (
+    DEFAULT_THEME,
+    GHOSTTY_THEME_MAP,
+    LEGACY_THEMES,
+    OFFICIAL_FAMILIES,
+    OFFICIAL_THEMES,
+    REMOVED_PROPRIETARY_THEMES,
+    THEMES,
+    resolve_theme_id,
+    theme_origin,
+)
 
 STATE_DIR = state_dir()
 STATE_FILE = STATE_DIR / "theme.json"
@@ -514,18 +524,87 @@ def generate_ghostty_chameleon_theme(palette: dict | None = None, themes_dir: Pa
     return generate_ghostty_theme_file("chameleon", p, themes_dir=themes_dir)
 
 
-def read_current_theme_id():
+def read_theme_state_details():
+    """Return (raw_id, resolved_id, origin, migration_notice) without modifying theme.json."""
+    raw_id = ""
     try:
         if STATE_FILE.is_file():
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            theme_id = str(data.get("theme", "")).strip().lower()
-            if theme_id in ("chameleon-vibrant", "chameleon-tonal", "chameleon-material"):
-                return "chameleon"
-            if theme_id in THEMES:
-                return theme_id
+            raw_id = str(data.get("theme", "")).strip().lower()
     except Exception:
-        pass
-    return DEFAULT_THEME
+        raw_id = ""
+    resolved, origin, notice = resolve_theme_id(raw_id)
+    return raw_id, resolved, origin, notice
+
+
+def read_current_theme_id():
+    _, resolved, _, _ = read_theme_state_details()
+    return resolved
+
+
+def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict:
+    for cid in ["chameleon", "chameleon-light", "chameleon-oled"]:
+        info = get_chameleon_palette(cid)
+        info["origin"] = "dynamic"
+        info["family"] = "chameleon"
+        info["variant"] = "dark" if cid == "chameleon" else cid.split("-", 1)[1]
+        info["license"] = OFFICIAL_THEMES[cid]["license"]
+        OFFICIAL_THEMES[cid] = info
+        THEMES[cid] = info
+
+    pool = dict(OFFICIAL_THEMES)
+    if include_legacy:
+        pool.update(LEGACY_THEMES)
+    elif current_id in LEGACY_THEMES:
+        pool[current_id] = LEGACY_THEMES[current_id]
+
+    themes_out = []
+    for tid, info in pool.items():
+        themes_out.append({
+            "id": tid,
+            "name": info["name"],
+            "family": info.get("family", tid),
+            "variant": info.get("variant", "dark"),
+            "category": info["category"],
+            "description": info.get("description", ""),
+            "accent": info["accent"],
+            "origin": info.get("origin", theme_origin(tid)),
+            "license": info.get("license", "MIT"),
+            "active": (tid == current_id),
+        })
+    themes_out.sort(key=lambda x: x["name"].lower())
+
+    legacy_out = [
+        {
+            "id": tid,
+            "name": info["name"],
+            "family": info.get("family", tid),
+            "variant": info.get("variant", "dark"),
+            "category": info["category"],
+            "description": info.get("description", ""),
+            "accent": info["accent"],
+            "origin": "legacy",
+            "license": info.get("license", "MIT"),
+            "active": (tid == current_id),
+        }
+        for tid, info in sorted(LEGACY_THEMES.items(), key=lambda kv: kv[1]["name"].lower())
+    ]
+
+    families_out = []
+    for fam in OFFICIAL_FAMILIES:
+        if fam["id"] == "chameleon":
+            continue
+        default_id = fam["defaultId"]
+        families_out.append({
+            **fam,
+            "accent": THEMES.get(default_id, {}).get("accent", "#89b4fa"),
+        })
+
+    return {
+        "themes": themes_out,
+        "legacy_themes": legacy_out,
+        "families": families_out,
+    }
 
 
 def write_current_theme_id(theme_id):
@@ -854,19 +933,35 @@ def get_cached_variants() -> dict | None:
 
 
 def cmd_get(theme_id=None):
-    current = read_current_theme_id()
-    target_id = (theme_id or current).strip().lower()
+    raw_id, current, origin, migration_notice = read_theme_state_details()
+    if theme_id:
+        requested = str(theme_id).strip().lower()
+        target_id, target_origin, req_notice = resolve_theme_id(requested)
+        if req_notice and requested not in THEMES:
+            return {"ok": False, "error": f"Tema '{requested}' não encontrado", "current": current}
+    else:
+        target_id, target_origin, req_notice = current, origin, migration_notice
+
     if target_id.startswith("chameleon"):
         THEMES[target_id] = get_chameleon_palette(target_id)
     if target_id not in THEMES:
         return {"ok": False, "error": f"Tema '{target_id}' não encontrado", "current": current}
     theme_info = THEMES[target_id]
+    catalog = build_catalog_payload(current, include_legacy=False)
+    resolved_from = raw_id if (not theme_id and raw_id and raw_id != current) else None
     return {
         "ok": True,
         "error": None,
         "current": current,
+        "origin": target_origin,
+        "resolved_from": resolved_from,
+        "migration_notice": req_notice,
         "theme": theme_info,
         "variants": get_cached_variants(),
+        "catalog": {
+            "themes": catalog["themes"],
+            "families": catalog["families"],
+        },
         "adapters": {
             "lume-shell": True,
             "kitty": adapter_in_sync("kitty", target_id, theme_info),
@@ -919,26 +1014,19 @@ def cmd_sync_regreet():
     }
 
 
-def cmd_list():
-    current = read_current_theme_id()
-    for cid in ["chameleon", "chameleon-light", "chameleon-oled"]:
-        THEMES[cid] = get_chameleon_palette(cid)
-    items = []
-    for tid, info in THEMES.items():
-        items.append({
-            "id": tid,
-            "name": info["name"],
-            "category": info["category"],
-            "description": info["description"],
-            "accent": info["accent"],
-            "active": (tid == current),
-        })
-    items.sort(key=lambda x: x["name"].lower())
+def cmd_list(include_legacy: bool = False):
+    raw_id, current, origin, migration_notice = read_theme_state_details()
+    catalog = build_catalog_payload(current, include_legacy=include_legacy)
     return {
         "ok": True,
         "error": None,
         "current": current,
-        "themes": items,
+        "origin": origin,
+        "resolved_from": raw_id if (raw_id and raw_id != current) else None,
+        "migration_notice": migration_notice,
+        "themes": catalog["themes"],
+        "legacy_themes": catalog["legacy_themes"],
+        "families": catalog["families"],
     }
 
 
@@ -1208,13 +1296,6 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
     if theme_id.startswith("chameleon"):
         try:
             generate_ghostty_chameleon_theme(palette=palette, themes_dir=themes_dir)
-        except Exception:
-            pass
-    elif theme_id.startswith("dracula-pro"):
-        try:
-            t_data = palette or THEMES.get(theme_id)
-            if t_data:
-                generate_ghostty_theme_file(theme_id, t_data, themes_dir=themes_dir)
         except Exception:
             pass
 
@@ -2900,8 +2981,6 @@ def apply_all_adapters(
     def sync_ghostty() -> bool:
         if theme_id.startswith("chameleon"):
             generate_ghostty_chameleon_theme(palette=theme_dict, themes_dir=ghostty_themes_dir)
-        elif theme_id.startswith("dracula-pro"):
-            generate_ghostty_theme_file(theme_id, theme_dict, themes_dir=ghostty_themes_dir)
         return sync_ghostty_theme(
             theme_id,
             config_path=ghostty_config,
@@ -2948,6 +3027,14 @@ def _run_adapter(sync) -> bool:
 
 def cmd_set(theme_id):
     tid = str(theme_id or "").strip().lower()
+    if tid in REMOVED_PROPRIETARY_THEMES:
+        fallback = REMOVED_PROPRIETARY_THEMES[tid]
+        return {
+            "ok": False,
+            "error": f"O tema proprietário '{tid}' não é redistribuído pelo Lume Shell. Escolha '{fallback}' ou outro tema oficial.",
+            "current": read_current_theme_id(),
+            "suggested": fallback,
+        }
     if tid not in THEMES:
         return {
             "ok": False,
@@ -2963,6 +3050,7 @@ def cmd_set(theme_id):
         "ok": True,
         "error": None,
         "current": new_id,
+        "origin": theme_origin(new_id),
         "theme": theme_dict,
         "variants": get_cached_variants(),
         "kitty_synced": adapters.get("kitty", False),
@@ -2973,7 +3061,7 @@ def cmd_set(theme_id):
 
 def cmd_next():
     current = read_current_theme_id()
-    keys = sorted(list(THEMES.keys()), key=lambda k: THEMES[k]["name"].lower())
+    keys = sorted(list(OFFICIAL_THEMES.keys()), key=lambda k: OFFICIAL_THEMES[k]["name"].lower())
     try:
         idx = keys.index(current)
         next_id = keys[(idx + 1) % len(keys)]
@@ -3136,6 +3224,7 @@ def main():
     parser.add_argument("theme", nargs="?", default=None, help="ID do tema ou caminho do wallpaper")
     parser.add_argument("color", nargs="?", default=None)
     parser.add_argument("variant", nargs="?", default=None)
+    parser.add_argument("--all", "--include-legacy", dest="include_legacy", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -3145,7 +3234,7 @@ def main():
         with (STATE_DIR / "theme-manager.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if args.action == "list":
-                res = cmd_list()
+                res = cmd_list(include_legacy=args.include_legacy)
             elif args.action == "set":
                 if not args.theme:
                     res = {"ok": False, "error": "ID do tema obrigatório para a ação 'set'"}
