@@ -42,7 +42,7 @@ if [[ ":${CURRENT_DESKTOP}:" == *:hyprland:* ]] && command -v hyprctl >/dev/null
         # Give the compositor a short bounded window to expose the layer surface.
         for ((attempt = 0; attempt < 20; attempt++)); do
             layers_output="$(hyprctl layers 2>/dev/null || true)"
-            if echo "$layers_output" | grep "namespace: quickshell" >/dev/null 2>&1; then
+            if echo "$layers_output" | grep -E "namespace: (quickshell|lume-shell-transparent-bar)\b" >/dev/null 2>&1; then
                 break
             fi
             if (( attempt < 19 )); then
@@ -52,14 +52,14 @@ if [[ ":${CURRENT_DESKTOP}:" == *:hyprland:* ]] && command -v hyprctl >/dev/null
     else
         layers_output="$(hyprctl layers 2>/dev/null || true)"
     fi
-    if echo "$layers_output" | grep "namespace: quickshell" >/dev/null 2>&1; then
-        echo -e "  ${GREEN}✓${RESET} quickshell layer-shell surface detected"
+    if echo "$layers_output" | grep -E "namespace: (quickshell|lume-shell-transparent-bar)\b" >/dev/null 2>&1; then
+        echo -e "  ${GREEN}✓${RESET} lume-shell layer-shell surface detected"
 
-        # Check height metric (expected 37px)
-        if echo "$layers_output" | grep -E "namespace: quickshell" -B 1 | grep -E "xywh: [0-9]+ [0-9]+ [0-9]+ 37" >/dev/null 2>&1; then
-            echo -e "  ${GREEN}✓${RESET} Bar height verified: 37px exact (exclusiveZone standard)"
+        # Check height metric against known BarStyle presets (30, 34, 35, or 37px)
+        if echo "$layers_output" | grep -E -C 1 "namespace: (quickshell|lume-shell-transparent-bar)\b" | grep -E "xywh: [0-9]+ [0-9]+ [0-9]+ (30|34|35|37)\b" >/dev/null 2>&1; then
+            echo -e "  ${GREEN}✓${RESET} Bar height verified (matches active bar style preset)"
         else
-            echo -e "  ${YELLOW}!${RESET} Notice: bar height may differ from 37px"
+            echo -e "  ${YELLOW}!${RESET} Notice: bar height differs from standard presets (30/34/35/37px)"
         fi
     else
         echo -e "  ${RED}✗${RESET} No quickshell layer surface found in hyprctl layers"

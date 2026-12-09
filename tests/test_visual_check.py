@@ -100,6 +100,16 @@ fi
             "3",
         )
 
+    def test_accepts_transparent_bar_namespace_and_height(self):
+        self._command("hyprctl", '''#!/bin/sh
+printf '%s\\n' 'Layer 1: xywh: 0 0 1920 34, a: 1, namespace: lume-shell-transparent-bar, pid: 100'
+''')
+        result = self._run("lume-shell.service", "Hyprland")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("layer-shell surface detected", result.stdout)
+        self.assertIn("Bar height verified", result.stdout)
+        self.assertNotIn("Notice:", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
