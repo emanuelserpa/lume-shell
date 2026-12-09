@@ -198,12 +198,12 @@ Item {
                 clip: true
 
                 color: urgent ? root.theme.red
-                              : active && !root.theme.barStyleSpec.underlineActiveWorkspace ? root.theme.accent
+                              : active && !root.theme.barStyleSpec.underlineActiveWorkspace ? root.theme.workspaceAccent
                               : root.plain ? "transparent" : root.theme.pillBackground
 
                 border.width: root.plain ? 0 : 1
                 border.color: urgent ? root.theme.red
-                            : active ? root.theme.accent
+                            : active ? root.theme.workspaceAccent
                             : hover.containsMouse ? root.theme.pillBorderHover
                             : root.theme.pillBorder
 
@@ -213,7 +213,7 @@ Item {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 2
-                    color: root.theme.accent
+                    color: root.theme.workspaceAccent
                 }
 
                 Behavior on color {
@@ -266,8 +266,8 @@ Item {
                         : rawCompositorLabel
                     color: workspaceDelegate.urgent ? root.theme.backgroundOpaque
                          : workspaceDelegate.active ? (root.theme.barStyleSpec.underlineActiveWorkspace
-                                            ? root.theme.accent : root.theme.primaryForeground)
-                         : hover.containsMouse ? root.theme.accent
+                                            ? root.theme.workspaceAccent : root.theme.primaryForeground)
+                         : hover.containsMouse ? root.theme.workspaceAccent
                          : (root.theme.isLight || root.theme.barStyleSpec.hasTopScrim
                             ? root.theme.surfaceForeground : root.theme.offWhite)
                     font.family: root.theme.barStyleSpec.monospaceClock

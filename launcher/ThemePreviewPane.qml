@@ -475,7 +475,15 @@ Item {
                 defaultId: f.defaultId
             }
         })
-        return singles.concat(families)
+        const combined = singles.concat(families)
+        const priority = { "family:lume-original": 0, "chameleon": 1 }
+        return combined.sort(function(a, b) {
+            const pa = priority[a.id] !== undefined ? priority[a.id] : 10
+            const pb = priority[b.id] !== undefined ? priority[b.id] : 10
+            if (pa !== pb)
+                return pa - pb
+            return 0
+        })
     }
 
     function entryContainsTheme(entry, themeId) {
@@ -2412,8 +2420,13 @@ Item {
                                 Row {
                                     spacing: 4
                                     Rectangle { width: 24; height: 5; radius: 2.5; color: root.stageAccent }
-                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stageGreen }
-                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.themeColors.yellow }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stagePalette?.functionalAccents?.media ?? root.stageGreen }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stagePalette?.functionalAccents?.notifications ?? root.themeColors.yellow }
+                                    Rectangle {
+                                        visible: Boolean(root.stagePalette?.functionalAccents?.clock)
+                                        width: 10; height: 5; radius: 2.5
+                                        color: root.stagePalette?.functionalAccents?.clock ?? root.themeColors.yellow
+                                    }
                                 }
                             }
 

@@ -12,13 +12,14 @@ Item {
     width: 0
     height: 0
 
-    property string currentTheme: "catppuccin-mocha"
+    property string currentTheme: "lume-original"
     property string activeOrigin: "official"
     property string migrationNotice: ""
     property string error: ""
     property var themeRequest: ThemeRequest.create()
     property var catalogThemes: []
     property var catalogFamilies: [
+        { id: "lume-original", name: "Lume Original", variants: ["lume-original", "lume-original-light", "lume-original-oled"], labels: ["Dark", "Light", "OLED"], defaultId: "lume-original", accent: "#36D9E7" },
         { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: "#89b4fa" },
         { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: "#c4a7e7" }
     ]
@@ -63,6 +64,9 @@ Item {
     }
 
     readonly property var defaultThemesList: [
+        { id: "lume-original", name: "Lume Original", category: "dark", origin: "official", accent: "#36D9E7" },
+        { id: "lume-original-light", name: "Lume Original Light", category: "light", origin: "official", accent: "#006F80" },
+        { id: "lume-original-oled", name: "Lume Original OLED", category: "dark", origin: "official", accent: "#36D9E7" },
         { id: "catppuccin-latte", name: "Catppuccin Latte", category: "light", origin: "official", accent: "#1e66f5" },
         { id: "catppuccin-frappe", name: "Catppuccin Frappé", category: "dark", origin: "official", accent: "#8caaee" },
         { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", category: "dark", origin: "official", accent: "#8aadf4" },
@@ -82,6 +86,144 @@ Item {
     readonly property var themesList: root.catalogThemes.length > 0 ? root.catalogThemes : root.defaultThemesList
 
     readonly property var palettes: ({
+        "lume-original": {
+            id: "lume-original",
+            name: "Lume Original",
+            category: "dark",
+            backgroundAlpha: 0.85,
+            backgroundOpaque: "#10131C",
+            surface: "#171C29",
+            surfaceElevated: "#202638",
+            surfaceHover: "#202638",
+            surfaceSelected: "#293249",
+            surfaceVariant: "#202638",
+            border: "#343D54",
+            borderSubtle: "#262E42",
+            foreground: "#E6EDF7",
+            offWhite: "#C7D2E5",
+            grey: "#8996AF",
+            textMuted: "#8996AF",
+            textDisabled: "#58657D",
+            red: "#FF5470",
+            green: "#8CE99A",
+            yellow: "#FFC857",
+            blue: "#6C9EFF",
+            pink: "#FF6B9D",
+            violet: "#BD93F9",
+            cyan: "#36D9E7",
+            orange: "#FF8A65",
+            accent: "#36D9E7",
+            accentMuted: "#1C4854",
+            secondary: "#BD93F9",
+            tertiary: "#FF6B9D",
+            selectionAccent: "#36D9E7",
+            heroBackdropStart: "#0C0E16",
+            heroBackdropCenter: "#10131C",
+            heroBackdropEnd: "#07090E",
+            functionalAccents: {
+                navigation: "#36D9E7",
+                workspace: "#36D9E7",
+                media: "#BD93F9",
+                notifications: "#FF6B9D",
+                clock: "#FFC857",
+                weather: "#FFC857",
+                power: "#8CE99A",
+                network: "#6C9EFF",
+                update: "#FF8A65"
+            }
+        },
+        "lume-original-light": {
+            id: "lume-original-light",
+            name: "Lume Original Light",
+            category: "light",
+            backgroundAlpha: 0.94,
+            backgroundOpaque: "#EEF1F8",
+            surface: "#FFFFFF",
+            surfaceElevated: "#E0E6F0",
+            surfaceHover: "#E0E6F0",
+            surfaceSelected: "#D5DFEE",
+            surfaceVariant: "#E0E6F0",
+            border: "#BAC5D8",
+            borderSubtle: "#CFD8E8",
+            foreground: "#252D42",
+            offWhite: "#3B4661",
+            grey: "#505D73",
+            textMuted: "#505D73",
+            textDisabled: "#78849C",
+            red: "#B82844",
+            green: "#1E703E",
+            yellow: "#8F5800",
+            blue: "#2D57B0",
+            pink: "#B8246B",
+            violet: "#6D41B8",
+            cyan: "#006F80",
+            orange: "#AA421E",
+            accent: "#006F80",
+            accentMuted: "#C4E4EB",
+            secondary: "#6D41B8",
+            tertiary: "#B8246B",
+            selectionAccent: "#006F80",
+            heroBackdropStart: "#E0E6F0",
+            heroBackdropCenter: "#EEF1F8",
+            heroBackdropEnd: "#D5DFEE",
+            functionalAccents: {
+                navigation: "#006F80",
+                workspace: "#006F80",
+                media: "#6D41B8",
+                notifications: "#B8246B",
+                clock: "#8F5800",
+                weather: "#8F5800",
+                power: "#1E703E",
+                network: "#2D57B0",
+                update: "#AA421E"
+            }
+        },
+        "lume-original-oled": {
+            id: "lume-original-oled",
+            name: "Lume Original OLED",
+            category: "dark",
+            backgroundAlpha: 0.96,
+            backgroundOpaque: "#000000",
+            surface: "#10131C",
+            surfaceElevated: "#191E2B",
+            surfaceHover: "#191E2B",
+            surfaceSelected: "#252D40",
+            surfaceVariant: "#191E2B",
+            border: "#30394D",
+            borderSubtle: "#1E2535",
+            foreground: "#F0F4FC",
+            offWhite: "#C7D2E5",
+            grey: "#8996AF",
+            textMuted: "#8996AF",
+            textDisabled: "#58657D",
+            red: "#FF5470",
+            green: "#8CE99A",
+            yellow: "#FFC857",
+            blue: "#6C9EFF",
+            pink: "#FF6B9D",
+            violet: "#BD93F9",
+            cyan: "#36D9E7",
+            orange: "#FF8A65",
+            accent: "#36D9E7",
+            accentMuted: "#153A46",
+            secondary: "#BD93F9",
+            tertiary: "#FF6B9D",
+            selectionAccent: "#36D9E7",
+            heroBackdropStart: "#000000",
+            heroBackdropCenter: "#000000",
+            heroBackdropEnd: "#10131C",
+            functionalAccents: {
+                navigation: "#36D9E7",
+                workspace: "#36D9E7",
+                media: "#BD93F9",
+                notifications: "#FF6B9D",
+                clock: "#FFC857",
+                weather: "#FFC857",
+                power: "#8CE99A",
+                network: "#6C9EFF",
+                update: "#FF8A65"
+            }
+        },
         "catppuccin-mocha": {
             id: "catppuccin-mocha",
             name: "Catppuccin Mocha",
@@ -416,13 +558,20 @@ Item {
                 id: dyn.id ?? themeId,
                 name: dyn.name ?? themeId,
                 category: dyn.category ?? "dark",
-                accent: dyn.accent ?? dyn.colors.accent
+                accent: dyn.accent ?? dyn.colors.accent,
+                functionalAccents: dyn.functionalAccents ?? ({})
             })
         }
         return null
     }
 
-    readonly property var currentPalette: palettes[currentTheme] ?? resolvedDynamicPalette(currentTheme) ?? palettes["catppuccin-mocha"]
+    readonly property var currentPalette: palettes[currentTheme] ?? resolvedDynamicPalette(currentTheme) ?? palettes["lume-original"]
+    readonly property var activeFunctionalAccents: {
+        const dyn = dynamicVariants[currentTheme]
+        if (dyn && dyn.functionalAccents)
+            return dyn.functionalAccents
+        return currentPalette?.functionalAccents ?? ({})
+    }
 
     function refresh() {
         if (!initProc.running && !setProc.running && !updateProc.running

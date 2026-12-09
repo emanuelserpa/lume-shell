@@ -108,7 +108,7 @@ Rectangle {
                         width: root.theme.dashboardBodyFontSize
                         height: width
                         iconName: "dashboard-location"
-                        iconColor: root.theme.accent
+                        iconColor: root.theme.hasFunctionalAccents ? root.theme.weatherAccent : root.theme.accent
                     }
 
                     Text {

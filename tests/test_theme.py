@@ -1060,7 +1060,7 @@ class TestThemeManager(unittest.TestCase):
         self.assertFalse(tm.adapter_in_sync("omarchy", "tokyo-night", tm.THEMES["tokyo-night"]))
 
     def test_batch_a_curated_official_catalog_and_origin_separation(self):
-        self.assertEqual(len(tc.OFFICIAL_THEMES), 14)
+        self.assertEqual(len(tc.OFFICIAL_THEMES), 17)
         self.assertEqual(len(tc.LEGACY_THEMES), 4)
         for hidden in (
             "tokyo-night",
@@ -1141,6 +1141,100 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("catalogThemes", qml_state)
         self.assertIn("catalogFamilies", qml_state)
         self.assertIn("resolvedDynamicPalette", qml_state)
+
+    def test_batch_b_official_catalog_eight_families_seventeen_variants(self):
+        families = {entry.get("family") for entry in tc.OFFICIAL_THEMES.values()}
+        self.assertEqual(
+            families,
+            {"lume-original", "chameleon", "catppuccin", "gruvbox", "nord", "rose-pine", "everforest", "dracula"},
+        )
+        self.assertEqual(len(families), 8)
+        self.assertEqual(len(tc.OFFICIAL_THEMES), 17)
+        self.assertEqual(tc.DEFAULT_THEME, "lume-original")
+        self.assertEqual(tc.OFFICIAL_FAMILIES[0]["id"], "lume-original")
+        self.assertEqual(tc.OFFICIAL_FAMILIES[1]["id"], "chameleon")
+        for tid, data in tc.OFFICIAL_THEMES.items():
+            if not tid.startswith("lume-original"):
+                self.assertNotIn("functionalAccents", data)
+
+    def test_batch_b_fresh_default_and_upgrade_preservation(self):
+        import json as _json
+        self.assertFalse(tm.STATE_FILE.exists())
+        fresh = tm.cmd_get()
+        self.assertTrue(fresh["ok"])
+        self.assertEqual(fresh["current"], "lume-original")
+        self.assertEqual(fresh["origin"], "official")
+
+        tm.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        for preserved in ("catppuccin-mocha", "nord", "tokyo-night"):
+            tm.STATE_FILE.write_text(_json.dumps({"theme": preserved}) + "\n", encoding="utf-8")
+            got = tm.cmd_get()
+            self.assertEqual(got["current"], preserved)
+
+    def test_batch_b_lume_original_wcag_aa_contrast(self):
+        for tid in ("lume-original", "lume-original-light", "lume-original-oled"):
+            theme = tc.OFFICIAL_THEMES[tid]
+            colors = theme["colors"]
+            surfaces = (colors["backgroundOpaque"], colors["surface"], colors["surfaceElevated"])
+            for role in ("foreground", "offWhite", "accent"):
+                for surf in surfaces:
+                    ratio = contrast_ratio(colors[role], surf)
+                    self.assertGreaterEqual(ratio, 4.5, f"{tid} {role}/{surf} = {ratio:.2f}:1")
+            for role, hex_col in theme["functionalAccents"].items():
+                for surf in surfaces:
+                    ratio = contrast_ratio(hex_col, surf)
+                    self.assertGreaterEqual(ratio, 4.5, f"{tid} functional.{role}/{surf} = {ratio:.2f}:1")
+
+    def test_batch_b_lume_original_ansi_terminal_exports(self):
+        tm.GHOSTTY_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tm.GHOSTTY_CONFIG_PATH.write_text("theme = Catppuccin Mocha\n", encoding="utf-8")
+        tm.FASTFETCH_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tm.FASTFETCH_CONFIG_PATH.write_text(
+            '{\n  "logo": {"color": {"1": "#89b4fa", "2": "#94e2d5"}},\n'
+            '  "display": {"color": {"keys": "#89b4fa", "title": "#f5c2e7"}}\n}\n',
+            encoding="utf-8",
+        )
+
+        for tid in ("lume-original", "lume-original-light", "lume-original-oled"):
+            palette = tc.OFFICIAL_THEMES[tid]
+            ansi = palette["ansi"]
+            self.assertEqual(len(ansi["palette"]), 16)
+            for idx in range(8):
+                self.assertNotEqual(ansi["palette"][idx].lower(), ansi["palette"][idx + 8].lower())
+
+            kitty_txt = tm.kitty_theme_contents(palette)
+            self.assertIn(f"cursor {ansi['cursor']}", kitty_txt)
+            self.assertIn(f"active_tab_foreground {ansi['activeTabForeground']}", kitty_txt)
+            self.assertIn(f"color6 {ansi['palette'][6]}", kitty_txt)
+
+            self.assertTrue(tm.sync_ghostty_theme(tid, palette=palette))
+            ghostty_theme = tm.GHOSTTY_THEMES_DIR / tid
+            self.assertTrue(ghostty_theme.is_file())
+            self.assertIn(f"palette = 5={ansi['palette'][5]}", ghostty_theme.read_text(encoding="utf-8"))
+            self.assertTrue(tm.verify_adapter("ghostty", tid, palette))
+
+            self.assertTrue(tm.sync_fastfetch_theme(tid, palette))
+            self.assertTrue(tm.verify_adapter("fastfetch", tid, palette))
+
+    def test_batch_b_qml_functional_accents_and_fallback_contract(self):
+        repo = Path(__file__).resolve().parent.parent
+        theme_qml = (repo / "Theme.qml").read_text(encoding="utf-8")
+        qml_state = (repo / "services" / "ThemeState.qml").read_text(encoding="utf-8")
+        for token in (
+            "navigationAccent",
+            "workspaceAccent",
+            "mediaAccent",
+            "notificationAccent",
+            "clockAccent",
+            "weatherAccent",
+            "powerAccent",
+            "networkAccent",
+            "updateAccent",
+        ):
+            self.assertIn(token, theme_qml)
+        for tid in ("lume-original", "lume-original-light", "lume-original-oled"):
+            self.assertIn(f'"{tid}":', qml_state)
+        self.assertIn('property string currentTheme: "lume-original"', qml_state)
 
 
 if __name__ == "__main__":

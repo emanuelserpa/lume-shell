@@ -452,62 +452,83 @@ def get_chameleon_palette(variant_id: str = "chameleon"):
     return extract_chameleon_palette(target_variant=v)
 
 
+def resolve_ansi_palette(palette: dict | None) -> dict:
+    """Resolve 16-color ANSI and terminal chrome colors from explicit or semantic tokens."""
+    info = palette or {}
+    c = info.get("colors", {})
+    ansi_cfg = info.get("ansi", {})
+    bg = c.get("backgroundOpaque", "#1e1e2e")
+    fg = c.get("foreground", "#cdd6f4")
+    accent = c.get("accent", "#89b4fa")
+    surface = c.get("surface", bg)
+    surface_hover = c.get("surfaceHover", "#45475a")
+    surface_selected = c.get("surfaceSelected", surface_hover)
+    grey = c.get("grey", "#585b70")
+    off_white = c.get("offWhite", fg)
+
+    red = c.get("red", "#f38ba8")
+    green = c.get("green", "#a6e3a1")
+    yellow = c.get("yellow", "#f9e2af")
+    blue = c.get("blue", "#89b4fa")
+    pink = c.get("pink", "#f5c2e7")
+    cyan = c.get("cyan", "#94e2d5")
+
+    explicit = ansi_cfg.get("palette") if isinstance(ansi_cfg, dict) else None
+    if isinstance(explicit, list) and len(explicit) == 16:
+        slots = [str(item) for item in explicit]
+    else:
+        slots = [
+            surface, red, green, yellow, blue, pink, cyan, off_white,
+            grey,
+            brighten_hex(red, 0.08),
+            brighten_hex(green, 0.08),
+            brighten_hex(yellow, 0.08),
+            brighten_hex(blue, 0.08),
+            brighten_hex(pink, 0.08),
+            brighten_hex(cyan, 0.08),
+            fg,
+        ]
+
+    resolved = {
+        "palette": slots,
+        "background": bg,
+        "foreground": fg,
+        "cursor": str((ansi_cfg or {}).get("cursor") or accent),
+        "cursorText": str((ansi_cfg or {}).get("cursorText") or bg),
+        "selectionBackground": str((ansi_cfg or {}).get("selectionBackground") or surface_selected),
+        "selectionForeground": str((ansi_cfg or {}).get("selectionForeground") or fg),
+    }
+    for key in (
+        "border",
+        "activeTabBackground",
+        "activeTabForeground",
+        "inactiveTabBackground",
+        "inactiveTabForeground",
+    ):
+        val = (ansi_cfg or {}).get(key) if isinstance(ansi_cfg, dict) else None
+        if val:
+            resolved[key] = str(val)
+    return resolved
+
+
 def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path | None = None) -> Path:
     """
     Gera um arquivo de tema customizado para o Ghostty (~/.config/ghostty/themes/<theme_name>).
     """
-    c = palette.get("colors", {})
     t_dir = themes_dir if themes_dir is not None else GHOSTTY_THEMES_DIR
     t_dir.mkdir(parents=True, exist_ok=True)
     theme_file = t_dir / theme_name
 
-    bg = c.get("backgroundOpaque", "#07131b")
-    fg = c.get("foreground", "#ecf3f8")
-    accent = c.get("accent", "#4ca8e0")
-    surface = c.get("surface", "#13212b")
-    surface_hover = c.get("surfaceHover", "#293a46")
-    surface_selected = c.get("surfaceSelected", surface_hover)
-    grey = c.get("grey", "#8d9aa3")
-    off_white = c.get("offWhite", fg)
-
-    red = c.get("red", "#e86883")
-    green = c.get("green", "#56c888")
-    yellow = c.get("yellow", "#d3d166")
-    blue = c.get("blue", "#44a6ef")
-    pink = c.get("pink", "#d490e6")
-    cyan = c.get("cyan", "#4fccd8")
-
-    bright_red = brighten_hex(red, 0.08)
-    bright_green = brighten_hex(green, 0.08)
-    bright_yellow = brighten_hex(yellow, 0.08)
-    bright_blue = brighten_hex(blue, 0.08)
-    bright_pink = brighten_hex(pink, 0.08)
-    bright_cyan = brighten_hex(cyan, 0.08)
-
-    lines = [
-        f"palette = 0={surface}",
-        f"palette = 1={red}",
-        f"palette = 2={green}",
-        f"palette = 3={yellow}",
-        f"palette = 4={blue}",
-        f"palette = 5={pink}",
-        f"palette = 6={cyan}",
-        f"palette = 7={off_white}",
-        f"palette = 8={grey}",
-        f"palette = 9={bright_red}",
-        f"palette = 10={bright_green}",
-        f"palette = 11={bright_yellow}",
-        f"palette = 12={bright_blue}",
-        f"palette = 13={bright_pink}",
-        f"palette = 14={bright_cyan}",
-        f"palette = 15={fg}",
-        f"background = {bg}",
-        f"foreground = {fg}",
-        f"cursor-color = {accent}",
-        f"cursor-text = {bg}",
-        f"selection-background = {surface_selected}",
-        f"selection-foreground = {fg}",
-    ]
+    term = resolve_ansi_palette(palette)
+    lines = [f"palette = {index}={value}" for index, value in enumerate(term["palette"])]
+    lines.extend([
+        f"background = {term['background']}",
+        f"foreground = {term['foreground']}",
+        f"cursor-color = {term['cursor']}",
+        f"cursor-text = {term['cursorText']}",
+        f"selection-background = {term['selectionBackground']}",
+        f"selection-foreground = {term['selectionForeground']}",
+    ])
     content = "\n".join(lines) + "\n"
     temp_file = theme_file.with_suffix(".tmp")
     temp_file.write_text(content, encoding="utf-8")
@@ -729,9 +750,14 @@ def sync_fastfetch_theme(theme_id: str, theme_dict: dict, config_path: Path | No
     """Keep Fastfetch logo and labels aligned with the active desktop palette."""
     path = config_path or FASTFETCH_CONFIG_PATH
     colors = (theme_dict or {}).get("colors", {})
+    functional = (theme_dict or {}).get("functionalAccents", {})
     accent = str(colors.get("accent", "")).lower()
     cyan = str(colors.get("cyan", accent)).lower()
     pink = str(colors.get("pink", accent)).lower()
+    logo_primary = accent
+    logo_secondary = str(functional.get("media") or cyan).lower() if functional else cyan
+    keys_color = str(functional.get("clock") or accent).lower() if functional else accent
+    title_color = str(functional.get("notifications") or pink).lower() if functional else pink
     if not accent or not re.fullmatch(r"#[0-9a-f]{6}", accent):
         record_adapter("fastfetch", False, theme_id, theme_dict)
         return False
@@ -739,11 +765,20 @@ def sync_fastfetch_theme(theme_id: str, theme_dict: dict, config_path: Path | No
         text = path.read_text(encoding="utf-8")
         logo_start, logo_end = _jsonc_object_span(text, "logo")
         logo_color_start, logo_color_end = _jsonc_object_span(text, "color", logo_start, logo_end)
-        text = _set_jsonc_object_values(text, logo_color_start, logo_color_end, {"1": accent, "2": cyan})
+        text = _set_jsonc_object_values(
+            text,
+            logo_color_start,
+            logo_color_end,
+            {"1": logo_primary, "2": logo_secondary},
+        )
         display_start, display_end = _jsonc_object_span(text, "display")
         display_color_start, display_color_end = _jsonc_object_span(text, "color", display_start, display_end)
-        text = _set_jsonc_object_values(text, display_color_start, display_color_end,
-                                        {"keys": accent, "title": pink})
+        text = _set_jsonc_object_values(
+            text,
+            display_color_start,
+            display_color_end,
+            {"keys": keys_color, "title": title_color},
+        )
         temp = path.with_suffix(path.suffix + ".tmp")
         temp.write_text(text, encoding="utf-8")
         temp.replace(path)
@@ -821,11 +856,15 @@ def verify_adapter(name: str, theme_id: str, theme_dict: dict | None = None) -> 
             )
         if name == "fastfetch":
             content = _read_text_safe(FASTFETCH_CONFIG_PATH)
+            functional = (theme_dict or {}).get("functionalAccents", {})
+            logo_sec = str((functional or {}).get("media") or colors.get("cyan", accent)).lower()
+            keys_col = str((functional or {}).get("clock") or accent).lower()
+            title_col = str((functional or {}).get("notifications") or colors.get("pink", accent)).lower()
             expected = {
                 '"1": "' + accent + '"',
-                '"2": "' + str(colors.get("cyan", accent)).lower() + '"',
-                '"keys": "' + accent + '"',
-                '"title": "' + str(colors.get("pink", accent)).lower() + '"',
+                '"2": "' + logo_sec + '"',
+                '"keys": "' + keys_col + '"',
+                '"title": "' + title_col + '"',
             }
             return bool(content) and all(value in content.lower() for value in expected)
         if name == "omarchy":
@@ -1032,38 +1071,27 @@ def cmd_list(include_legacy: bool = False):
 
 def kitty_theme_contents(palette: dict) -> str:
     """Render the active semantic palette in kitty's native config format."""
-    colors = palette.get("colors", {})
-    background = colors.get("backgroundOpaque", "#1e1e2e")
-    foreground = colors.get("foreground", "#cdd6f4")
-    accent = colors.get("accent", "#89b4fa")
-    selection = colors.get("surfaceSelected", colors.get("surfaceHover", "#45475a"))
-    ansi = [
-        colors.get("surface", background),
-        colors.get("red", "#f38ba8"),
-        colors.get("green", "#a6e3a1"),
-        colors.get("yellow", "#f9e2af"),
-        colors.get("blue", "#89b4fa"),
-        colors.get("pink", "#f5c2e7"),
-        colors.get("cyan", "#94e2d5"),
-        colors.get("offWhite", foreground),
-        colors.get("grey", "#585b70"),
-        brighten_hex(colors.get("red", "#f38ba8"), 0.08),
-        brighten_hex(colors.get("green", "#a6e3a1"), 0.08),
-        brighten_hex(colors.get("yellow", "#f9e2af"), 0.08),
-        brighten_hex(colors.get("blue", "#89b4fa"), 0.08),
-        brighten_hex(colors.get("pink", "#f5c2e7"), 0.08),
-        brighten_hex(colors.get("cyan", "#94e2d5"), 0.08),
-        foreground,
-    ]
+    term = resolve_ansi_palette(palette)
     lines = [
-        f"foreground {foreground}",
-        f"background {background}",
-        f"selection_foreground {foreground}",
-        f"selection_background {selection}",
-        f"cursor {accent}",
-        f"cursor_text_color {background}",
+        f"foreground {term['foreground']}",
+        f"background {term['background']}",
+        f"selection_foreground {term['selectionForeground']}",
+        f"selection_background {term['selectionBackground']}",
+        f"cursor {term['cursor']}",
+        f"cursor_text_color {term['cursorText']}",
     ]
-    lines.extend(f"color{index} {value}" for index, value in enumerate(ansi))
+    if term.get("activeTabBackground"):
+        lines.append(f"active_tab_background {term['activeTabBackground']}")
+    if term.get("activeTabForeground"):
+        lines.append(f"active_tab_foreground {term['activeTabForeground']}")
+    if term.get("inactiveTabBackground"):
+        lines.append(f"inactive_tab_background {term['inactiveTabBackground']}")
+    if term.get("inactiveTabForeground"):
+        lines.append(f"inactive_tab_foreground {term['inactiveTabForeground']}")
+    if term.get("border"):
+        lines.append(f"active_border_color {term['cursor']}")
+        lines.append(f"inactive_border_color {term['border']}")
+    lines.extend(f"color{index} {value}" for index, value in enumerate(term["palette"]))
     return "\n".join(lines) + "\n"
 
 
@@ -1211,35 +1239,13 @@ def broadcast_osc_palette(palette: dict | None = None) -> int:
     if not palette or "colors" not in palette:
         return 0
 
-    c = palette["colors"]
-    bg = c.get("backgroundOpaque", "#07131b")
-    fg = c.get("foreground", "#ecf3f8")
-    accent = c.get("accent", "#4ca8e0")
-    surface = c.get("surface", "#13212b")
-    surface_hover = c.get("surfaceHover", "#293a46")
-    grey = c.get("grey", "#8d9aa3")
-    off_white = c.get("offWhite", "#d6e2ec")
+    term = resolve_ansi_palette(palette)
+    bg = term["background"]
+    fg = term["foreground"]
+    cursor = term["cursor"]
+    ansi = term["palette"]
 
-    red = c.get("red", "#e86883")
-    green = c.get("green", "#56c888")
-    yellow = c.get("yellow", "#d3d166")
-    blue = c.get("blue", "#44a6ef")
-    pink = c.get("pink", "#d490e6")
-    cyan = c.get("cyan", "#4fccd8")
-
-    bright_red = brighten_hex(red, 0.08)
-    bright_green = brighten_hex(green, 0.08)
-    bright_yellow = brighten_hex(yellow, 0.08)
-    bright_blue = brighten_hex(blue, 0.08)
-    bright_pink = brighten_hex(pink, 0.08)
-    bright_cyan = brighten_hex(cyan, 0.08)
-
-    ansi = [
-        surface, red, green, yellow, blue, pink, cyan, off_white,
-        grey, bright_red, bright_green, bright_yellow, bright_blue, bright_pink, bright_cyan, fg
-    ]
-
-    seqs = [f"\033]10;{fg}\007", f"\033]11;{bg}\007", f"\033]12;{accent}\007"]
+    seqs = [f"\033]10;{fg}\007", f"\033]11;{bg}\007", f"\033]12;{cursor}\007"]
     for i, col in enumerate(ansi):
         seqs.append(f"\033]4;{i};{col}\007")
     payload = "".join(seqs)
@@ -1293,9 +1299,15 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
         record_adapter("ghostty", False, theme_id)
         return False
 
+    active_palette = palette or THEMES.get(theme_id) or (get_chameleon_palette(theme_id) if theme_id.startswith("chameleon") else None)
     if theme_id.startswith("chameleon"):
         try:
             generate_ghostty_chameleon_theme(palette=palette, themes_dir=themes_dir)
+        except Exception:
+            pass
+    elif theme_id.startswith("lume-original") and active_palette:
+        try:
+            generate_ghostty_theme_file(ghostty_theme, active_palette, themes_dir=themes_dir)
         except Exception:
             pass
 
@@ -1310,7 +1322,6 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
         temp_file.write_text(new_content, encoding="utf-8")
         temp_file.replace(path)
 
-        active_palette = palette or THEMES.get(theme_id) or (get_chameleon_palette(theme_id) if theme_id.startswith("chameleon") else None)
         if active_palette:
             broadcast_osc_palette(active_palette)
         reload_ghostty()
@@ -1362,6 +1373,10 @@ def export_canonical_palette(theme_data: dict) -> Path:
             "wallpaper": str(detect_current_wallpaper() or ""),
             "colors": theme_data.get("colors", {}),
         }
+        if theme_data.get("functionalAccents"):
+            out["functionalAccents"] = theme_data["functionalAccents"]
+        if theme_data.get("ansi"):
+            out["ansi"] = theme_data["ansi"]
         temp = CANONICAL_PALETTE_FILE.with_suffix(".tmp")
         temp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         temp.replace(CANONICAL_PALETTE_FILE)

@@ -8,8 +8,8 @@ Este documento acompanha a consolidação do subsistema de temas do Lume Shell e
 
 | Componente | Responsabilidade atual | Achados confirmados no baseline |
 |---|---|---|
-| [Theme.qml](../../Theme.qml) | Tokens semânticos QML/MD3, alpha por compositor (`labwc`, `mango`, `hyprland`) | Ainda sem tokens opcionais de acento funcional (`workspaceAccent`, `mediaAccent`, etc.). Único ponto autorizado de literais de cor junto com `ThemeState.qml`. |
-| [services/ThemeState.qml](../../services/ThemeState.qml) | Cache QML, debounce de seleção (`ThemeRequest.js`), watchers | Duplicava `themesList` (L41–63) e `palettes` (L65–519) manualmente contra `theme_catalog.py`, incluindo `dracula-pro*`. `currentTheme` default era `catppuccin-mocha`. |
+| [Theme.qml](../../Theme.qml) | Tokens semânticos QML/MD3, alpha por compositor e tokens funcionais opcionais | Expõe os 9 acentos funcionais (`navigationAccent`..`updateAccent`) com fallback neutro para preservar Chameleon e demais famílias. |
+| [services/ThemeState.qml](../../services/ThemeState.qml) | Cache QML, debounce de seleção (`ThemeRequest.js`), watchers | Default `lume-original`, paletas `lume-original*` sincronizadas com `functionalAccents` e suporte dinâmico ao Chameleon. |
 | [launcher/ThemePreviewPane.qml](../../launcher/ThemePreviewPane.qml) | Theme Studio (Temas, Papel de parede, Aparência) | 3.221 linhas; definia `themeFamilies` localmente (L27–31), incluindo `dracula-pro*`. Necessita fatiamento futuro para integrações (Lote D). |
 | [scripts/theme_catalog.py](../../scripts/theme_catalog.py) | Catálogo Python estático e mapa Ghostty | Misturava temas oficiais, temas legados OSS e variantes proprietárias `dracula-pro*` sem campo `origin` nem `license`. |
 | [scripts/theme_colors.py](../../scripts/theme_colors.py) | Conversões RGB/HSL/OKLCH e harmonização semântica | Base matemática limpa reutilizada pelo Chameleon. |
@@ -54,8 +54,8 @@ Este documento acompanha a consolidação do subsistema de temas do Lume Shell e
 
 | Lote | Escopo | Status | Observações |
 |---|---|---|---|
-| **Lote A** | Auditoria, licenciamento, catálogo curado, separação de origens, sincronização Python→QML e testes base | Concluído nesta entrega | Catálogo oficial de 7 famílias existentes (14 variantes) + reserva Lote B; `dracula-pro*` removido. |
-| **Lote B** | Identidade **Lume Original** (Dark/Light/OLED), acentos funcionais opcionais, ANSI 16 cores, contraste WCAG AA e default `lume-original` | Pendente | Referências em `#10131C` / `#EEF1F8` / `#000000`. |
+| **Lote A** | Auditoria, licenciamento, catálogo curado, separação de origens, sincronização Python→QML e testes base | Concluído | Catálogo inicial curado (7 famílias / 14 variantes) + migração segura de `dracula-pro*`. |
+| **Lote B** | Identidade **Lume Original** (Dark/Light/OLED), acentos funcionais opcionais, ANSI 16 cores, contraste WCAG AA e default `lume-original` | Concluído nesta entrega | Catálogo completo com **8 famílias / 17 variantes**, contraste AA validado em todos os papéis, exportadores Ghostty/Kitty/OSC/Fastfetch com ANSI 16 cores e módulos da barra integrados sem alterar outros temas. |
 | **Lote C** | Adaptadores GTK3/4/libadwaita, Qt5/6, templates determinísticos (remover `catppuccin-mocha-pink-standard-default`), status estruturado | Pendente | Substituir `ok = ... or ...` em GTK/Qt. |
 | **Lote D** | Preferências opt-in por adaptador, restauração segura, `diagnose` read-only, fatiamento de integrações no Theme Studio | Pendente | Extrair subcomponentes fora de `ThemePreviewPane.qml`. |
 | **Lote E** | Schema declarativo comunitário `schemaVersion: 1` em `$XDG_DATA_HOME/lume-shell/themes/` | Pendente | Validação estrita sem execução de código. |

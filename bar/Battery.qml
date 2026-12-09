@@ -213,7 +213,7 @@ Pill {
             width: 12
             height: 12
             iconName: "leaf"
-            iconColor: root.criticalLow ? root.theme.red : root.theme.green
+            iconColor: root.criticalLow ? root.theme.red : root.theme.powerAccent
         }
     }
 
@@ -238,9 +238,9 @@ Pill {
 
     textColor: {
         if (!bat?.ready) return root.theme.offWhite
-        if (charging) return root.theme.green
         if (pct <= 15) return root.theme.red
-        return root.theme.offWhite
+        if (charging) return root.theme.powerAccent
+        return root.theme.hasFunctionalAccents ? root.theme.powerAccent : root.theme.offWhite
     }
 
     function formatRemaining(sec) {
