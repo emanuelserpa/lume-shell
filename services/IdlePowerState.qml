@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import Quickshell.Services.Notifications
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import "IdlePowerPolicy.js" as IdlePowerPolicy
@@ -25,6 +26,8 @@ Item {
     property bool dimmedByIdle: false
     property bool dpmsOffByIdle: false
     property var usagePayload: null
+    property string lastOomNoticeKey: ""
+    property real lastOomNoticeAtMs: 0
 
     readonly property var displayBattery: UPower.displayDevice
     readonly property bool upowerPlugged:
@@ -103,6 +106,23 @@ Item {
         } else if (evt.type === "session_unlock") {
             root.dpmsOffByIdle = false
             root.setDpms(true)
+        } else if (evt.type === "oom_kill") {
+            const notice = IdlePowerPolicy.formatOomKillNotice(evt)
+            if (!notice) return
+            const nowMs = Date.now()
+            if (IdlePowerPolicy.isDuplicateOomKill(
+                    root.lastOomNoticeKey, root.lastOomNoticeAtMs, notice.dedupKey, nowMs))
+                return
+            root.lastOomNoticeKey = notice.dedupKey
+            root.lastOomNoticeAtMs = nowMs
+            NotificationState.postInternalNotification({
+                appName: notice.appName,
+                appIcon: notice.appIcon,
+                summary: notice.summary,
+                body: notice.body,
+                urgency: NotificationUrgency.Critical,
+                replaceKey: "oom-kill:" + notice.dedupKey
+            })
         }
     }
 

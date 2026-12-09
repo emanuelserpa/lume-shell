@@ -1,4 +1,5 @@
 use crate::compositor::Actions;
+use crate::telemetry::escape_json;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{CStr, CString};
 use std::mem::zeroed;
@@ -276,6 +277,237 @@ fn read_three_strings(msg: *mut DBusMessage) -> Option<(String, String, String)>
     Some((out.remove(0), out.remove(0), out.remove(0)))
 }
 
+fn read_all_strings(msg: *mut DBusMessage) -> Vec<String> {
+    let mut iter: DBusMessageIter = unsafe { zeroed() };
+    if unsafe { dbus_message_iter_init(msg, &mut iter) } == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    loop {
+        let arg_type = unsafe { dbus_message_iter_get_arg_type(&mut iter) };
+        if arg_type == DBUS_TYPE_INVALID {
+            break;
+        }
+        if matches!(arg_type, DBUS_TYPE_STRING | DBUS_TYPE_OBJECT_PATH) {
+            out.push(read_dbus_str(&mut iter));
+        }
+        if unsafe { dbus_message_iter_next(&mut iter) } == 0 {
+            break;
+        }
+    }
+    out
+}
+
+fn read_properties_changed(msg: *mut DBusMessage) -> Option<(String, BTreeMap<String, DbusVal>)> {
+    let mut iter: DBusMessageIter = unsafe { zeroed() };
+    if unsafe { dbus_message_iter_init(msg, &mut iter) } == 0 {
+        return None;
+    }
+    let iface = match read_dbus_val(&mut iter) {
+        DbusVal::Str(s) => s,
+        _ => return None,
+    };
+    if unsafe { dbus_message_iter_next(&mut iter) } == 0 {
+        return None;
+    }
+    let changed = match read_dbus_val(&mut iter) {
+        DbusVal::Dict(map) => map,
+        _ => return None,
+    };
+    Some((iface, changed))
+}
+
+fn message_path(msg: *mut DBusMessage) -> String {
+    let p = unsafe { dbus_message_get_path(msg) };
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+}
+
+fn unescape_systemd_unit(escaped: &str) -> String {
+    let bytes = escaped.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'_' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(byte) = u8::from_str_radix(hex_str, 16) {
+                    out.push(byte);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn unescape_cgroup_slashes(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    let bytes = segment.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1] == b'x' {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
+                if let Ok(byte) = u8::from_str_radix(hex_str, 16) {
+                    out.push(byte as char);
+                    i += 4;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn title_case_if_lower(label: &str) -> String {
+    let mut chars = label.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    if label.chars().any(|c| c.is_uppercase()) {
+        return label.to_string();
+    }
+    let mut out = String::with_capacity(label.len());
+    out.extend(first.to_uppercase());
+    out.push_str(chars.as_str());
+    out
+}
+
+pub(crate) fn oom_target_label(cgroup_or_unit: &str) -> String {
+    let last_seg = cgroup_or_unit
+        .trim()
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if last_seg.is_empty() {
+        return "Aplicativo".to_string();
+    }
+
+    let decoded = unescape_cgroup_slashes(last_seg);
+    let mut name = decoded.as_str();
+    for suffix in [".scope", ".service", ".slice"] {
+        if let Some(stripped) = name.strip_suffix(suffix) {
+            name = stripped;
+            break;
+        }
+    }
+
+    // Strip trailing systemd instance/PID suffixes like -12345, -52551-0, or -8de0670f.
+    let mut parts: Vec<&str> = name.split('-').collect();
+    while parts.len() > 1 {
+        let tail = parts[parts.len() - 1];
+        let is_pid_or_hex = !tail.is_empty()
+            && (tail.chars().all(|c| c.is_ascii_digit())
+                || (tail.len() >= 6 && tail.chars().all(|c| c.is_ascii_hexdigit())));
+        if is_pid_or_hex {
+            parts.pop();
+        } else {
+            break;
+        }
+    }
+    let trimmed = parts.join("-");
+    let cleaned = if let Some(rest) = trimmed.strip_prefix("app-flatpak-") {
+        rest.rsplit('.').next().unwrap_or(rest)
+    } else if let Some(rest) = trimmed.strip_prefix("app-") {
+        // Only strip known desktop/compositor launcher prefixes; preserve dashed
+        // app names like app-zen-browser-1234.scope.
+        const LAUNCHERS: &[&str] = &[
+            "hyprland", "gnome", "kde", "plasma", "sway", "niri", "mango", "labwc", "uwsm",
+        ];
+        let mut iter = rest.splitn(2, '-');
+        let first = iter.next().unwrap_or(rest);
+        let stripped = match iter.next() {
+            Some(second)
+                if !second.is_empty()
+                    && LAUNCHERS.iter().any(|p| p.eq_ignore_ascii_case(first)) =>
+            {
+                second
+            }
+            _ => rest,
+        };
+        if stripped.matches('.').count() >= 2 {
+            stripped.rsplit('.').next().unwrap_or(stripped)
+        } else {
+            stripped
+        }
+    } else {
+        trimmed.as_str()
+    };
+
+    let final_name = cleaned.trim();
+    if final_name.is_empty() || final_name.starts_with("user@") {
+        "Aplicativo".to_string()
+    } else {
+        title_case_if_lower(final_name)
+    }
+}
+
+pub(crate) fn extract_earlyoom_target(summary: &str, body: &str) -> Option<String> {
+    let text = if !body.trim().is_empty() { body } else { summary };
+    let lower = text.to_ascii_lowercase();
+    let marker = "killing process ";
+    if let Some(idx) = lower.find(marker) {
+        let after = text[idx + marker.len()..].trim();
+        // Format: "<pid> <procname>" (or "<pid> (<procname>)")
+        let mut tokens = after.split_whitespace();
+        let first = tokens.next().unwrap_or("");
+        let proc_name = if first.chars().all(|c| c.is_ascii_digit()) {
+            tokens.next().unwrap_or("")
+        } else {
+            first
+        };
+        let clean = proc_name.trim_matches(|c: char| c == '(' || c == ')' || c == ',' || c == '.');
+        if !clean.is_empty() {
+            return Some(title_case_if_lower(clean));
+        }
+    }
+    if lower.contains("earlyoom") || lower.contains("low memory") {
+        return Some("Aplicativo".to_string());
+    }
+    None
+}
+
+pub(crate) fn format_oom_event_json(source: &str, target: &str, unit: &str, reason: &str) -> String {
+    format!(
+        r#"{{"type":"oom_kill","source":"{}","target":"{}","unit":"{}","reason":"{}"}}"#,
+        escape_json(source),
+        escape_json(target),
+        escape_json(unit),
+        escape_json(reason),
+    )
+}
+
+fn subscribe_systemd_user(conn: *mut DBusConnection) {
+    let dest = cstr("org.freedesktop.systemd1");
+    let path = cstr("/org/freedesktop/systemd1");
+    let iface = cstr("org.freedesktop.systemd1.Manager");
+    let method = cstr("Subscribe");
+    let msg = unsafe {
+        dbus_message_new_method_call(dest.as_ptr(), path.as_ptr(), iface.as_ptr(), method.as_ptr())
+    };
+    if msg.is_null() {
+        return;
+    }
+    let _guard = RawMsg(msg);
+    let mut err: DBusError = unsafe { zeroed() };
+    unsafe { dbus_error_init(&mut err) };
+    let reply = unsafe { dbus_connection_send_with_reply_and_block(conn, msg, 2000, &mut err) };
+    if reply.is_null() {
+        unsafe { dbus_error_free(&mut err) };
+    } else {
+        let _rguard = RawMsg(reply);
+    }
+}
+
 fn send_empty_reply(conn: *mut DBusConnection, call: *mut DBusMessage) {
     let reply = unsafe { dbus_message_new_method_return(call) };
     if !reply.is_null() {
@@ -335,10 +567,14 @@ pub fn run_system_bus_loop(actions: Arc<dyn Actions>, emit: EventEmitter) {
     let m_sleep = cstr("type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'");
     let m_lock = cstr("type='signal',interface='org.freedesktop.login1.Session',member='Lock'");
     let m_unlock = cstr("type='signal',interface='org.freedesktop.login1.Session',member='Unlock'");
+    let m_oomd = cstr("type='signal',interface='org.freedesktop.oom1.Manager',member='Killed'");
+    let m_earlyoom = cstr("type='signal',interface='net.nuetzlich.SystemNotifications',member='Notify'");
     unsafe {
         dbus_bus_add_match(conn, m_sleep.as_ptr(), ptr::null_mut());
         dbus_bus_add_match(conn, m_lock.as_ptr(), ptr::null_mut());
         dbus_bus_add_match(conn, m_unlock.as_ptr(), ptr::null_mut());
+        dbus_bus_add_match(conn, m_oomd.as_ptr(), ptr::null_mut());
+        dbus_bus_add_match(conn, m_earlyoom.as_ptr(), ptr::null_mut());
         dbus_connection_flush(conn);
     }
 
@@ -347,6 +583,10 @@ pub fn run_system_bus_loop(actions: Arc<dyn Actions>, emit: EventEmitter) {
     let iface_sess = cstr("org.freedesktop.login1.Session");
     let sig_lock = cstr("Lock");
     let sig_unlock = cstr("Unlock");
+    let iface_oom1 = cstr("org.freedesktop.oom1.Manager");
+    let sig_killed = cstr("Killed");
+    let iface_sysnotif = cstr("net.nuetzlich.SystemNotifications");
+    let sig_notify = cstr("Notify");
 
     loop {
         if unsafe { dbus_connection_read_write(conn, 500) } == 0 {
@@ -391,6 +631,25 @@ pub fn run_system_bus_loop(actions: Arc<dyn Actions>, emit: EventEmitter) {
             {
                 actions.dpms(true);
                 emit(r#"{"type":"session_unlock"}"#);
+            } else if unsafe {
+                dbus_message_is_signal(msg, iface_oom1.as_ptr(), sig_killed.as_ptr())
+            } != 0
+            {
+                let args = read_all_strings(msg);
+                let cgroup = args.first().map(|s| s.as_str()).unwrap_or("");
+                let reason = args.get(1).map(|s| s.as_str()).unwrap_or("oom-kill");
+                let target = oom_target_label(cgroup);
+                emit(&format_oom_event_json("systemd-oomd", &target, cgroup, reason));
+            } else if unsafe {
+                dbus_message_is_signal(msg, iface_sysnotif.as_ptr(), sig_notify.as_ptr())
+            } != 0
+            {
+                let args = read_all_strings(msg);
+                let summary = args.first().map(|s| s.as_str()).unwrap_or("");
+                let body = args.get(1).map(|s| s.as_str()).unwrap_or("");
+                if let Some(target) = extract_earlyoom_target(summary, body) {
+                    emit(&format_oom_event_json("earlyoom", &target, "", body));
+                }
             }
         }
     }
@@ -421,11 +680,17 @@ pub fn run_screensaver_loop(emit: EventEmitter) {
         eprintln!("lumeshell-session: could not acquire org.freedesktop.ScreenSaver");
     }
 
+    subscribe_systemd_user(conn);
+
     let m_owner = cstr(
         "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'",
     );
+    let m_unit_props = cstr(
+        "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/org/freedesktop/systemd1/unit'",
+    );
     unsafe {
         dbus_bus_add_match(conn, m_owner.as_ptr(), ptr::null_mut());
+        dbus_bus_add_match(conn, m_unit_props.as_ptr(), ptr::null_mut());
         dbus_connection_flush(conn);
     }
 
@@ -437,6 +702,8 @@ pub fn run_screensaver_loop(emit: EventEmitter) {
     let m_ping = cstr("Ping");
     let iface_dbus = cstr("org.freedesktop.DBus");
     let sig_owner = cstr("NameOwnerChanged");
+    let iface_props = cstr("org.freedesktop.DBus.Properties");
+    let sig_props = cstr("PropertiesChanged");
 
     let mut cookies: HashMap<u32, String> = HashMap::new();
     let mut next_cookie: u32 = 1;
@@ -508,6 +775,24 @@ pub fn run_screensaver_loop(emit: EventEmitter) {
                     if !old_owner.is_empty() && new_owner.is_empty() {
                         cookies.retain(|_, owner| owner != &old_owner);
                         emit_if_changed(&cookies, &mut was_active);
+                    }
+                }
+            } else if unsafe {
+                dbus_message_is_signal(msg, iface_props.as_ptr(), sig_props.as_ptr())
+            } != 0
+            {
+                if let Some((unit_iface, changed)) = read_properties_changed(msg) {
+                    let is_unit_iface = matches!(
+                        unit_iface.as_str(),
+                        "org.freedesktop.systemd1.Service" | "org.freedesktop.systemd1.Scope"
+                    );
+                    let result = changed.get("Result").and_then(|v| v.as_str());
+                    if is_unit_iface && result == Some("oom-kill") {
+                        let obj_path = message_path(msg);
+                        let raw_unit = obj_path.rsplit('/').next().unwrap_or("");
+                        let unit = unescape_systemd_unit(raw_unit);
+                        let target = oom_target_label(&unit);
+                        emit(&format_oom_event_json("systemd", &target, &unit, "oom-kill"));
                     }
                 }
             }
@@ -895,6 +1180,7 @@ extern "C" {
     fn dbus_message_new_method_return(method_call: *mut DBusMessage) -> *mut DBusMessage;
     fn dbus_message_unref(msg: *mut DBusMessage);
     fn dbus_message_get_sender(msg: *mut DBusMessage) -> *const c_char;
+    fn dbus_message_get_path(msg: *mut DBusMessage) -> *const c_char;
     fn dbus_message_is_method_call(
         msg: *mut DBusMessage,
         iface: *const c_char,
@@ -927,6 +1213,46 @@ extern "C" {
         iter: *mut DBusMessageIter,
         sub: *mut DBusMessageIter,
     ) -> c_int;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        extract_earlyoom_target, format_oom_event_json, oom_target_label, unescape_systemd_unit,
+    };
+
+    #[test]
+    fn resolves_friendly_oom_target_labels() {
+        assert_eq!(
+            oom_target_label("/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-com.stremio.Stremio-1260532703.scope"),
+            "Stremio"
+        );
+        assert_eq!(
+            oom_target_label("app-Hyprland-easyeffects-8de0670f.scope"),
+            "Easyeffects"
+        );
+        assert_eq!(oom_target_label("app-zen-browser-1234.scope"), "Zen-browser");
+        assert_eq!(oom_target_label("app-gnome-org.gnome.Loupe-123.scope"), "Loupe");
+        assert_eq!(oom_target_label("kitty-52551-0.scope"), "Kitty");
+        assert_eq!(oom_target_label("app-elecwhat-232048.scope"), "Elecwhat");
+        assert_eq!(oom_target_label("/system.slice/docker.service"), "Docker");
+    }
+
+    #[test]
+    fn unescapes_systemd_object_paths_and_earlyoom_notices() {
+        assert_eq!(
+            unescape_systemd_unit("app_2dflatpak_2dinfo_2efebvre_2eKomikku_2d123_2escope"),
+            "app-flatpak-info.febvre.Komikku-123.scope"
+        );
+        assert_eq!(
+            extract_earlyoom_target("earlyoom", "Low memory! Killing process 9412 zen-bin"),
+            Some("Zen-bin".to_string())
+        );
+        assert_eq!(extract_earlyoom_target("other", "normal message"), None);
+        let json = format_oom_event_json("systemd-oomd", "Stremio", "app.scope", "memory-high");
+        assert!(json.contains(r#""type":"oom_kill""#));
+        assert!(json.contains(r#""target":"Stremio""#));
+    }
 }
 
 

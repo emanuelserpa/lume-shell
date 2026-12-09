@@ -57,4 +57,34 @@ TestCase {
         compare(evt.active, true)
         compare(evt.count, 2)
     }
+
+    function test_formatsAndDeduplicatesOomKillNotices() {
+        compare(IdlePolicy.formatOomKillNotice(null), null)
+        compare(IdlePolicy.formatOomKillNotice({ type: "usage" }), null)
+
+        const oomd = IdlePolicy.formatOomKillNotice({
+            type: "oom_kill",
+            source: "systemd-oomd",
+            target: "Stremio",
+            reason: "memory-high"
+        })
+        compare(oomd.appName, "Memória")
+        compare(oomd.summary, "Falta de memória evitada")
+        verify(oomd.body.indexOf("Stremio") >= 0)
+        verify(oomd.body.indexOf("systemd-oomd") >= 0)
+        compare(oomd.dedupKey, "stremio")
+
+        const early = IdlePolicy.formatOomKillNotice({
+            type: "oom_kill",
+            source: "earlyoom",
+            target: "Firefox",
+            reason: "Low memory"
+        })
+        verify(early.body.indexOf("Firefox") >= 0)
+        verify(early.body.indexOf("earlyoom") >= 0)
+
+        verify(IdlePolicy.isDuplicateOomKill("stremio", 1000, "stremio", 3500))
+        verify(!IdlePolicy.isDuplicateOomKill("stremio", 1000, "stremio", 6000))
+        verify(!IdlePolicy.isDuplicateOomKill("stremio", 1000, "firefox", 2000))
+    }
 }
