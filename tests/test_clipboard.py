@@ -125,6 +125,30 @@ class ClipboardCliIntegrationTests(unittest.TestCase):
         rc, empty_snap, _ = run_session_json("launcher", "clipboard-snapshot", "20", env=self.env)
         self.assertEqual(empty_snap["items"], [])
 
+    def test_restore_fails_when_wl_copy_exits_without_reading_stdin(self):
+        large_text = b"A" * (1024 * 1024)
+        _install_fake_wl_clipboard(self.fake_bin, large_text, "text/plain", self.restored_payload)
+        subprocess.run(
+            [session_bin(), "clipboard-capture"],
+            input=large_text,
+            env=self.env,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        rc, snap, _ = run_session_json("launcher", "clipboard-snapshot", "20", env=self.env)
+        self.assertEqual(rc, 0)
+        large_item = snap["items"][0]
+
+        wl_copy = self.fake_bin / "wl-copy"
+        wl_copy.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        wl_copy.chmod(0o755)
+        rc, failed_restore, _ = run_session_json(
+            "launcher", "clipboard-restore", large_item["id"], large_item["signature"], env=self.env
+        )
+        self.assertEqual(rc, 0)
+        self.assertFalse(failed_restore["ok"])
+
     def test_capture_and_thumbnails_for_image(self):
         png = _minimal_png_bytes(800, 600)
         _install_fake_wl_clipboard(self.fake_bin, png, "image/png", self.restored_payload)

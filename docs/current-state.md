@@ -30,7 +30,7 @@ are not mounted in the current bar.
 | Area | Start in | Reference |
 | --- | --- | --- |
 | Search, apps, actions | `launcher/Spotlight.qml`, `SpotlightSearchController.qml`, `SpotlightQueryRouter.qml` | [Spotlight](guides/spotlight.md), [plan](plans/spotlight-raycast-plan.md) |
-| Clipboard | `services/ClipboardService.qml`, `launcher/SpotlightClipboard.qml`, `scripts/clipboard_store.py` | [Clipboard](guides/clipboard.md) |
+| Clipboard | `services/ClipboardService.qml`, `launcher/SpotlightClipboard.qml`, `system/lumeshell-session/src/clipboard_store.rs` | [Clipboard](guides/clipboard.md) |
 | Themes and wallpapers | `Theme.qml`, `services/ThemeState.qml`, `launcher/ThemePreviewPane.qml` | [Themes](guides/theme-management.md) |
 | Weather and calendar | `services/WeatherState.qml`, `bar/WeatherCard.qml`, `bar/CalendarCard.qml` | [Weather](guides/weather.md), [holidays](guides/calendar-holidays.md) |
 | Network and Bluetooth | `bar/NetworkPopup.qml`, `bar/BluetoothPopup.qml` | [Network](guides/network.md), [Bluetooth](guides/bluetooth.md) |

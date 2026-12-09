@@ -569,9 +569,15 @@ pub fn get_history(cfg: &NotificationPaths, conn: &Connection, limit: i64) -> Re
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
-pub fn clear_history(cfg: &NotificationPaths, conn: &mut Connection, tracker: &mut CleanupTracker) {
-    let _ = conn.execute("DELETE FROM notifications", []);
+pub fn clear_history(
+    cfg: &NotificationPaths,
+    conn: &mut Connection,
+    tracker: &mut CleanupTracker,
+) -> Result<(), String> {
+    conn.execute("DELETE FROM notifications", [])
+        .map_err(|e| e.to_string())?;
     cleanup_image_cache(cfg, conn, tracker, true);
+    Ok(())
 }
 
 pub fn delete_notification(
@@ -749,7 +755,7 @@ pub fn handle_request(
         }
         "update_image" => update_notification_image(cfg, conn, tracker, request),
         "clear" => {
-            clear_history(cfg, conn, tracker);
+            clear_history(cfg, conn, tracker)?;
             Ok(json!({ "type": "cleared" }))
         }
         "delete" => delete_notification(cfg, conn, tracker, request),
@@ -981,6 +987,36 @@ mod tests {
         let tb_count = all.iter().filter(|x| x["desktopEntry"] == "thunderbird").count();
         assert_eq!(tg_count, MAX_PER_APP as usize);
         assert_eq!(tb_count, 3);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn clear_returns_error_and_preserves_rows_when_sqlite_is_locked() {
+        let (root, cfg) = temp_cfg("locked_clear");
+        let mut conn = get_db(&cfg).unwrap();
+        init_db(&cfg, Some(&mut conn)).unwrap();
+        let mut tracker = CleanupTracker::default();
+
+        record_notification(
+            &cfg,
+            &mut conn,
+            &mut tracker,
+            &notif_payload(40000, "Persistente"),
+        )
+        .unwrap();
+
+        let locker = get_db(&cfg).unwrap();
+        locker.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        conn.busy_timeout(Duration::from_millis(50)).unwrap();
+
+        let clear_req = json!({ "op": "clear" });
+        let res = handle_request(&cfg, &mut conn, &mut tracker, clear_req.as_object().unwrap());
+        assert!(res.is_err());
+
+        locker.execute_batch("ROLLBACK").unwrap();
+        let hist = get_history(&cfg, &conn, 10).unwrap();
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0]["summary"], "Persistente");
         let _ = fs::remove_dir_all(root);
     }
 }

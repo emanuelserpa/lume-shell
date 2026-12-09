@@ -607,7 +607,16 @@ pub fn restore_image_payload(full_path: &Path, primary_mime: Option<&str>) -> io
 }
 
 fn spawn_wl_copy(mime: &str, payload: &[u8]) -> Result<(), String> {
-    let mut cmd = Command::new("wl-copy");
+    spawn_wl_copy_with_timeout("wl-copy", mime, payload, Duration::from_secs(4))
+}
+
+fn spawn_wl_copy_with_timeout(
+    program: &str,
+    mime: &str,
+    payload: &[u8],
+    timeout: Duration,
+) -> Result<(), String> {
+    let mut cmd = Command::new(program);
     cmd.args(["--type", mime])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -619,29 +628,52 @@ fn spawn_wl_copy(mime: &str, payload: &[u8]) -> Result<(), String> {
             Ok(())
         });
     }
+    let deadline = Instant::now() + timeout;
     let mut child: Child = cmd.spawn().map_err(|_| "wl-copy falhou".to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(payload);
-    }
-    let deadline = Instant::now() + Duration::from_secs(4);
-    loop {
+    let writer = child.stdin.take().map(|mut stdin| {
+        let data = payload.to_vec();
+        std::thread::spawn(move || -> io::Result<()> {
+            stdin.write_all(&data)?;
+            stdin.flush()?;
+            Ok(())
+        })
+    });
+
+    let pgid = child.id() as libc::pid_t;
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                if status.success() {
-                    return Ok(());
-                }
-                return Err("wl-copy falhou".to_string());
-            }
+            Ok(Some(st)) => break Some(st),
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    // Terminate the entire session created by setsid() so children holding stdin exit too.
+                    unsafe {
+                        libc::kill(-pgid, libc::SIGKILL);
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("wl-copy falhou".to_string());
+                    break None;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(_) => return Err("wl-copy falhou".to_string()),
+            Err(_) => {
+                unsafe {
+                    libc::kill(-pgid, libc::SIGKILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
         }
+    };
+
+    let write_ok = match writer {
+        Some(handle) => matches!(handle.join(), Ok(Ok(()))),
+        None => false,
+    };
+
+    match status {
+        Some(st) if st.success() && write_ok => Ok(()),
+        _ => Err("wl-copy falhou".to_string()),
     }
 }
 
@@ -1158,6 +1190,43 @@ mod tests {
         }
         assert!(blobs_total_bytes(&cfg) <= cfg.max_blobs_total_bytes + 900);
         assert!(get_snapshot(&cfg, 10).unwrap().len() <= 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_fails_within_timeout_when_wl_copy_ignores_large_stdin() {
+        let root = std::env::temp_dir().join(format!(
+            "lume_clip_wl_copy_hang_{}_{}",
+            std::process::id(),
+            paths::now_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let hanging_script = root.join("fake-wl-copy-hang");
+        fs::write(&hanging_script, "#!/bin/sh\nsleep 10\n").unwrap();
+        fs::set_permissions(&hanging_script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let early_exit_script = root.join("fake-wl-copy-drop");
+        fs::write(&early_exit_script, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&early_exit_script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let payload = vec![b'x'; 1024 * 1024];
+        let start = Instant::now();
+        let err1 = spawn_wl_copy_with_timeout(
+            hanging_script.to_str().unwrap(),
+            "text/plain;charset=utf-8",
+            &payload,
+            Duration::from_millis(250),
+        );
+        assert!(err1.is_err());
+        assert!(start.elapsed() < Duration::from_secs(2));
+
+        let err2 = spawn_wl_copy_with_timeout(
+            early_exit_script.to_str().unwrap(),
+            "text/plain;charset=utf-8",
+            &payload,
+            Duration::from_millis(250),
+        );
+        assert!(err2.is_err());
         let _ = fs::remove_dir_all(root);
     }
 }
