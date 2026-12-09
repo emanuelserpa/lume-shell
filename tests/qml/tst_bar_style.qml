@@ -35,11 +35,13 @@ TestCase {
     function test_transparentAndFlatSpecs() {
         const t = BarStyle.spec("transparent")
         verify(!t.hasBarBackdrop)
+        verify(t.hasTopScrim)
         verify(!t.usesIslands)
         compare(t.panelInset, 3)
 
         const f = BarStyle.spec("flat")
         verify(f.hasBarBackdrop)
+        verify(!f.hasTopScrim)
         verify(!f.docked)
         compare(f.cornerRadius, 4)
         compare(f.itemRadius, 4)

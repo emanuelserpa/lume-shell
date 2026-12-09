@@ -157,6 +157,7 @@ Item {
         id: loadProc
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "get"]
         running: true
+        onExited: root.loaded = true
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

@@ -46,8 +46,35 @@ PanelWindow {
     color: "transparent"
     surfaceFormat.opaque: false
     exclusiveZone: barTheme.barHeight
+    WlrLayershell.namespace: barTheme.barStyleSpec.hasTopScrim
+        ? "lume-shell-transparent-bar"
+        : "quickshell"
 
     Theme { id: barTheme }
+
+    Rectangle {
+        id: topScrim
+        anchors.fill: parent
+        visible: barTheme.barStyleSpec.hasTopScrim
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: barTheme.withAlpha(barTheme.barTopScrim, barTheme.isLight ? 0.54 : 0.76)
+            }
+            GradientStop {
+                position: 0.52
+                color: barTheme.withAlpha(barTheme.barTopScrim, barTheme.isLight ? 0.30 : 0.48)
+            }
+            GradientStop {
+                position: 0.84
+                color: barTheme.withAlpha(barTheme.barTopScrim, barTheme.isLight ? 0.08 : 0.14)
+            }
+            GradientStop {
+                position: 1.0
+                color: barTheme.withAlpha(barTheme.barTopScrim, 0.0)
+            }
+        }
+    }
 
     Rectangle {
         id: panel

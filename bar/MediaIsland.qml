@@ -256,7 +256,9 @@ Item {
                     id: artistText
                     width: parent.width
                     text: root.artist
-                    color: root.theme.surfaceVariantForeground
+                    color: root.theme.barStyleSpec.hasTopScrim
+                           ? root.theme.withAlpha(root.theme.surfaceForeground, 0.85)
+                           : root.theme.surfaceVariantForeground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.caption
                     elide: Text.ElideRight
@@ -389,7 +391,7 @@ Item {
             anchors.rightMargin: root.theme.spacingTokens.sm
             height: 1.5
             radius: 1
-            color: root.theme.withAlpha(root.theme.surfaceForeground, 0.10)
+            color: root.theme.withAlpha(root.theme.surfaceForeground, root.theme.barStyleSpec.hasTopScrim ? 0.18 : 0.10)
             visible: root.lengthSec > 0
 
             Rectangle {
