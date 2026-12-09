@@ -220,9 +220,9 @@ Pill {
             anchors.centerIn: parent
             text: batteryGlyph.percentageText
             font.family: root.theme.fontFamily
-            font.pixelSize: root.theme.iconTokens.mdPlus
-            font.weight: Font.Black
-            font.letterSpacing: -0.2
+            font.pixelSize: root.theme.typeTokens.body
+            font.weight: Font.Bold
+            font.letterSpacing: 0
             font.features: { "tnum": 1 }
             color: mark.foreground
         }
