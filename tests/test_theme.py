@@ -351,9 +351,14 @@ class TestThemeManager(unittest.TestCase):
         themes_dir = Path(self._tmpdir.name) / "home" / ".themes"
 
         with patch.object(tm.shutil, "which", return_value=None):
-            self.assertTrue(tm.sync_gtk_theme(
+            # Must not mask corrupted GTK3 INI as full GTK success via `or` aggregation.
+            self.assertFalse(tm.sync_gtk_theme(
                 "catppuccin-mocha", sample,
                 config_home=cfg_home, themes_dir=themes_dir))
+        details = tm.adapter_details_snapshot("catppuccin-mocha", sample)
+        self.assertEqual(details["gtk"]["status"], "partial")
+        self.assertEqual(details["gtk3"]["status"], "failed")
+        self.assertIn(details["gtk4"]["status"], ("partial", "configured"))
         self.assertFalse(tm.adapter_in_sync("gtk", "catppuccin-mocha", sample))
 
         gtk3_settings.write_text("[Settings]\n", encoding="utf-8")
@@ -796,7 +801,9 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("theme=chameleon",
                       (kv / "kvantum.kvconfig").read_text(encoding="utf-8"))
         colors_text = (cfg / "qt6ct" / "qt6ct.conf").read_text(encoding="utf-8")
-        self.assertIn("style=breeze", colors_text)
+        # User's selected style=kvantum must be preserved instead of forcing Breeze.
+        self.assertIn("style=kvantum", colors_text)
+        self.assertIn("Chameleon.colors", colors_text)
         tab_section = gen.read_text(encoding="utf-8").split("[Tab]")[1].split("[TabBarFrame]")[0]
         self.assertIn("frame=false", tab_section)
         self.assertTrue(tm.adapter_in_sync(
@@ -1037,7 +1044,8 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("[ColorEffects:Disabled]", scheme_text)
 
         kde_text = kdeglobals.read_text(encoding="utf-8")
-        self.assertIn("widgetStyle=Breeze", kde_text)
+        # Preserve the user's configured widgetStyle rather than silently forcing Breeze.
+        self.assertIn("widgetStyle=qt6ct-style", kde_text)
         self.assertIn("Theme=breeze-dark", kde_text)
         self.assertIn("ColorScheme=Lume", kde_text)
         self.assertIn("[Colors:Selection]", kde_text)
@@ -1235,6 +1243,122 @@ class TestThemeManager(unittest.TestCase):
         for tid in ("lume-original", "lume-original-light", "lume-original-oled"):
             self.assertIn(f'"{tid}":', qml_state)
         self.assertIn('property string currentTheme: "lume-original"', qml_state)
+
+    def test_batch_c_gtk_preserves_user_css_and_handles_missing_gsettings_keys(self):
+        import subprocess as _sp
+        cfg = Path(self._tmpdir.name) / "home" / ".config"
+        tdir = Path(self._tmpdir.name) / "home" / ".themes"
+        gtk4_css = cfg / "gtk-4.0" / "gtk.css"
+        gtk4_css.parent.mkdir(parents=True, exist_ok=True)
+        user_rule = "/* user custom rule */\nwindow { border-radius: 10px; }\n"
+        gtk4_css.write_text(user_rule, encoding="utf-8")
+        gtk3_ini = cfg / "gtk-3.0" / "settings.ini"
+        gtk3_ini.parent.mkdir(parents=True, exist_ok=True)
+        gtk3_ini.write_text(
+            "[Settings]\ngtk-font-name=Adwaita Sans 11\ngtk-icon-theme-name=Papirus\n",
+            encoding="utf-8",
+        )
+
+        # Schema exists, but optional accent-color key is absent (older GTK/GNOME).
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["gsettings", "list-keys", "org.gnome.desktop.interface"]:
+                return _sp.CompletedProcess(cmd, 0, stdout="color-scheme\ngtk-theme\n", stderr="")
+            return _sp.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with patch.object(tm.shutil, "which", return_value="/usr/bin/gsettings"), \
+             patch.object(tm.subprocess, "run", side_effect=fake_run):
+            ok = tm.sync_gtk_theme(
+                "lume-original",
+                tm.THEMES["lume-original"],
+                config_home=cfg,
+                themes_dir=tdir,
+            )
+        self.assertTrue(ok)
+        # User gtk.css rule preserved + managed import added cleanly.
+        merged_css = gtk4_css.read_text(encoding="utf-8")
+        self.assertIn(user_rule.strip(), merged_css)
+        self.assertIn('@import url("lume-libadwaita.css");', merged_css)
+        self.assertTrue((cfg / "gtk-4.0" / "lume-libadwaita.css").is_file())
+        # User fonts and icon theme preserved alongside managed theme selection.
+        saved_ini = gtk3_ini.read_text(encoding="utf-8")
+        self.assertIn("gtk-font-name = Adwaita Sans 11", saved_ini)
+        self.assertIn("gtk-icon-theme-name = Papirus", saved_ini)
+
+        details = tm.adapter_details_snapshot("lume-original", tm.THEMES["lume-original"])
+        self.assertIn("gtk3", details)
+        self.assertIn("gtk4", details)
+        self.assertIn("libadwaita", details)
+        self.assertEqual(details["libadwaita"]["status"], "partial")
+        self.assertEqual(details["libadwaita"]["steps"]["reload"], "unverified")
+        self.assertTrue(any("accent-color" in w for w in details["libadwaita"]["warnings"]))
+
+        # Safe restoration removes only Lume-owned blocks/files & leaves user CSS/fonts intact.
+        restored = tm.restore_gtk_managed_config(config_home=cfg)
+        self.assertTrue(restored["removed_libadwaita_css"])
+        self.assertFalse((cfg / "gtk-4.0" / "lume-libadwaita.css").exists())
+        self.assertEqual(gtk4_css.read_text(encoding="utf-8").strip(), user_rule.strip())
+        restored_ini = gtk3_ini.read_text(encoding="utf-8")
+        self.assertIn("gtk-font-name = Adwaita Sans 11", restored_ini)
+        self.assertNotIn("lume-shell-lume-original", restored_ini)
+
+    def test_batch_c_deterministic_gtk_and_kvantum_template_exclusions(self):
+        # Never rely on personal developer themes or re-recolor generated templates.
+        self.assertIsNone(tm._find_gtk_template())
+        self.assertEqual(tm.pick_gtk_theme("dark"), "Adwaita")
+        self.assertEqual(tm.pick_gtk_theme("light"), "Adwaita")
+
+        t = Path(self._tmpdir.name)
+        gen_gtk = t / "themes" / "lume-shell-nord"
+        for sub in ("gtk-3.0", "gtk-4.0"):
+            (gen_gtk / sub).mkdir(parents=True, exist_ok=True)
+            (gen_gtk / sub / "gtk.css").write_text("window { color: #ffffff; }\n", encoding="utf-8")
+        self.assertIsNone(tm._find_gtk_template(explicit_template=gen_gtk))
+
+        kv_dir = t / "Kvantum"
+        for name in ("chameleon", "lume-shell-nord"):
+            (kv_dir / name).mkdir(parents=True, exist_ok=True)
+            (kv_dir / name / f"{name}.kvconfig").write_text("window.color=#111111\n", encoding="utf-8")
+        self.assertIsNone(tm._find_kvantum_template(kvantum_dir=kv_dir))
+
+        ext = kv_dir / "nordic-kv"
+        ext.mkdir(parents=True, exist_ok=True)
+        (ext / "nordic-kv.kvconfig").write_text("window.color=#2e3440\n", encoding="utf-8")
+        self.assertEqual(tm._find_kvantum_template(kvantum_dir=kv_dir), ext)
+
+    def test_batch_c_qt5_qt6_independent_and_structured_status(self):
+        cfg = Path(self._tmpdir.name) / "home" / ".config"
+        data_home = Path(self._tmpdir.name) / "home" / ".local" / "share"
+        for ver, style in (("qt5ct", "qt5ct-style"), ("qt6ct", "Fusion")):
+            d = cfg / ver
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{ver}.conf").write_text(f"[Appearance]\nstyle={style}\n", encoding="utf-8")
+
+        ok = tm.sync_qt_theme(
+            "lume-original",
+            tm.THEMES["lume-original"],
+            config_home=cfg,
+            kvantum_dir=cfg / "Kvantum",
+            data_home=data_home,
+        )
+        self.assertTrue(ok)
+        self.assertIn("style=qt5ct-style", (cfg / "qt5ct" / "qt5ct.conf").read_text(encoding="utf-8"))
+        self.assertIn("style=Fusion", (cfg / "qt6ct" / "qt6ct.conf").read_text(encoding="utf-8"))
+        self.assertTrue((cfg / "qt5ct" / "colors" / "Chameleon.colors").is_file())
+        self.assertTrue((cfg / "qt6ct" / "colors" / "Chameleon.colors").is_file())
+        self.assertTrue((data_home / "color-schemes" / "Lume.colors").is_file())
+
+        details = tm.adapter_details_snapshot("lume-original", tm.THEMES["lume-original"])
+        self.assertEqual(details["qt"]["steps"]["reload"], "restart_required")
+        self.assertIn(details["qt5"]["status"], ("restart_required", "dependency_missing"))
+        self.assertIn(details["qt6"]["status"], ("restart_required", "dependency_missing"))
+        self.assertTrue(tm.verify_adapter("qt5", "lume-original", tm.THEMES["lume-original"], config_home=cfg))
+        self.assertTrue(tm.verify_adapter("qt6", "lume-original", tm.THEMES["lume-original"], config_home=cfg))
+
+        # Structured results exposed alongside adapters booleans in cmd_get().
+        got = tm.cmd_get("lume-original")
+        self.assertIn("adapter_results", got)
+        self.assertIn("qt5", got["adapter_results"])
+        self.assertIn("qt6", got["adapter_results"])
 
 
 if __name__ == "__main__":
