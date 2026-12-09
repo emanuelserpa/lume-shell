@@ -24,6 +24,13 @@ var MODULES = [
     { id: "notifications", label: "Notificações", glyph: "󰂚", defaultZone: "right" }
 ]
 
+var DATE_FORMATS = [
+    { id: "dd/MM", label: "09/12" },
+    { id: "ddd dd/MM", label: "qua 09/12" },
+    { id: "dd MMM", label: "09 dez" },
+    { id: "ddd, dd MMM", label: "qua, 09 dez" }
+]
+
 var _KNOWN_BY_ID = (function() {
     const map = ({})
     for (let i = 0; i < MODULES.length; i++)
@@ -43,6 +50,51 @@ function metaFor(moduleId) {
     return _KNOWN_BY_ID[String(moduleId ?? "")] ?? null
 }
 
+function isValidDateFormat(fmt) {
+    return DATE_FORMATS.some(function(entry) { return entry.id === fmt })
+}
+
+function defaultClock() {
+    return {
+        format24h: true,
+        showSeconds: false,
+        showDate: true,
+        dateFormat: "dd/MM",
+        showIcons: true
+    }
+}
+
+function normalizeClock(raw) {
+    const defaults = defaultClock()
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+        return defaults
+    const fmt = String(raw.dateFormat ?? defaults.dateFormat)
+    return {
+        format24h: raw.format24h === undefined ? defaults.format24h : Boolean(raw.format24h),
+        showSeconds: raw.showSeconds === undefined ? defaults.showSeconds : Boolean(raw.showSeconds),
+        showDate: raw.showDate === undefined ? defaults.showDate : Boolean(raw.showDate),
+        dateFormat: isValidDateFormat(fmt) ? fmt : defaults.dateFormat,
+        showIcons: raw.showIcons === undefined ? defaults.showIcons : Boolean(raw.showIcons)
+    }
+}
+
+function isDefaultClock(clock) {
+    const n = normalizeClock(clock)
+    const d = defaultClock()
+    return n.format24h === d.format24h
+        && n.showSeconds === d.showSeconds
+        && n.showDate === d.showDate
+        && n.dateFormat === d.dateFormat
+        && n.showIcons === d.showIcons
+}
+
+function clockTimePattern(clock) {
+    const cfg = normalizeClock(clock)
+    if (cfg.format24h)
+        return cfg.showSeconds ? "HH:mm:ss" : "HH:mm"
+    return cfg.showSeconds ? "h:mm:ss ap" : "h:mm ap"
+}
+
 function defaultLayout() {
     return {
         left: ["start", "workspaces"],
@@ -50,7 +102,8 @@ function defaultLayout() {
         right: [
             "media", "status", "tray", "network", "bluetooth",
             "printer", "monitor", "updates", "battery", "audio", "notifications"
-        ]
+        ],
+        hidden: []
     }
 }
 
@@ -60,17 +113,17 @@ function normalizeLayout(raw) {
         return defaults
 
     const seen = ({})
-    const result = { left: [], center: [], right: [] }
-    const zones = ["left", "center", "right"]
+    const result = { left: [], center: [], right: [], hidden: [] }
+    const buckets = ["left", "center", "right", "hidden"]
 
-    for (let z = 0; z < zones.length; z++) {
-        const zone = zones[z]
-        const list = Array.isArray(raw[zone]) ? raw[zone] : []
+    for (let b = 0; b < buckets.length; b++) {
+        const bucket = buckets[b]
+        const list = Array.isArray(raw[bucket]) ? raw[bucket] : []
         for (let i = 0; i < list.length; i++) {
             const id = String(list[i] ?? "")
             if (isKnownModule(id) && !seen[id]) {
                 seen[id] = true
-                result[zone].push(id)
+                result[bucket].push(id)
             }
         }
     }
@@ -89,30 +142,44 @@ function normalizeLayout(raw) {
 function isDefaultLayout(layout) {
     const normalized = normalizeLayout(layout)
     const defaults = defaultLayout()
-    const zones = ["left", "center", "right"]
-    for (let z = 0; z < zones.length; z++) {
-        const zone = zones[z]
-        const a = normalized[zone]
-        const b = defaults[zone]
-        if (a.length !== b.length)
+    const buckets = ["left", "center", "right", "hidden"]
+    for (let b = 0; b < buckets.length; b++) {
+        const bucket = buckets[b]
+        const a = normalized[bucket]
+        const bList = defaults[bucket]
+        if (a.length !== bList.length)
             return false
         for (let i = 0; i < a.length; i++) {
-            if (a[i] !== b[i])
+            if (a[i] !== bList[i])
                 return false
         }
     }
     return true
 }
 
+function isModuleHidden(layout, moduleId) {
+    const normalized = normalizeLayout(layout)
+    return normalized.hidden.indexOf(String(moduleId ?? "")) >= 0
+}
+
 function moduleZone(layout, moduleId) {
     const normalized = normalizeLayout(layout)
     const id = String(moduleId ?? "")
-    const zones = ["left", "center", "right"]
-    for (let z = 0; z < zones.length; z++) {
-        if (normalized[zones[z]].indexOf(id) >= 0)
-            return zones[z]
+    const buckets = ["left", "center", "right", "hidden"]
+    for (let b = 0; b < buckets.length; b++) {
+        if (normalized[buckets[b]].indexOf(id) >= 0)
+            return buckets[b]
     }
     return metaFor(id)?.defaultZone ?? "right"
+}
+
+function _withoutModule(layout, id) {
+    return {
+        left: layout.left.filter(function(item) { return item !== id }),
+        center: layout.center.filter(function(item) { return item !== id }),
+        right: layout.right.filter(function(item) { return item !== id }),
+        hidden: layout.hidden.filter(function(item) { return item !== id })
+    }
 }
 
 function moveModuleToZone(layout, moduleId, targetZone) {
@@ -121,12 +188,24 @@ function moveModuleToZone(layout, moduleId, targetZone) {
     if (!isKnownModule(id) || !isValidZone(targetZone))
         return normalized
 
-    const copy = {
-        left: normalized.left.filter(function(item) { return item !== id }),
-        center: normalized.center.filter(function(item) { return item !== id }),
-        right: normalized.right.filter(function(item) { return item !== id })
-    }
+    const copy = _withoutModule(normalized, id)
     copy[targetZone].push(id)
+    return copy
+}
+
+function setModuleHidden(layout, moduleId, hidden) {
+    const normalized = normalizeLayout(layout)
+    const id = String(moduleId ?? "")
+    if (!isKnownModule(id))
+        return normalized
+
+    const copy = _withoutModule(normalized, id)
+    if (hidden) {
+        copy.hidden.push(id)
+    } else {
+        const restoreZone = metaFor(id)?.defaultZone ?? "right"
+        copy[restoreZone].push(id)
+    }
     return copy
 }
 
@@ -165,10 +244,14 @@ function moveModule(layout, moduleId, delta) {
     const zones = ["left", "center", "right"]
     const zone = moduleZone(normalized, id)
     const zoneIndex = zones.indexOf(zone)
+    if (zoneIndex < 0)
+        return normalized
+
     const copy = {
         left: normalized.left.slice(),
         center: normalized.center.slice(),
-        right: normalized.right.slice()
+        right: normalized.right.slice(),
+        hidden: normalized.hidden.slice()
     }
     const list = copy[zone]
     const idx = list.indexOf(id)

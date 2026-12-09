@@ -58,6 +58,30 @@ class TestBarSettings(unittest.TestCase):
         self.assertEqual(bar_settings.read_mode(), "omarchy")
         self.assertEqual(bar_settings.read_layout(), bar_settings.default_layout())
 
+    def test_hidden_modules_and_clock_preferences_round_trip(self):
+        layout = bar_settings.write_layout({
+            "left": ["start", "workspaces"],
+            "center": ["clock"],
+            "right": ["audio"],
+            "hidden": ["weather", "printer"],
+        })
+        self.assertIn("weather", layout["hidden"])
+        self.assertIn("printer", layout["hidden"])
+
+        saved_clock = bar_settings.write_clock({
+            "format24h": False,
+            "showSeconds": True,
+            "showDate": True,
+            "dateFormat": "ddd, dd MMM",
+            "showIcons": False,
+        })
+        self.assertEqual(bar_settings.read_clock(), saved_clock)
+        self.assertEqual(bar_settings.read_layout(), layout)
+
+        bar_settings.reset_clock()
+        self.assertEqual(bar_settings.read_clock(), bar_settings.default_clock())
+        self.assertEqual(bar_settings.read_layout(), layout)
+
 
 if __name__ == "__main__":
     unittest.main()

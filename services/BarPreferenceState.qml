@@ -20,6 +20,10 @@ Item {
     readonly property var barModules: BarLayout.MODULES
     readonly property var barZones: BarLayout.ZONES
 
+    property var clock: BarLayout.defaultClock()
+    readonly property bool isDefaultClock: BarLayout.isDefaultClock(clock)
+    readonly property var dateFormats: BarLayout.DATE_FORMATS
+
     property string error: ""
     property bool loaded: false
 
@@ -31,12 +35,20 @@ Item {
         return root.layout[zone] ?? []
     }
 
+    function isModuleHidden(moduleId) {
+        return BarLayout.isModuleHidden(root.layout, moduleId)
+    }
+
     function moduleZone(moduleId) {
         return BarLayout.moduleZone(root.layout, moduleId)
     }
 
     function moduleMeta(moduleId) {
         return BarLayout.metaFor(moduleId)
+    }
+
+    function clockTimePattern() {
+        return BarLayout.clockTimePattern(root.clock)
     }
 
     function setSurface(value) {
@@ -58,10 +70,31 @@ Item {
         _commitLayout(BarLayout.moveModuleToZone(root.layout, moduleId, zone))
     }
 
+    function setModuleHidden(moduleId, hidden) {
+        _commitLayout(BarLayout.setModuleHidden(root.layout, moduleId, hidden))
+    }
+
     function resetLayout() {
         layoutSaveDebounce.stop()
         root.layout = BarLayout.defaultLayout()
         if (root.loaded) resetLayoutProc.running = true
+    }
+
+    function _commitClock(nextClock) {
+        root.clock = BarLayout.normalizeClock(nextClock)
+        if (root.loaded) clockSaveDebounce.restart()
+    }
+
+    function setClockOption(key, value) {
+        const next = Object.assign({}, root.clock)
+        next[key] = value
+        _commitClock(next)
+    }
+
+    function resetClock() {
+        clockSaveDebounce.stop()
+        root.clock = BarLayout.defaultClock()
+        if (root.loaded) resetClockProc.running = true
     }
 
     Timer {
@@ -95,6 +128,23 @@ Item {
         }
     }
 
+    Timer {
+        id: clockSaveDebounce
+        interval: 180
+        repeat: false
+        onTriggered: {
+            if (clockSaveProc.running || resetClockProc.running) {
+                restart()
+                return
+            }
+            clockSaveProc.command = [
+                "python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py",
+                "set-clock", JSON.stringify(root.clock)
+            ]
+            clockSaveProc.running = true
+        }
+    }
+
     Process {
         id: loadProc
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "get"]
@@ -108,6 +158,8 @@ Item {
                             root.surface = result.surface
                         if (result.layout)
                             root.layout = BarLayout.normalizeLayout(result.layout)
+                        if (result.clock)
+                            root.clock = BarLayout.normalizeClock(result.clock)
                     } else {
                         root.error = String(result.error ?? "Falha ao carregar preferência da barra")
                     }
@@ -166,6 +218,42 @@ Item {
                 } catch (error) {
                     root.error = "Resposta inválida ao restaurar layout da barra"
                     console.warn("BarPreferenceState: invalid layout reset response:", error)
+                }
+            }
+        }
+    }
+
+    Process {
+        id: clockSaveProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const result = JSON.parse(this.text)
+                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar relógio")
+                } catch (error) {
+                    root.error = "Resposta inválida ao salvar relógio"
+                    console.warn("BarPreferenceState: invalid clock save response:", error)
+                }
+            }
+        }
+    }
+
+    Process {
+        id: resetClockProc
+        command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "reset-clock"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const result = JSON.parse(this.text)
+                    if (result.ok && result.clock) {
+                        root.clock = BarLayout.normalizeClock(result.clock)
+                        root.error = ""
+                    } else if (!result.ok) {
+                        root.error = String(result.error ?? "Falha ao restaurar relógio")
+                    }
+                } catch (error) {
+                    root.error = "Resposta inválida ao restaurar relógio"
+                    console.warn("BarPreferenceState: invalid clock reset response:", error)
                 }
             }
         }

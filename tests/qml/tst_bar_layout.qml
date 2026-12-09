@@ -53,4 +53,39 @@ TestCase {
         compare(segments[2].standalone, false)
         compare(segments[2].moduleIds, ["tray", "network", "audio"])
     }
+
+    function test_hideAndRestoreModules() {
+        let layout = BarLayout.defaultLayout()
+        verify(!BarLayout.isModuleHidden(layout, "weather"))
+
+        layout = BarLayout.setModuleHidden(layout, "weather", true)
+        verify(BarLayout.isModuleHidden(layout, "weather"))
+        compare(BarLayout.moduleZone(layout, "weather"), "hidden")
+        verify(layout.center.indexOf("weather") < 0)
+        verify(!BarLayout.isDefaultLayout(layout))
+
+        layout = BarLayout.setModuleHidden(layout, "weather", false)
+        verify(!BarLayout.isModuleHidden(layout, "weather"))
+        compare(BarLayout.moduleZone(layout, "weather"), "center")
+    }
+
+    function test_clockDefaultsNormalizationAndTimePatterns() {
+        const defClock = BarLayout.defaultClock()
+        verify(BarLayout.isDefaultClock(defClock))
+        compare(BarLayout.clockTimePattern(defClock), "HH:mm")
+
+        const custom = BarLayout.normalizeClock({
+            format24h: false,
+            showSeconds: true,
+            showDate: false,
+            dateFormat: "invalid-format",
+            showIcons: false
+        })
+        verify(!custom.format24h)
+        verify(custom.showSeconds)
+        verify(!custom.showDate)
+        compare(custom.dateFormat, "dd/MM")
+        verify(!custom.showIcons)
+        compare(BarLayout.clockTimePattern(custom), "h:mm:ss ap")
+    }
 }
