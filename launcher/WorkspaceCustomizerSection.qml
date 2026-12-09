@@ -118,20 +118,20 @@ Column {
     // 1. WORKSPACES: EXIBIÇÃO, SLOTS, NUMERAÇÃO + ORDEM + GRADE DE SÍMBOLOS (HIG LIMPO)
     Rectangle {
         width: parent.width
-        height: editorGroupColumn.implicitHeight + 20
-        radius: root.themeColors.radiusMd
-        color: root.themeColors.glassPanelSurface
+        height: editorGroupColumn.implicitHeight + 24
+        radius: root.themeColors.radiusLg
+        color: root.themeColors.adaptiveCardSurface
         border.width: (root.kbZone === "wsSlots" || root.kbZone === "wsIcons") ? 2 : 1
         border.color: (root.kbZone === "wsSlots" || root.kbZone === "wsIcons")
-                      ? root.cAccent : root.themeColors.glassBorderSubtle
+                      ? root.cAccent : root.themeColors.adaptiveCardBorder
 
         Column {
             id: editorGroupColumn
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 10
-            spacing: 8
+            anchors.margins: 12
+            spacing: root.themeColors.spacingTokens.sm
 
             // Header com nome + dica de símbolo + presets globais
             RowLayout {
@@ -140,12 +140,13 @@ Column {
 
                 Text {
                     text: root.kbZone === "wsSlots"
-                          ? "Workspaces · Shift+◀▶ reordenar"
-                          : "Workspaces · WS " + root.selectedWorkspaceId
-                    color: root.kbZone === "wsSlots" ? root.cAccent : root.cForeground
+                          ? "WORKSPACES · SHIFT+◀▶ REORDENAR"
+                          : "WORKSPACES · WS " + root.selectedWorkspaceId
+                    color: root.kbZone === "wsSlots" ? root.cAccent : root.cMuted
                     font.family: root.themeColors.fontFamily
-                    font.pixelSize: root.themeColors.spotlightLabelFontSize
-                    font.weight: Font.DemiBold
+                    font.pixelSize: root.themeColors.typeTokens.meta
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
                 }
 
                 Text {

@@ -33,7 +33,7 @@ Column {
     signal zoneSelected(string zone)
 
     width: parent ? parent.width : 0
-    spacing: root.themeColors.spacingTokens.sm
+    spacing: root.themeColors.spacingTokens.md
 
     function allOrderedIds() {
         const l = BarPreferenceState.layout
@@ -83,19 +83,19 @@ Column {
     // 1. ITENS DA BARRA: POSIÇÃO, ORDEM & OCULTAR / REEXIBIR
     Rectangle {
         width: parent.width
-        height: layoutCol.implicitHeight + 18
-        radius: root.themeColors.radiusMd
-        color: root.themeColors.glassPanelSurface
+        height: layoutCol.implicitHeight + 24
+        radius: root.themeColors.radiusLg
+        color: root.themeColors.adaptiveCardSurface
         border.width: root.kbZone === "barLayout" ? 2 : 1
-        border.color: root.kbZone === "barLayout" ? root.cAccent : root.themeColors.glassBorderSubtle
+        border.color: root.kbZone === "barLayout" ? root.cAccent : root.themeColors.adaptiveCardBorder
 
         Column {
             id: layoutCol
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 9
-            spacing: 8
+            anchors.margins: 12
+            spacing: root.themeColors.spacingTokens.sm
 
             // Cabeçalho com módulo selecionado + restaurar padrão
             RowLayout {
@@ -104,19 +104,20 @@ Column {
 
                 Text {
                     text: root.kbZone === "barLayout"
-                          ? "Itens da barra · Shift+◀▶ mover"
-                          : "Itens da barra · clique para mover ou ocultar"
-                    color: root.kbZone === "barLayout" ? root.cAccent : root.cForeground
+                          ? "ITENS DA BARRA · SHIFT+◀▶ MOVER"
+                          : "ITENS DA BARRA"
+                    color: root.kbZone === "barLayout" ? root.cAccent : root.cMuted
                     font.family: root.themeColors.fontFamily
-                    font.pixelSize: root.themeColors.spotlightLabelFontSize
-                    font.weight: Font.DemiBold
+                    font.pixelSize: root.themeColors.typeTokens.meta
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
                 }
 
                 Text {
                     text: "·  " + String(root.selectedMeta?.label ?? root.selectedModuleId)
                     color: root.cAccent
                     font.family: root.themeColors.fontFamily
-                    font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                    font.pixelSize: root.themeColors.typeTokens.caption
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.fillWidth: true
@@ -533,30 +534,31 @@ Column {
     // 2. PERSONALIZAÇÃO DO RELÓGIO
     Rectangle {
         width: parent.width
-        height: clockCol.implicitHeight + 18
-        radius: root.themeColors.radiusMd
-        color: root.themeColors.glassPanelSurface
+        height: clockCol.implicitHeight + 24
+        radius: root.themeColors.radiusLg
+        color: root.themeColors.adaptiveCardSurface
         border.width: 1
-        border.color: root.themeColors.glassBorderSubtle
+        border.color: root.themeColors.adaptiveCardBorder
 
         Column {
             id: clockCol
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 9
-            spacing: 7
+            anchors.margins: 12
+            spacing: root.themeColors.spacingTokens.sm
 
             RowLayout {
                 width: parent.width
                 spacing: 6
 
                 Text {
-                    text: "Relógio"
-                    color: root.cForeground
+                    text: "RELÓGIO"
+                    color: root.cMuted
                     font.family: root.themeColors.fontFamily
-                    font.pixelSize: root.themeColors.spotlightLabelFontSize
-                    font.weight: Font.DemiBold
+                    font.pixelSize: root.themeColors.typeTokens.meta
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
                 }
 
                 Text {
