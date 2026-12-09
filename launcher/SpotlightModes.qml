@@ -50,8 +50,8 @@ Item {
             }
 
             fileSearchProc.command = [
-                "python3",
-                Quickshell.shellDir + "/scripts/launcher-data.py",
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "launcher",
                 "files",
                 q
             ]
@@ -94,8 +94,8 @@ Item {
             const q = value.slice(1).trim()
 
             emojiProc.command = [
-                "python3",
-                Quickshell.shellDir + "/scripts/launcher-data.py",
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "launcher",
                 "emoji",
                 q
             ]
@@ -130,8 +130,8 @@ Item {
     CommandJson {
         id: windowsProc
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/launcher-data.py",
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "launcher",
             "windows"
         ]
         interval: 0

@@ -3,7 +3,16 @@ name = "lumeshell-session"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Lume Shell native D-Bus inhibitor, ScreenSaver, lid clamshell, and USB-C unplug helper"
+description = "Lume Shell native session, clipboard, launcher, notification store, and hardware helper"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+libc = "0.2"
+rusqlite = "0.32"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
 
 [profile.release]
 opt-level = 3

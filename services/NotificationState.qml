@@ -496,7 +496,7 @@ QtObject {
 
     property Process notificationStoreProcess: Process {
         id: notificationStoreProcess
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/notification_store.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "notification-store"]
         running: false
         stdinEnabled: true
 

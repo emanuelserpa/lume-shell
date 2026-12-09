@@ -29,8 +29,8 @@ Item {
         id: daemonProc
         property bool observedStart: false
         command: [
-            "python3",
-            Quickshell.shellDir + "/scripts/clipboard-daemon.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "clipboard-daemon"
         ]
         running: true
 
