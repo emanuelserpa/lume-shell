@@ -452,6 +452,20 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
+    fn is_process_alive_non_zombie(pid: c_int) -> bool {
+        if unsafe { kill(pid, 0) } != 0 {
+            return false;
+        }
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(rparen) = stat.rfind(')') else {
+            return false;
+        };
+        let state = stat[rparen + 1..].trim_start().chars().next();
+        !matches!(state, Some('Z' | 'X'))
+    }
+
     #[test]
     fn kills_process_group_descendant_retaining_pipe_and_cleans_up() {
         let nanos = SystemTime::now()
@@ -463,7 +477,7 @@ mod tests {
             std::process::id(),
             nanos
         ));
-        let script = format!("sleep 30 & echo $! > \"{}\"; wait", pid_file.display());
+        let script = format!("sleep 30 & pid=$!; printf '%s\\n' \"$pid\" > \"{}\"; wait", pid_file.display());
         let started = Instant::now();
         let res = run_command_bounded("sh", &["-c", &script], Duration::from_millis(180), true)
             .unwrap();
@@ -471,14 +485,16 @@ mod tests {
         assert!(res.timed_out);
         assert!(started.elapsed() < Duration::from_secs(2));
 
-        if let Ok(raw) = fs::read_to_string(&pid_file) {
-            if let Ok(child_pid) = raw.trim().parse::<c_int>() {
-                // Verify descendant was terminated and is no longer alive.
-                std::thread::sleep(Duration::from_millis(20));
-                let alive = unsafe { kill(child_pid, 0) } == 0;
-                assert!(!alive, "descendant process {child_pid} survived timeout cleanup");
-            }
+        let raw = fs::read_to_string(&pid_file).expect("descendant pid written");
+        let child_pid = raw.trim().parse::<c_int>().expect("valid descendant pid");
+        let reap_deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < reap_deadline && is_process_alive_non_zombie(child_pid) {
+            std::thread::sleep(Duration::from_millis(15));
         }
+        assert!(
+            !is_process_alive_non_zombie(child_pid),
+            "descendant process {child_pid} survived timeout cleanup"
+        );
         let _ = fs::remove_file(&pid_file);
     }
 
