@@ -218,6 +218,39 @@ class ClipboardBackendTestCase(unittest.TestCase):
         self.assertEqual(snap[0]["type"], "image")
         self.assertEqual(snap[0]["mime"], "image/jpeg")
 
+    def test_restore_detaches_wl_copy_and_normalizes_jpeg_to_png(self):
+        from io import BytesIO
+        from PIL import Image
+
+        buf = BytesIO()
+        Image.new("RGB", (4, 4), color=(12, 34, 56)).save(buf, format="JPEG")
+        blob_path, h = clipboard_store.save_blob(buf.getvalue(), ".jpg")
+        item_id, _ = clipboard_store.record_item(
+            item_type="image",
+            primary_mime="image/jpeg",
+            mime_types_list=["image/jpeg"],
+            text_preview="Imagem JPEG",
+            full_text="[Imagem JPEG]",
+            line_count=1,
+            char_count=0,
+            blob_path=blob_path,
+            content_hash=h,
+        )
+
+        with patch.object(clipboard_store.subprocess, "run") as run_mock:
+            run_mock.return_value = __import__("subprocess").CompletedProcess(["wl-copy"], 0)
+            ok, error = clipboard_store.restore_item(str(item_id), h)
+
+        self.assertTrue(ok)
+        self.assertIsNone(error)
+        cmd = run_mock.call_args.args[0]
+        kwargs = run_mock.call_args.kwargs
+        self.assertEqual(cmd, ["wl-copy", "--type", "image/png"])
+        self.assertTrue(kwargs["input"].startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(kwargs["stdout"], clipboard_store.subprocess.DEVNULL)
+        self.assertEqual(kwargs["stderr"], clipboard_store.subprocess.DEVNULL)
+        self.assertTrue(kwargs["start_new_session"])
+
     def test_open_image_uses_the_default_viewer_for_the_stored_blob(self):
         blob_path, content_hash = clipboard_store.save_blob(b"png-image", ".png")
         item_id, _ = clipboard_store.record_item(

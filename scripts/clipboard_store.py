@@ -396,6 +396,28 @@ def get_snapshot(limit=60):
         })
     return items
 
+def _restore_image_payload(full_path, primary_mime):
+    """Return (mime, bytes) suitable for Wayland paste targets.
+
+    Many Wayland/Electron/terminal apps only request ``image/png``. Convert static
+    non-PNG raster blobs (JPEG/WebP/BMP) to PNG while passing native PNG, GIF,
+    and SVG bytes through unchanged.
+    """
+    img_bytes = full_path.read_bytes()
+    mime = primary_mime or "image/png"
+    if mime in ("image/png", "image/gif", "image/svg+xml"):
+        return mime, img_bytes
+    try:
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(BytesIO(img_bytes)) as im:
+            out = BytesIO()
+            im.save(out, format="PNG")
+            return "image/png", out.getvalue()
+    except Exception:
+        return mime, img_bytes
+
+
 def restore_item(item_id, signature=None):
     init_db()
     conn = get_db()
@@ -422,8 +444,15 @@ def restore_item(item_id, signature=None):
             full_path = BLOBS_DIR / blob_path
             if not full_path.exists():
                 return False, "Arquivo de imagem ausente"
-            img_bytes = full_path.read_bytes()
-            res = subprocess.run(["wl-copy", "--type", primary_mime or "image/png"], input=img_bytes)
+            restore_mime, img_bytes = _restore_image_payload(full_path, primary_mime)
+            res = subprocess.run(
+                ["wl-copy", "--type", restore_mime],
+                input=img_bytes,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                timeout=4,
+            )
             if res.returncode != 0:
                 return False, "wl-copy falhou"
         else:
@@ -433,7 +462,14 @@ def restore_item(item_id, signature=None):
                 cmd.extend(["--type", primary_mime])
             else:
                 cmd.extend(["--type", "text/plain;charset=utf-8"])
-            res = subprocess.run(cmd, input=text.encode("utf-8"))
+            res = subprocess.run(
+                cmd,
+                input=text.encode("utf-8"),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                timeout=4,
+            )
             if res.returncode != 0:
                 return False, "wl-copy falhou"
 
