@@ -128,11 +128,15 @@ Pill {
             radius: 5
             color: root.criticalLow
                    ? root.theme.withAlpha(root.theme.red, 0.18)
-                   : Qt.alpha(root.theme.surfaceForeground, 0.16)
-            border.width: root.criticalLow ? 1 : 0
+                   : root.theme.barStyleSpec.hasTopScrim
+                       ? root.theme.withAlpha(root.theme.backgroundOpaque, 0.42)
+                       : Qt.alpha(root.theme.surfaceForeground, 0.16)
+            border.width: (root.criticalLow || root.theme.barStyleSpec.hasTopScrim) ? 1 : 0
             border.color: root.criticalLow
                           ? root.theme.withAlpha(root.theme.red, 0.78)
-                          : Qt.alpha(root.theme.surfaceForeground, 0.35)
+                          : root.theme.barStyleSpec.hasTopScrim
+                              ? root.theme.withAlpha(root.theme.surfaceForeground, 0.28)
+                              : Qt.alpha(root.theme.surfaceForeground, 0.35)
             antialiasing: true
 
             Item {
@@ -182,7 +186,9 @@ Pill {
             width: 2
             height: 5
             radius: 1
-            color: root.criticalLow ? root.theme.red : Qt.alpha(root.theme.surfaceForeground, 0.55)
+            color: root.criticalLow
+                   ? root.theme.red
+                   : Qt.alpha(root.theme.surfaceForeground, root.theme.barStyleSpec.hasTopScrim ? 0.72 : 0.55)
         }
 
         // The state badge is outside the body, so charging/eco never moves the digits.

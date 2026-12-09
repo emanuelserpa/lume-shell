@@ -78,8 +78,10 @@ Item {
                 font.pixelSize: root.theme.iconTokens.lg
                 font.weight: Font.Medium
                 font.features: { "tnum": 1 }
-                color: root.active ? root.theme.accent : root.theme.offWhite
-                opacity: 0.88
+                color: root.active
+                       ? root.theme.accent
+                       : (root.theme.barStyleSpec.hasTopScrim ? root.theme.surfaceForeground : root.theme.offWhite)
+                opacity: root.theme.barStyleSpec.hasTopScrim ? 0.92 : 0.88
             }
             Item {
                 visible: root.clockCfg.showDate

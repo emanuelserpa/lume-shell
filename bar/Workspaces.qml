@@ -268,7 +268,8 @@ Item {
                          : workspaceDelegate.active ? (root.theme.barStyleSpec.underlineActiveWorkspace
                                             ? root.theme.accent : root.theme.primaryForeground)
                          : hover.containsMouse ? root.theme.accent
-                         : (root.theme.isLight ? root.theme.foreground : root.theme.offWhite)
+                         : (root.theme.isLight || root.theme.barStyleSpec.hasTopScrim
+                            ? root.theme.surfaceForeground : root.theme.offWhite)
                     font.family: root.theme.barStyleSpec.monospaceClock
                                  ? root.theme.monoFontFamily : root.theme.nerdFontFamily
                     font.pixelSize: root.theme.iconTokens.mdPlus

@@ -31,7 +31,21 @@ ShellRoot {
     }
 
     Variants {
-        model: Quickshell.screens
+        model: BarPreferenceState.loaded && !BarPreferenceState.styleSpec.hasTopScrim
+               ? Quickshell.screens
+               : []
+
+        delegate: Bar {
+            required property var modelData
+            screen: modelData
+            launcherController: spotlight
+        }
+    }
+
+    Variants {
+        model: BarPreferenceState.loaded && BarPreferenceState.styleSpec.hasTopScrim
+               ? Quickshell.screens
+               : []
 
         delegate: Bar {
             required property var modelData
