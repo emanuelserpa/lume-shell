@@ -36,6 +36,7 @@ install -D -o root -g root -m 0644 \
 
 systemctl daemon-reload
 systemctl disable --now quickshell-power-source-policy.service 2>/dev/null || true
-systemctl enable lumeshell-power-source-policy.service
-systemctl restart lumeshell-power-source-policy.service || systemctl start lumeshell-power-source-policy.service
-echo "Installed the charge helper and power-source policy service for $target_user."
+if systemctl is-active --quiet lumeshell-power-source-policy.service 2>/dev/null; then
+    systemctl try-restart lumeshell-power-source-policy.service
+fi
+echo "Installed the charge helper and unit for $target_user (opt-in automations stay OFF until enabled in Lume)."

@@ -3,7 +3,7 @@
 use crate::paths;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{ImageFormat, ImageReader};
+use image::{ImageFormat, ImageReader, Limits};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,6 +22,16 @@ pub const MAX_UNPINNED_ITEMS: usize = 500;
 pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_BLOB_BYTES: usize = 25 * 1024 * 1024;
 pub const MAX_BLOBS_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_IMAGE_SIDE: u32 = 16_384;
+const MAX_IMAGE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
+
+fn bounded_image_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    limits
+}
 
 #[derive(Clone, Debug)]
 pub struct ClipboardPaths {
@@ -185,6 +195,7 @@ pub fn init_db(cfg: &ClipboardPaths) -> Result<(), String> {
     )
     .map_err(|e| format!("failed to initialize clipboard schema: {e}"))?;
     drop(conn);
+    let _ = paths::ensure_mode(&cfg.db_path, 0o600);
 
     if ensure_cache_dirs(cfg).is_ok() && !cfg.change_file.exists() {
         let _ = write_private_cache_file(cfg, &cfg.change_file, "0");
@@ -589,6 +600,12 @@ pub fn get_snapshot(cfg: &ClipboardPaths, limit: usize) -> Result<Vec<SnapshotIt
 
 pub fn restore_image_payload(full_path: &Path, primary_mime: Option<&str>) -> io::Result<(String, Vec<u8>)> {
     let img_bytes = fs::read(full_path)?;
+    if img_bytes.len() > MAX_BLOB_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "clipboard image exceeds maximum size limit",
+        ));
+    }
     let mime = primary_mime.filter(|s| !s.is_empty()).unwrap_or("image/png");
     if matches!(mime, "image/png" | "image/gif" | "image/svg+xml") {
         return Ok((mime.to_string(), img_bytes));
@@ -596,7 +613,10 @@ pub fn restore_image_payload(full_path: &Path, primary_mime: Option<&str>) -> io
     let decoded = ImageReader::new(Cursor::new(&img_bytes))
         .with_guessed_format()
         .ok()
-        .and_then(|reader| reader.decode().ok());
+        .and_then(|mut reader| {
+            reader.limits(bounded_image_limits());
+            reader.decode().ok()
+        });
     if let Some(img) = decoded {
         let mut png_out = Vec::new();
         if img.write_to(&mut Cursor::new(&mut png_out), ImageFormat::Png).is_ok() {
@@ -934,6 +954,9 @@ pub fn thumb_for_blob(
 
     let needs_regen = match (fs::metadata(&thumb), fs::metadata(&src)) {
         (Ok(tm), Ok(sm)) => {
+            if sm.len() > MAX_BLOB_BYTES as u64 {
+                return Some(paths::path_to_file_uri(&src));
+            }
             if !tm.is_file() {
                 true
             } else {
@@ -943,17 +966,20 @@ pub fn thumb_for_blob(
                 }
             }
         }
+        (Err(_), Ok(sm)) if sm.len() > MAX_BLOB_BYTES as u64 => {
+            return Some(paths::path_to_file_uri(&src));
+        }
         _ => true,
     };
 
     if needs_regen {
         let generated = (|| -> Result<(), ()> {
-            let img = ImageReader::open(&src)
+            let mut reader = ImageReader::open(&src)
                 .map_err(|_| ())?
                 .with_guessed_format()
-                .map_err(|_| ())?
-                .decode()
                 .map_err(|_| ())?;
+            reader.limits(bounded_image_limits());
+            let img = reader.decode().map_err(|_| ())?;
             let resized = if img.width() > THUMB_MAX_SIDE || img.height() > THUMB_MAX_SIDE {
                 img.resize(THUMB_MAX_SIDE, THUMB_MAX_SIDE, FilterType::Lanczos3)
             } else {
@@ -1228,5 +1254,34 @@ mod tests {
         );
         assert!(err2.is_err());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn init_db_enforces_private_0600_mode() {
+        let (root, cfg) = temp_cfg("perm");
+        init_db(&cfg).unwrap();
+        let mode = fs::metadata(&cfg.db_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn bounded_image_limits_reject_oversized_dimensions() {
+        // Minimal PNG signature + IHDR chunk claiming 50000x50000 RGBA dimensions.
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(b"IHDR");
+        ihdr.extend_from_slice(&50_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&50_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(&ihdr);
+        png.extend_from_slice(&[0u8; 4]);
+
+        let mut reader = ImageReader::new(Cursor::new(&png))
+            .with_guessed_format()
+            .unwrap();
+        reader.limits(bounded_image_limits());
+        assert!(reader.decode().is_err());
     }
 }

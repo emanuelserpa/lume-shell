@@ -6,8 +6,10 @@ separadamente pelo pacote do runtime.
 
 As integrações de energia também pertencem ao pacote: os helpers `lumeshell-*`,
 as regras Polkit e as unidades `lumeshell-power-source-policy.service` e
-`lumeshell-cpu-boost-restore.service`. A política acompanha AC/bateria e a
-restauração de boost roda no login do usuário. O pacote habilita essas unidades.
+`lumeshell-cpu-boost-restore.service`. Todas as automações de energia ficam
+**desativadas por padrão** em uma instalação nova e não alteram governor, turbo,
+limite de carga ou modo de suspensão sem opt-in explícito da pessoa usuária no
+Spotlight (`:tela` ou `:energia`).
 
 Também fornece os perfis PAM `/etc/pam.d/lumeshell-lock` e
 `/etc/pam.d/lumeshell-lock-password`, além do protótipo de lockscreen.
@@ -27,8 +29,8 @@ makepkg --cleanbuild
 
 O build local usa a árvore atual, exclui `.git`, caches, arquivos de preferência
 do usuário e resultados de builds anteriores. O build não instala o pacote nem
-reinicia o shell; o script de instalação do pacote ativa apenas as unidades de
-energia do Lume.
+reinicia o shell; o script de instalação do pacote mantém todas as automações de
+energia opt-in e respeita configurações e serviços de terceiros já presentes.
 
 ## Comandos do Spotlight
 

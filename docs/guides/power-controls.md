@@ -26,7 +26,8 @@ the current local time. The `wlsunset` backend keeps its native solar ramp.
 
 Battery charge, state, and remaining time come from Quickshell's UPower
 service. Battery health uses UPower when it reports `healthSupported`, and
-falls back to `scripts/battery-health.py` on hardware where it does not.
+falls back to `lumeshell-session battery-health` (via `scripts/session-daemon.sh`)
+on hardware where it does not.
 Power profiles use Quickshell's `PowerProfiles` API when
 `energy-profile.py` identifies `power-profiles-daemon` as the active backend;
 the helper remains responsible for reporting and changing firmware
@@ -77,15 +78,14 @@ scales still require visual verification; the screenshot does not cover them.
 ## Persist across login
 
 The Arch package installs a root-owned writer at
-`/usr/lib/lumeshell/lumeshell-cpu-boost`, its Polkit rule, and the globally
-available `lumeshell-cpu-boost-restore.service`. The helper accepts only `on`
-or `off` and writes only the kernel's boost attribute. Its Polkit rule permits
-active local sessions to run only that fixed helper; it grants no general
-shell or sysfs access. The package enables the restore unit for user logins. On first
-install, the saved preference defaults to boost off; an existing preference
-is preserved. At each later login, the service reapplies that preference. If
-the hardware exposes no supported interface, it leaves the kernel setting
-alone.
+`/usr/lib/lumeshell/lumeshell-cpu-boost`, its Polkit rule, and the
+`lumeshell-cpu-boost-restore.service` user unit. All power automations remain
+**disabled by default** on fresh installations: the package neither forces CPU
+boost off nor enables restore units automatically. When enabled by explicit
+opt-in from `:tela` / `:energia`, toggling CPU boost writes `~/.config/lume-shell/power/cpu-boost.json`
+and enables `lumeshell-cpu-boost-restore.service`. The Polkit rule limits
+passwordless execution to active local sessions in `wheel`/`sudo` running only
+that allowlisted binary.
 
 To remove the integration, uninstall the package. For a source checkout,
 remove the package-owned system unit and helpers explicitly:
@@ -132,13 +132,18 @@ full-charge mode); 100 requires external power. It writes only the battery's
 kernel-exposed start/end threshold files. Hardware without those sysfs controls
 has no charge-limit action.
 
-The system unit `lumeshell-power-source-policy.service` watches udev power
-supply events. On AC it selects `balanced`; on battery it selects
-`power-saver`, while keeping `deep` sleep active when supported by the kernel so
-lid-close suspend stays reliable on AC as well. If the charge limit is at 100% when AC is unplugged,
-it restores 75/80 automatically. It performs the same source selection at
-startup, so it also recovers when the machine boots on battery. A manually
-selected PPD profile stays in effect until the power source changes.
+The system unit `lumeshell-power-source-policy.service` is disabled by default
+and only runs when at least one system automation is enabled by the user in
+`:tela` / `:energia` (stored in `/etc/lume-shell/power-policy.json`):
+
+- AC/battery profile switching (`balanced` on AC, `power-saver` on battery)
+- ThinkPad 75/80% battery charge-threshold restoration on unplug
+- Opt-in `deep` sleep preference (never touched unless explicitly enabled; restored on disable or uninstall when still active)
+
+While running, conflicting third-party managers (`tlp`, `auto-cpufreq`,
+`tuned`, `tuned-ppd`) are detected and warned in the UI without ever disabling
+their services. A manually selected PPD profile stays in effect until the
+enabled AC/battery automation sees a power source change.
 
 ### Ultra Eco (`extra-low-power`)
 

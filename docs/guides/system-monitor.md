@@ -13,7 +13,7 @@ theme-tinted vector icons identify CPU, memory, temperature, and fan. Its four
 metric rows share the same geometry and hierarchy; the small usage bars and
 running-fan animation remain domain-specific. The CPU pill is mounted in the
 bar and its popup remains reachable from Quick Settings.
-The pill polls `scripts/system-usage.py` every 2 seconds while the bar is
+The pill queries `scripts/session-daemon.sh usage` (backed by `lumeshell-session`) every 2 seconds while the bar is
 mounted (every 1.5 seconds while the details popup is open). CPU load becomes
 available after the second sample because it is calculated from counter deltas.
 The bar indicator renders a chubby theme-tinted animated cat
@@ -25,7 +25,7 @@ yellow from 70%, and red from 90%; its tooltip gives the exact percentage and
 label, while the popup shows the other metrics.
 
 The calendar dashboard keeps its holiday pills and does not start telemetry
-polling. `scripts/hardware-sensors.py` discovers temperature and fan sensors in
+polling. `scripts/session-daemon.sh sensors` (`lumeshell-session`) discovers temperature and fan sensors in
 one pass and polls only while the details popup is open. FileView reads a known
 file path, while these sensor paths require runtime discovery across hwmon and
 thermal-zone directories, so that discovery stays in the testable helper. On

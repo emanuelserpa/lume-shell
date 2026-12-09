@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch validation dependencies
+        run: |
+          pacman -Syu --needed --noconfirm \
+            git python python-requests python-pillow sqlite qt6-declarative rust dbus
+          cargo fetch --locked --manifest-path system/lumeshell-session/Cargo.toml
+
+      - name: Run offline validation suite
+        env:
+          CI: "true"
+        run: ./scripts/validate.sh --offline --skip-qmllint

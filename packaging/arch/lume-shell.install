@@ -15,6 +15,7 @@ _remove_lumeshell_system_integrations() {
   fi
   systemctl disable --now lumeshell-power-source-policy.service >/dev/null 2>&1 || true
   systemctl --global disable lumeshell-cpu-boost-restore.service >/dev/null 2>&1 || true
+  rmdir /etc/lume-shell >/dev/null 2>&1 || true
   systemctl daemon-reload
 }
 
@@ -37,7 +38,9 @@ EOF
 
 post_upgrade() {
   _migrate_legacy_power_units
-  if systemctl is-active --quiet lumeshell-power-source-policy.service >/dev/null 2>&1; then
+  if [ ! -f /etc/lume-shell/power-policy.json ]; then
+    systemctl disable --now lumeshell-power-source-policy.service >/dev/null 2>&1 || true
+  elif systemctl is-active --quiet lumeshell-power-source-policy.service >/dev/null 2>&1; then
     systemctl try-restart lumeshell-power-source-policy.service >/dev/null 2>&1 || true
   fi
 }

@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::env;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 const SYS_POWER_SUPPLY: &str = "/sys/class/power_supply";
 const MEM_SLEEP_PATH: &str = "/sys/power/mem_sleep";
@@ -271,6 +273,65 @@ pub fn apply_power_source_policy(
     }
 }
 
+fn run_cmd_timeout(program: &str, args: &[&str], timeout: Duration) -> Result<(i32, String), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Falha ao executar {program}: {e}"))?;
+
+    let stderr_reader = child.stderr.take().map(|mut err_pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = err_pipe.by_ref().take(8192).read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).trim().to_string()
+        })
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Ok(st),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(format!(
+                        "{program} excedeu o tempo limite de {}s.",
+                        timeout.as_secs()
+                    ));
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(format!("Falha ao aguardar {program}: {e}"));
+            }
+        }
+    };
+
+    let stderr_text = stderr_reader
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    let st = status?;
+    Ok((st.code().unwrap_or(1), stderr_text))
+}
+
+fn run_systemctl_system(args: &[&str]) -> Result<(), String> {
+    let (code, stderr) = run_cmd_timeout("/usr/bin/systemctl", args, Duration::from_secs(10))?;
+    if code == 0 {
+        Ok(())
+    } else if !stderr.is_empty() {
+        Err(stderr)
+    } else {
+        Err(format!("systemctl {:?} falhou (código {code}).", args))
+    }
+}
+
 pub fn set_policy_at(
     policy_path: &Path,
     mem_sleep_path: &Path,
@@ -281,7 +342,35 @@ pub fn set_policy_at(
     current_ac: bool,
     manage_systemd: bool,
 ) -> Result<SystemPowerPolicy, String> {
+    set_policy_with(
+        policy_path,
+        mem_sleep_path,
+        supply_dir,
+        ac_switch,
+        charge80,
+        deep_sleep,
+        current_ac,
+        manage_systemd,
+        &run_systemctl_system,
+    )
+}
+
+pub fn set_policy_with(
+    policy_path: &Path,
+    mem_sleep_path: &Path,
+    supply_dir: &Path,
+    ac_switch: bool,
+    charge80: bool,
+    deep_sleep: bool,
+    current_ac: bool,
+    manage_systemd: bool,
+    systemd_runner: &dyn Fn(&[&str]) -> Result<(), String>,
+) -> Result<SystemPowerPolicy, String> {
+    let prior_file = fs::read(policy_path).ok();
     let existing = load_system_policy(policy_path);
+    let mem_before_raw = fs::read_to_string(mem_sleep_path).ok();
+    let active_mem_before = mem_before_raw.as_deref().and_then(active_sleep_mode);
+
     let mut next = SystemPowerPolicy {
         version: 1,
         ac_profile_switch: ac_switch,
@@ -290,34 +379,54 @@ pub fn set_policy_at(
         previous_mem_sleep: existing.previous_mem_sleep.clone(),
     };
 
+    let mut wrote_mem_sleep = false;
     if deep_sleep && !existing.prefer_deep_sleep {
-        if let Ok(supported) = fs::read_to_string(mem_sleep_path) {
+        if let Some(ref supported) = mem_before_raw {
             if next.previous_mem_sleep.is_none() {
-                if let Some(prev) = active_sleep_mode(&supported) {
+                if let Some(prev) = active_sleep_mode(supported) {
                     if prev != "deep" {
                         next.previous_mem_sleep = Some(prev);
                     }
                 }
             }
-            if supports_sleep_mode(&supported, "deep") {
+            if supports_sleep_mode(supported, "deep") && active_mem_before.as_deref() != Some("deep") {
                 fs::write(mem_sleep_path, "deep").map_err(|e| e.to_string())?;
+                wrote_mem_sleep = true;
             }
         }
     } else if !deep_sleep && existing.prefer_deep_sleep {
         if let Some(ref prev) = existing.previous_mem_sleep {
-            if let Ok(supported) = fs::read_to_string(mem_sleep_path) {
-                if supports_sleep_mode(&supported, prev) {
-                    let _ = fs::write(mem_sleep_path, prev);
+            if let Some(ref supported) = mem_before_raw {
+                if active_mem_before.as_deref() == Some("deep") && supports_sleep_mode(supported, prev) {
+                    fs::write(mem_sleep_path, prev).map_err(|e| e.to_string())?;
+                    wrote_mem_sleep = true;
                 }
             }
         }
         next.previous_mem_sleep = None;
     }
 
-    save_system_policy(policy_path, &next)?;
+    let rollback = |restore_mem: bool| {
+        if let Some(ref bytes) = prior_file {
+            if let Some(parent) = policy_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(policy_path, bytes);
+        } else {
+            let _ = fs::remove_file(policy_path);
+        }
+        if restore_mem {
+            if let (Some(ref prev_mode), Some(ref supported)) = (&active_mem_before, &mem_before_raw) {
+                if supports_sleep_mode(supported, prev_mode) {
+                    let _ = fs::write(mem_sleep_path, prev_mode);
+                }
+            }
+        }
+    };
 
-    if charge80 && !current_ac {
-        let _ = restore_eco_if_needed(supply_dir, false);
+    if let Err(err) = save_system_policy(policy_path, &next) {
+        rollback(wrote_mem_sleep);
+        return Err(err);
     }
 
     if manage_systemd {
@@ -328,20 +437,20 @@ pub fn set_policy_at(
         } else {
             &["disable", "--now", POLICY_SERVICE]
         };
-        let _ = Command::new("/usr/bin/systemctl")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if any_enabled {
-            let _ = Command::new("/usr/bin/systemctl")
-                .args(["restart", POLICY_SERVICE])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+        if let Err(err) = systemd_runner(args) {
+            rollback(wrote_mem_sleep);
+            return Err(err);
         }
+        if any_enabled {
+            if let Err(err) = systemd_runner(&["restart", POLICY_SERVICE]) {
+                rollback(wrote_mem_sleep);
+                return Err(err);
+            }
+        }
+    }
+
+    if charge80 && !current_ac {
+        let _ = restore_eco_if_needed(supply_dir, false);
     }
 
     Ok(next)
@@ -355,13 +464,18 @@ pub fn reset_policy_at(policy_path: &Path, mem_sleep_path: &Path) -> Result<(), 
     if existing.prefer_deep_sleep {
         if let Some(ref prev) = existing.previous_mem_sleep {
             if let Ok(supported) = fs::read_to_string(mem_sleep_path) {
-                if supports_sleep_mode(&supported, prev) {
+                if active_sleep_mode(&supported).as_deref() == Some("deep")
+                    && supports_sleep_mode(&supported, prev)
+                {
                     let _ = fs::write(mem_sleep_path, prev);
                 }
             }
         }
     }
     let _ = fs::remove_file(policy_path);
+    if let Some(parent) = policy_path.parent() {
+        let _ = fs::remove_dir(parent);
+    }
     Ok(())
 }
 
@@ -511,23 +625,22 @@ pub fn run_charge_limit_cli(args: &[String]) -> ExitCode {
 
 fn systemctl_unit_enabled_or_active(unit: &str) -> bool {
     for sub in ["is-active", "is-enabled"] {
-        if let Ok(st) = Command::new("/usr/bin/systemctl")
-            .args([sub, "--quiet", unit])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+        if let Ok((0, _)) =
+            run_cmd_timeout("/usr/bin/systemctl", &[sub, "--quiet", unit], Duration::from_secs(2))
         {
-            if st.success() {
-                return true;
-            }
+            return true;
         }
     }
     false
 }
 
 fn detect_conflict_service() -> Option<&'static str> {
-    for unit in ["tlp.service", "auto-cpufreq.service"] {
+    for unit in [
+        "tlp.service",
+        "auto-cpufreq.service",
+        "tuned.service",
+        "tuned-ppd.service",
+    ] {
         if systemctl_unit_enabled_or_active(unit) {
             return Some(unit);
         }
@@ -543,14 +656,14 @@ pub fn policy_status_json() -> String {
     let mem_sleep_active = active_sleep_mode(&mem_sleep_raw).unwrap_or_default();
     let charge_limit_supported = !battery_end_threshold_paths(Path::new(SYS_POWER_SUPPLY)).is_empty();
     let conflict = detect_conflict_service();
-    let service_active = Command::new("/usr/bin/systemctl")
-        .args(["is-active", "--quiet", POLICY_SERVICE])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let service_active = matches!(
+        run_cmd_timeout(
+            "/usr/bin/systemctl",
+            &["is-active", "--quiet", POLICY_SERVICE],
+            Duration::from_secs(2),
+        ),
+        Ok((0, _))
+    );
 
     json!({
         "ok": true,
@@ -602,6 +715,8 @@ pub fn set_user_automations(args: &[String]) -> (String, i32) {
         restore_cpu_boost_on_login: boost_login,
     };
     let path = user_automations_path();
+    let prev_file = fs::read(&path).ok();
+    let prev_cfg = load_user_automations(&path);
     let encoded = match serde_json::to_string_pretty(&cfg) {
         Ok(s) => s + "\n",
         Err(e) => {
@@ -618,13 +733,36 @@ pub fn set_user_automations(args: &[String]) -> (String, i32) {
         );
     }
 
-    let unit_action = if boost_login { "enable" } else { "disable" };
-    let _ = Command::new("/usr/bin/systemctl")
-        .args(["--user", unit_action, BOOST_USER_SERVICE])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if boost_login != prev_cfg.restore_cpu_boost_on_login {
+        let unit_action = if boost_login { "enable" } else { "disable" };
+        let res = run_cmd_timeout(
+            "/usr/bin/systemctl",
+            &["--user", unit_action, BOOST_USER_SERVICE],
+            Duration::from_secs(8),
+        );
+        let failed = match res {
+            Ok((0, _)) => None,
+            Ok((code, stderr)) => Some(if stderr.is_empty() {
+                format!(
+                    "systemctl --user {unit_action} {BOOST_USER_SERVICE} falhou (código {code})."
+                )
+            } else {
+                stderr
+            }),
+            Err(err) => Some(err),
+        };
+        if let Some(err_msg) = failed {
+            if let Some(bytes) = prev_file {
+                let _ = paths::write_atomic_private(&path, &bytes);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
+            return (
+                json!({ "ok": false, "version": 1, "error": err_msg }).to_string(),
+                1,
+            );
+        }
+    }
 
     (policy_status_json(), 0)
 }
@@ -673,10 +811,12 @@ pub fn set_system_policy_via_helper(args: &[String]) -> (String, i32) {
     let c80_s = if c80 { "1" } else { "0" };
     let deep_s = if deep { "1" } else { "0" };
 
-    let status = if unsafe { geteuid() } == 0 {
-        Command::new(CHARGE_LIMIT_BIN)
-            .args(["set-policy", ac_s, c80_s, deep_s])
-            .status()
+    let outcome = if unsafe { geteuid() } == 0 {
+        run_cmd_timeout(
+            CHARGE_LIMIT_BIN,
+            &["set-policy", ac_s, c80_s, deep_s],
+            Duration::from_secs(15),
+        )
     } else {
         let Some(pkexec) = paths::which("pkexec") else {
             return (
@@ -689,18 +829,38 @@ pub fn set_system_policy_via_helper(args: &[String]) -> (String, i32) {
                 1,
             );
         };
-        Command::new(pkexec)
-            .args([CHARGE_LIMIT_BIN, "set-policy", ac_s, c80_s, deep_s])
-            .status()
+        run_cmd_timeout(
+            &pkexec.to_string_lossy(),
+            &[CHARGE_LIMIT_BIN, "set-policy", ac_s, c80_s, deep_s],
+            Duration::from_secs(90),
+        )
     };
 
-    match status {
-        Ok(st) if st.success() => (policy_status_json(), 0),
-        _ => (
+    match outcome {
+        Ok((0, _)) => (policy_status_json(), 0),
+        Ok((code, stderr)) => {
+            let msg = if (code == 126 || code == 127) && stderr.is_empty() {
+                "A alteração da política de energia foi cancelada ou recusada.".to_string()
+            } else if !stderr.is_empty() {
+                stderr
+            } else {
+                format!("Falha ao atualizar a política de energia (código {code}).")
+            };
+            (
+                json!({
+                    "ok": false,
+                    "version": 1,
+                    "error": msg
+                })
+                .to_string(),
+                1,
+            )
+        }
+        Err(err) => (
             json!({
                 "ok": false,
                 "version": 1,
-                "error": "A alteração da política de energia foi cancelada ou recusada."
+                "error": err
             })
             .to_string(),
             1,
@@ -888,5 +1048,91 @@ mod tests {
         assert_eq!(fs::read_to_string(&mem_sleep).unwrap(), "s2idle");
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn disabling_deep_sleep_and_reset_do_not_overwrite_external_mem_sleep() {
+        let root = temp_dir("extsleep");
+        let policy_dir = root.join("etc-lume-shell");
+        let policy_path = policy_dir.join("power-policy.json");
+        let mem_sleep = root.join("mem_sleep");
+        let supply = root.join("power_supply");
+        fs::create_dir_all(&supply).unwrap();
+        fs::write(&mem_sleep, "[s2idle] deep\n").unwrap();
+
+        set_policy_at(&policy_path, &mem_sleep, &supply, false, false, true, true, false).unwrap();
+        assert_eq!(fs::read_to_string(&mem_sleep).unwrap(), "deep");
+
+        // External tool switched active sleep mode back to s2idle.
+        fs::write(&mem_sleep, "[s2idle] deep\n").unwrap();
+        set_policy_at(&policy_path, &mem_sleep, &supply, false, false, false, true, false).unwrap();
+        assert_eq!(fs::read_to_string(&mem_sleep).unwrap(), "[s2idle] deep\n");
+
+        // Re-enable deep sleep and simulate uninstall reset after external change away from deep.
+        set_policy_at(&policy_path, &mem_sleep, &supply, false, false, true, true, false).unwrap();
+        fs::write(&mem_sleep, "[s2idle] deep\n").unwrap();
+        reset_policy_at(&policy_path, &mem_sleep).unwrap();
+        assert_eq!(fs::read_to_string(&mem_sleep).unwrap(), "[s2idle] deep\n");
+        assert!(!policy_path.exists());
+        assert!(!policy_dir.exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn set_policy_rolls_back_config_and_mem_sleep_when_systemd_fails() {
+        let root = temp_dir("rollback");
+        let policy_path = root.join("power-policy.json");
+        let mem_sleep = root.join("mem_sleep");
+        let supply = root.join("power_supply");
+        fs::create_dir_all(&supply).unwrap();
+        fs::write(&mem_sleep, "[s2idle] deep\n").unwrap();
+
+        let err = set_policy_with(
+            &policy_path,
+            &mem_sleep,
+            &supply,
+            true,
+            true,
+            true,
+            true,
+            true,
+            &|_| Err("mock systemd failure".to_string()),
+        )
+        .unwrap_err();
+        assert!(err.contains("mock systemd failure"));
+        assert!(!policy_path.exists());
+        assert_eq!(fs::read_to_string(&mem_sleep).unwrap(), "s2idle");
+
+        // Now verify rollback restores a previously saved valid policy instead of deleting it.
+        set_policy_at(&policy_path, &mem_sleep, &supply, true, false, false, true, false).unwrap();
+        let err2 = set_policy_with(
+            &policy_path,
+            &mem_sleep,
+            &supply,
+            true,
+            true,
+            true,
+            true,
+            true,
+            &|_| Err("mock restart failure".to_string()),
+        )
+        .unwrap_err();
+        assert!(err2.contains("mock restart failure"));
+        let restored = load_system_policy(&policy_path);
+        assert!(restored.ac_profile_switch);
+        assert!(!restored.restore_charge_limit_80);
+        assert!(!restored.prefer_deep_sleep);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn run_cmd_timeout_terminates_hung_process() {
+        let start = Instant::now();
+        let err = run_cmd_timeout("/bin/sh", &["-c", "sleep 5"], Duration::from_millis(120))
+            .unwrap_err();
+        assert!(err.contains("excedeu o tempo limite"));
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 }

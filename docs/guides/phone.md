@@ -8,8 +8,7 @@ and Quickshell only provides the bar pill + popup.
 
 - `bar/Phone.qml` — pill, polling, action runner.
 - `bar/PhonePopup.qml` — shared popup header, device list, ping/ring/pair, share text/file.
-- `scripts/kdeconnect-status.py` — `kdeconnect-cli -l` + `-a --id-only`,
-  best-effort battery via `gdbus` (`org.kde.kdeconnect.device.battery`).
+- `scripts/session-daemon.sh kdeconnect-status` (`lumeshell-session`) — KDE Connect session D-Bus device & battery status,
 - `scripts/kdeconnect-action.py` — refresh/ping/ring/pair/unpair/share-text/share.
 - Both scripts use `scripts/command_utils.py` for consistent timeouts and
   subprocess error results.
