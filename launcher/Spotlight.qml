@@ -137,7 +137,10 @@ PanelWindow {
                 : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
                 : themePane.kbZone === "variant" ? "Aplicar variante"
                 : themePane.kbZone === "colors" ? "Aplicar cor"
-                : themePane.kbZone === "glass" ? "Restaurar vidro padrão"
+                : themePane.kbZone === "glass" ? "Restaurar transparência padrão"
+                : themePane.kbZone === "barLayout" ? "Mover módulo / Shift+◀▶"
+                : themePane.kbZone === "wsSlots" ? "Selecionar / Shift+◀▶ mover"
+                : themePane.kbZone === "wsIcons" ? "Aplicar ícone"
                 : "Aplicar papel de parede"
         }
         const a = actionRegistry.primaryAction(root.selectedResult)
@@ -161,7 +164,13 @@ PanelWindow {
         if (themePane.kbZone === "colors")
             return "Aplicar tom"
         if (themePane.kbZone === "glass")
-            return "Restaurar vidro padrão"
+            return "Restaurar transparência padrão"
+        if (themePane.kbZone === "barLayout")
+            return "Alternar zona / Shift+◀▶ mover"
+        if (themePane.kbZone === "wsSlots")
+            return "Selecionar / Shift+◀▶ mover"
+        if (themePane.kbZone === "wsIcons")
+            return "Aplicar ícone"
         return "Aplicar paleta"
     }
     readonly property string actionBarSecondary: {
@@ -237,6 +246,8 @@ PanelWindow {
         function actions(): void { root.openWithPrefix(":") }
         function theme(): void { root.openWithPrefix(":tema ") }
         function config(): void { root.openWithPrefix(":tema ") }
+        function bar(): void { root.openWithPrefix(":barra ") }
+        function workspaces(): void { root.openWithPrefix(":barra ") }
         function emoji(): void { root.openWithPrefix(";") }
         function kill(): void { root.openWithPrefix("!") }
         function windows(): void { root.openWithPrefix("~") }
@@ -819,7 +830,7 @@ PanelWindow {
             event.accepted = true
         } else if (root.themeMode && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
             if (themePane.kbZone === "studioTab")
-                themePane.switchStudioSection()
+                themePane.switchStudioSection("", event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "galleryTab")
                 themePane.toggleGalleryTab()
             else if (themePane.kbZone === "onlineFilter")
@@ -834,6 +845,12 @@ PanelWindow {
                 themePane.variantMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "actions")
                 themePane.colorActionMove(event.key === Qt.Key_Right ? 1 : -1)
+            else if (themePane.kbZone === "barLayout")
+                themePane.barLayoutMove(event.key === Qt.Key_Right ? 1 : -1, Boolean(event.modifiers & Qt.ShiftModifier))
+            else if (themePane.kbZone === "wsSlots")
+                themePane.wsSlotMove(event.key === Qt.Key_Right ? 1 : -1, Boolean(event.modifiers & Qt.ShiftModifier))
+            else if (themePane.kbZone === "wsIcons")
+                themePane.wsIconMove(event.key === Qt.Key_Right ? 1 : -1, 0)
             else if (themePane.kbZone === "catalog")
                 themePane.catMove(event.key === Qt.Key_Right ? 1 : -1, 0)
             else
@@ -855,6 +872,12 @@ PanelWindow {
                     themePane.variantMove(1)
                 else if (themePane.kbZone === "actions")
                     themePane.colorActionMove(1)
+                else if (themePane.kbZone === "barLayout")
+                    themePane.barLayoutMove(1, Boolean(event.modifiers & Qt.ShiftModifier))
+                else if (themePane.kbZone === "wsSlots")
+                    themePane.wsSlotMove(1, Boolean(event.modifiers & Qt.ShiftModifier))
+                else if (themePane.kbZone === "wsIcons")
+                    themePane.wsIconMove(0, 1)
                 else if (themePane.kbZone === "catalog")
                     themePane.catMove(0, 1)
                 else
@@ -870,7 +893,7 @@ PanelWindow {
         } else if (event.key === Qt.Key_Up) {
             if (root.themeMode) {
                 if (themePane.kbZone === "studioTab")
-                    themePane.switchStudioSection()
+                    themePane.switchStudioSection("", -1)
                 else if (themePane.kbZone === "galleryTab")
                     themePane.toggleGalleryTab()
                 else if (themePane.kbZone === "onlineFilter")
@@ -885,6 +908,12 @@ PanelWindow {
                     themePane.variantMove(-1)
                 else if (themePane.kbZone === "actions")
                     themePane.colorActionMove(-1)
+                else if (themePane.kbZone === "barLayout")
+                    themePane.barLayoutMove(-1, Boolean(event.modifiers & Qt.ShiftModifier))
+                else if (themePane.kbZone === "wsSlots")
+                    themePane.wsSlotMove(-1, Boolean(event.modifiers & Qt.ShiftModifier))
+                else if (themePane.kbZone === "wsIcons")
+                    themePane.wsIconMove(0, -1)
                 else if (themePane.kbZone === "catalog")
                     themePane.catMove(0, -1)
                 else
@@ -948,7 +977,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass"].includes(themePane.kbZone))
+                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass", "barLayout", "wsSlots", "wsIcons"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()

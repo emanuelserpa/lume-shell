@@ -74,11 +74,11 @@ echo -e "\n${BOLD}[3/4] Checking required typography...${RESET}"
 if command -v fc-list >/dev/null 2>&1; then
     has_noto=false
     has_mono=false
-    if fc-list : family | grep -i "Noto Sans" >/dev/null 2>&1; then
+    if fc-list : family | grep -iE "Adwaita Sans|Noto Sans" >/dev/null 2>&1; then
         has_noto=true
-        echo -e "  ${GREEN}✓${RESET} Primary UI font found: Noto Sans"
+        echo -e "  ${GREEN}✓${RESET} Primary UI font found (Adwaita Sans / Noto Sans)"
     else
-        echo -e "  ${RED}✗${RESET} Primary UI font missing: Noto Sans"
+        echo -e "  ${RED}✗${RESET} Primary UI font missing (expected Adwaita Sans or Noto Sans)"
         FAIL_COUNT=$((FAIL_COUNT + 1))
     fi
 

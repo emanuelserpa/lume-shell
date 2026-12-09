@@ -33,9 +33,9 @@ QtObject {
     }
     readonly property real backgroundAlpha: {
         const base = root.requestedGlassAlpha
-        // Keep all shell surfaces translucent enough for compositor blur to
-        // read as frosted glass, while leaving a solid floor on no-blur labwc.
-        return root.labwcSession ? Math.min(1.0, Math.max(base, 0.92)) : Math.min(base, 0.68)
+        // Keep all shell surfaces within readable bounds on blur compositors,
+        // while leaving a solid floor on no-blur labwc.
+        return root.labwcSession ? Math.min(1.0, Math.max(base, 0.92)) : Math.max(0.35, Math.min(base, 0.90))
     }
     readonly property color backgroundOpaque: palette.backgroundOpaque ?? (isLight ? "#eff1f5" : "#1e1e2e")
     readonly property color background: Qt.rgba(backgroundOpaque.r, backgroundOpaque.g, backgroundOpaque.b, backgroundAlpha)
@@ -232,11 +232,11 @@ QtObject {
         ? Qt.rgba(grey.r, grey.g, grey.b, 0.50)
         : Qt.rgba(grey.r, grey.g, grey.b, 0.55)
 
-    // Mixed text + icons: keep proportional spacing with proportional spacing.
-    readonly property string fontFamily: "Noto Sans"
+    // Mixed text + icons: keep proportional spacing across bar and popups.
+    readonly property string fontFamily: "Adwaita Sans"
     readonly property string nerdFontFamily: "Noto Sans Nerd Font"
-    // Pure icon labels can use the symbol font directly.
-    readonly property string iconFontFamily: "Symbols Nerd Font"
+    // Pure icon labels resolve cleanly via the bundled Nerd Font family.
+    readonly property string iconFontFamily: "Noto Sans Nerd Font"
     readonly property string monoFontFamily: "JetBrainsMono Nerd Font"
     readonly property string emojiFontFamily: "Noto Color Emoji"
 
@@ -296,12 +296,12 @@ QtObject {
         "hero": 20
     })
     readonly property var typeTokens: ({
-        "caption": 8,
-        "meta": 9,
-        "body": 10,
-        "subtitle": 11,
-        "bodyEmphasis": 12,
-        "title": 13,
+        "caption": 9,
+        "meta": 10,
+        "body": 11,
+        "subtitle": 12,
+        "bodyEmphasis": 13,
+        "title": 14,
         "titleMedium": 14,
         "titleLarge": 15,
         "heading": 16,
@@ -312,10 +312,10 @@ QtObject {
 
     // Spotlight type scale: query, title, body, label and compact keycap.
     readonly property int spotlightQueryFontSize: 18
-    readonly property int spotlightTitleFontSize: 13
-    readonly property int spotlightBodyFontSize: 11
-    readonly property int spotlightLabelFontSize: 10
-    readonly property int spotlightKeycapFontSize: 9
+    readonly property int spotlightTitleFontSize: 14
+    readonly property int spotlightBodyFontSize: 12
+    readonly property int spotlightLabelFontSize: 11
+    readonly property int spotlightKeycapFontSize: 10
     readonly property int spotlightHintFontSize: 15
 
     // Spotlight icon hierarchy shared by search modes, results, and details.
@@ -329,11 +329,11 @@ QtObject {
     })
 
     // Shared scale for the weather, calendar, and controls dashboard cards.
-    readonly property int dashboardHeadingFontSize: 14
-    readonly property int dashboardTitleFontSize: 12
-    readonly property int dashboardBodyFontSize: 11
-    readonly property int dashboardLabelFontSize: 10
-    readonly property int dashboardMetaFontSize: 10
+    readonly property int dashboardHeadingFontSize: 15
+    readonly property int dashboardTitleFontSize: 13
+    readonly property int dashboardBodyFontSize: 12
+    readonly property int dashboardLabelFontSize: 11
+    readonly property int dashboardMetaFontSize: 11
     readonly property int dashboardHeroFontSize: 30
     readonly property int dashboardMetricFontSize: 16
     readonly property int dashboardCompactMetricFontSize: 13

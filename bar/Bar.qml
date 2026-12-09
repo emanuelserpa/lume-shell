@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -72,41 +74,35 @@ PanelWindow {
             }
         }
 
-        BarIslandSurface { theme: barTheme; target: leftIsland; visible: barTheme.barStyleSpec.usesIslands }
-        BarIslandSurface { theme: barTheme; target: submapIslandSlot; visible: barTheme.barStyleSpec.usesIslands && submapWidget.visible }
-        BarIslandSurface { theme: barTheme; target: centerCluster; visible: barTheme.barStyleSpec.usesIslands }
-        BarIslandSurface { theme: barTheme; target: mediaIslandSlot; visible: barTheme.barStyleSpec.usesIslands && mediaIsland.visible }
-        BarIslandSurface { theme: barTheme; target: statusIslandSlot; visible: barTheme.barStyleSpec.usesIslands && statusIslandSlot.islandVisible }
-        BarIslandSurface { theme: barTheme; target: rightIsland; visible: barTheme.barStyleSpec.usesIslands }
+        BarIslandSurface {
+            theme: barTheme
+            target: submapIslandSlot
+            visible: barTheme.barStyleSpec.usesIslands && submapWidget.visible
+        }
 
-        Row {
+        BarZoneCluster {
             id: leftIsland
+            theme: barTheme
+            screen: root.screen
+            panelWindow: root
+            launcherController: root.launcherController
+            zoneId: "left"
+            moduleIds: BarPreferenceState.layout.left
             anchors.left: parent.left
-            anchors.leftMargin: barTheme.spacingTokens.md
+            anchors.leftMargin: barTheme.barStyleSpec.usesIslands
+                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
+                : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
-            spacing: barTheme.barIslandSpacing
-
-            StartButton {
-                theme: barTheme
-                plain: true
-                launcherController: root.launcherController
-            }
-
-            // Breathing room so workspace 1 is not hit by mistake.
-            Item { width: barTheme.spacingTokens.xsPlus; height: 1 }
-
-            Workspaces {
-                theme: barTheme
-                screen: root.screen
-                plain: true
-            }
-
         }
 
         Item {
             id: submapIslandSlot
             anchors.left: leftIsland.right
-            anchors.leftMargin: barTheme.barIslandPadding * 2 + barTheme.spacingTokens.xs
+            anchors.leftMargin: leftIsland.hasVisibleModules
+                ? (barTheme.barStyleSpec.usesIslands
+                   ? barTheme.barIslandPadding + barTheme.spacingTokens.sm
+                   : barTheme.spacingTokens.sm)
+                : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
             implicitWidth: submapWidget.visible ? submapWidget.implicitWidth : 0
             width: implicitWidth
@@ -120,104 +116,30 @@ PanelWindow {
             }
         }
 
-        Row {
+        BarZoneCluster {
             id: centerCluster
+            theme: barTheme
+            screen: root.screen
+            panelWindow: root
+            launcherController: root.launcherController
+            zoneId: "center"
+            moduleIds: BarPreferenceState.layout.center
             anchors.centerIn: parent
-            spacing: barTheme.spacingTokens.smPlus
-            width: implicitWidth
-
-            Weather {
-                theme: barTheme
-                plain: true
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "·"
-                color: barTheme.grey
-                opacity: 0.75
-                font.family: barTheme.fontFamily
-                font.pixelSize: barTheme.typeTokens.bodyEmphasis
-            }
-
-            Clock {
-                theme: barTheme
-                plain: true
-                anchors.verticalCenter: parent.verticalCenter
-            }
         }
 
-        Item {
-            id: statusIslandSlot
-            readonly property int islandGap: barTheme.barIslandPadding * 2 + barTheme.spacingTokens.xs
-            readonly property int availableSpan: Math.max(
-                0,
-                Math.floor(rightIsland.x - (centerCluster.x + centerCluster.width) - islandGap * 2)
-            )
-            readonly property bool islandVisible: statusIsland.hasActiveIndicators
-                                                  && availableSpan >= statusIsland.implicitWidth
-            anchors.right: rightIsland.left
-            anchors.rightMargin: islandVisible ? islandGap : 0
-            anchors.verticalCenter: parent.verticalCenter
-            implicitWidth: islandVisible ? statusIsland.implicitWidth : 0
-            width: implicitWidth
-            height: barTheme.barIslandHeight
-            visible: islandVisible
-
-            StatusIsland {
-                id: statusIsland
-                anchors.centerIn: parent
-                theme: barTheme
-            }
-        }
-
-        Item {
-            id: mediaIslandSlot
-            readonly property int symmetricGap: barTheme.spacingTokens.md
-            anchors.left: centerCluster.right
-            anchors.right: statusIslandSlot.islandVisible ? statusIslandSlot.left : rightIsland.left
-            anchors.leftMargin: symmetricGap
-            anchors.rightMargin: statusIslandSlot.islandVisible ? statusIslandSlot.islandGap : symmetricGap
-            anchors.verticalCenter: parent.verticalCenter
-            implicitWidth: mediaIsland.implicitWidth
-            implicitHeight: barTheme.barIslandHeight
-
-            MediaIsland {
-                id: mediaIsland
-                anchors.centerIn: parent
-                theme: barTheme
-                visible: mediaIsland.spotifyPlayer !== null && parent.width >= implicitWidth
-            }
-        }
-
-        Row {
+        BarZoneCluster {
             id: rightIsland
+            theme: barTheme
+            screen: root.screen
+            panelWindow: root
+            launcherController: root.launcherController
+            zoneId: "right"
+            moduleIds: BarPreferenceState.layout.right
             anchors.right: parent.right
-            anchors.rightMargin: barTheme.spacingTokens.md
+            anchors.rightMargin: barTheme.barStyleSpec.usesIslands
+                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
+                : barTheme.spacingTokens.md
             anchors.verticalCenter: parent.verticalCenter
-            spacing: barTheme.spacingTokens.xsPlus
-
-            Tray {
-                theme: barTheme
-                panelWindow: root
-                plain: true
-            }
-
-            Item {
-                width: barTheme.spacingTokens.md
-                height: 1
-            }
-
-            Network { theme: barTheme; plain: true }
-            Bluetooth { theme: barTheme; plain: true }
-            Printer { theme: barTheme; plain: true }
-            SystemMonitor { theme: barTheme; plain: true }
-            UpdateControl { theme: barTheme; plain: true }
-            Battery { theme: barTheme; plain: true }
-            Audio { theme: barTheme; plain: true }
-            NotificationControl { theme: barTheme; plain: true }
-
         }
 
         DisplayProjectionPopup {

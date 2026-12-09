@@ -10,6 +10,12 @@ Item {
     property bool plain: true
     property bool active: dashboardPopup.visible
 
+    readonly property var clockCfg: BarPreferenceState.clock
+    readonly property string dateText: clockCfg.showDate
+        ? BarPreferenceState.formatClockDate(clock.date)
+        : ""
+    readonly property string timeText: Qt.formatDateTime(clock.date, BarPreferenceState.clockTimePattern())
+
     signal toggleDashboardRequested()
 
     implicitWidth: pill.implicitWidth
@@ -17,7 +23,7 @@ Item {
 
     SystemClock {
         id: clock
-        precision: SystemClock.Minutes
+        precision: root.clockCfg.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 
     // SystemClock sleeps until the next minute boundary on the monotonic
@@ -27,7 +33,7 @@ Item {
     Timer {
         interval: 20000
         repeat: true
-        running: true
+        running: !root.clockCfg.showSeconds
         onTriggered: {
             clock.enabled = false
             clock.enabled = true
@@ -57,6 +63,7 @@ Item {
             anchors.centerIn: parent
             spacing: root.theme.spacingTokens.xs
             TablerIcon {
+                visible: root.clockCfg.showDate && root.clockCfg.showIcons
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
                 iconName: "bar-calendar"
@@ -64,16 +71,23 @@ Item {
                 opacity: 0.85
             }
             Text {
+                visible: root.clockCfg.showDate
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(clock.date, "dd/MM")
+                text: root.dateText
                 font.family: root.theme.barStyleSpec.monospaceClock ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: root.theme.iconTokens.lg
                 font.weight: Font.Medium
+                font.features: { "tnum": 1 }
                 color: root.active ? root.theme.accent : root.theme.offWhite
                 opacity: 0.88
             }
-            Item { width: root.theme.spacingTokens.xs; height: 1 }
+            Item {
+                visible: root.clockCfg.showDate
+                width: root.theme.spacingTokens.xs
+                height: 1
+            }
             TablerIcon {
+                visible: root.clockCfg.showIcons
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
                 iconName: "bar-clock"
@@ -82,7 +96,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(clock.date, "HH:mm")
+                text: root.timeText
                 font.family: root.theme.barStyleSpec.monospaceClock ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: root.theme.iconTokens.lg
                 font.weight: Font.DemiBold
@@ -91,7 +105,11 @@ Item {
             }
         }
 
-        tooltipText: "Calendário e clima"
+        tooltipText: BarPreferenceState.formatClockFullDate(clock.date)
+            + "\n"
+            + (IdleState.inhibited
+               ? "Calendário e clima • Tela mantida acesa (botão direito)"
+               : "Calendário e clima • Botão direito: manter tela acesa")
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {
