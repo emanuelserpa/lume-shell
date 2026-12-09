@@ -517,7 +517,7 @@ Item {
     }
 
     function switchStudioSection(targetSection, delta) {
-        const sections = ["wallpaper", "themes", "bar"]
+        const sections = ["wallpaper", "themes", "integrations", "bar"]
         let next
         if (targetSection && sections.indexOf(targetSection) >= 0) {
             next = targetSection
@@ -1060,6 +1060,7 @@ Item {
                             model: [
                                 { id: "wallpaper", label: "Wallpapers" },
                                 { id: "themes", label: "Temas" },
+                                { id: "integrations", label: "Integrações" },
                                 { id: "bar", label: "Barra" }
                             ]
                             delegate: Rectangle {
@@ -2967,6 +2968,12 @@ Item {
                     }
                 }
             }
+            }
+
+            ThemeIntegrationsSection {
+                id: integrationsSection
+                visible: root.studioSection === "integrations"
+                themeColors: root.themeColors
             }
 
             // =================================================================

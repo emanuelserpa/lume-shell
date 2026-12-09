@@ -63,6 +63,7 @@ class TestThemeManager(unittest.TestCase):
             "CHAMELEON_PALETTE_FILE": t / "state" / "chameleon-palette.json",
             "CANONICAL_PALETTE_FILE": t / "state" / "current_palette.json",
             "ADAPTERS_FILE": t / "state" / "adapters.json",
+            "ADAPTER_PREFS_FILE": t / "state" / "adapter-preferences.json",
             "DEFAULT_WALLPAPER_PATH": t / "current_wallpaper",
             "HYPR_CACHE_DIR": t / "hypr",
             "HYPR_THEME_LUA": t / "hypr" / "theme.lua",
@@ -265,6 +266,7 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("não encontrado", res_invalid["error"])
 
     def test_cmd_set_and_next(self):
+        tm.save_adapter_preferences({"ghostty": True})
         with patch.object(tm, "write_current_theme_id", return_value="nord"), \
              patch.object(tm, "read_current_theme_id", return_value="catppuccin-mocha"), \
              patch.object(tm, "sync_ghostty_theme", return_value=True):
@@ -454,6 +456,7 @@ class TestThemeManager(unittest.TestCase):
                 "gtk", "btop", "qt", "labwc", "mango", "fastfetch",
                 "omarchy", "regreet"})
 
+        tm.save_adapter_preferences({"ghostty": True})
         with patch.object(tm, "read_current_theme_id", return_value="chameleon"), \
              patch.object(tm, "write_current_theme_id", return_value="chameleon"), \
              patch.object(tm, "detect_current_wallpaper", return_value="/nonexistent.png"), \
@@ -1359,6 +1362,108 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("adapter_results", got)
         self.assertIn("qt5", got["adapter_results"])
         self.assertIn("qt6", got["adapter_results"])
+
+    def test_batch_d_fresh_install_defaults_all_external_adapters_disabled(self):
+        # Presence of unrelated app configs alone must NEVER imply integration consent.
+        cfg = Path(self._tmpdir.name) / "home" / ".config"
+        (cfg / "ghostty").mkdir(parents=True, exist_ok=True)
+        (cfg / "ghostty" / "config").write_text("theme = Adwaita\n", encoding="utf-8")
+        (cfg / "btop").mkdir(parents=True, exist_ok=True)
+        (cfg / "btop" / "btop.conf").write_text('color_theme = "Default"\n', encoding="utf-8")
+
+        prefs = tm.load_adapter_preferences()
+        self.assertTrue(all(not v for v in prefs.values()), prefs)
+
+        res = tm.cmd_set("lume-original")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["current"], "lume-original")
+        self.assertTrue(res["adapters"]["lume-shell"])
+        for aid in ("kitty", "ghostty", "gtk", "qt", "btop", "hyprland", "labwc", "mango"):
+            self.assertFalse(res["adapters"][aid], aid)
+        # Existing app configs untouched while Lume internal theme switched cleanly.
+        self.assertEqual((cfg / "ghostty" / "config").read_text(encoding="utf-8"), "theme = Adwaita\n")
+        self.assertEqual((cfg / "btop" / "btop.conf").read_text(encoding="utf-8"), 'color_theme = "Default"\n')
+
+    def test_batch_d_upgrade_preserves_owned_adapter_preferences(self):
+        cfg = Path(self._tmpdir.name) / "home" / ".config"
+        # Kitty has explicit Lume managed block, Ghostty has user config only.
+        tm.KITTY_CONFIG_PATH.write_text(
+            "font_size 11\n# BEGIN Lume Shell theme integration\ninclude foo.conf\n# END Lume Shell theme integration\n",
+            encoding="utf-8",
+        )
+        (cfg / "ghostty").mkdir(parents=True, exist_ok=True)
+        (cfg / "ghostty" / "config").write_text("theme = Adwaita\n", encoding="utf-8")
+        prefs = tm.load_adapter_preferences()
+        self.assertTrue(prefs["kitty"])
+        self.assertFalse(prefs["ghostty"])
+
+    def test_batch_d_enable_disable_retry_and_safe_restore(self):
+        # Enable kitty cleanly, keep custom user lines intact across restore & disable.
+        res_on = tm.cmd_set_adapter("kitty", True)
+        self.assertTrue(res_on["ok"])
+        self.assertTrue(res_on["enabled"])
+        self.assertTrue(tm.KITTY_THEME_FILE.is_file())
+        self.assertIn("# BEGIN Lume Shell theme integration", tm.KITTY_CONFIG_PATH.read_text(encoding="utf-8"))
+
+        res_retry = tm.cmd_retry_adapter("kitty")
+        self.assertTrue(res_retry["ok"])
+        self.assertTrue(res_retry["synced"])
+
+        res_off = tm.cmd_set_adapter("kitty", False)
+        self.assertTrue(res_off["ok"])
+        self.assertFalse(res_off["enabled"])
+        self.assertEqual(
+            {i["id"]: i["status"] for i in res_off["integrations"]}["kitty"],
+            "disabled",
+        )
+
+        # Safe restore removes only Lume block & keeps user's `font_size 11`.
+        res_restore = tm.cmd_restore_adapter("kitty")
+        self.assertTrue(res_restore["ok"])
+        self.assertFalse(tm.KITTY_THEME_FILE.exists())
+        kitty_cfg = tm.KITTY_CONFIG_PATH.read_text(encoding="utf-8")
+        self.assertIn("font_size 11", kitty_cfg)
+        self.assertNotIn("Lume Shell theme integration", kitty_cfg)
+
+    def test_batch_d_diagnose_is_strictly_read_only_cli(self):
+        import io
+        import json as _json
+        import shutil as _sh
+        # Empty STATE_DIR before diagnose
+        if tm.STATE_DIR.exists():
+            _sh.rmtree(tm.STATE_DIR)
+        self.assertFalse(tm.STATE_DIR.exists())
+
+        buf = io.StringIO()
+        with patch.object(sys, "argv", [str(SCRIPT_PATH), "diagnose"]), \
+                patch("sys.stdout", buf):
+            rc = tm.main()
+        self.assertEqual(rc, 0)
+        # Strictly read-only: no STATE_DIR, no theme.json, no lock, no caches created.
+        self.assertFalse(tm.STATE_DIR.exists())
+        self.assertFalse(tm.STATE_FILE.exists())
+        self.assertFalse(tm.CANONICAL_PALETTE_FILE.exists())
+
+        report = _json.loads(buf.getvalue())
+        self.assertTrue(report["readOnly"])
+        self.assertEqual(report["schemaVersion"], 1)
+        self.assertEqual(report["activeTheme"], tc.DEFAULT_THEME)
+        self.assertIn("compositor", report)
+        self.assertIn("stylingEngines", report)
+        self.assertIn("integrations", report)
+        self.assertEqual({i["id"] for i in report["integrations"]}, set(tm.EXTERNAL_ADAPTER_IDS))
+
+    def test_batch_d_qml_integrations_component_and_theme_state_wiring(self):
+        repo = Path(__file__).resolve().parent.parent
+        qml_state = (repo / "services" / "ThemeState.qml").read_text(encoding="utf-8")
+        integrations_qml = (repo / "launcher" / "ThemeIntegrationsSection.qml").read_text(encoding="utf-8")
+        pane_qml = (repo / "launcher" / "ThemePreviewPane.qml").read_text(encoding="utf-8")
+        qmldir = (repo / "launcher" / "qmldir").read_text(encoding="utf-8")
+        for fn in ("setAdapterEnabled", "retryAdapter", "restoreAdapter", "runDiagnose"):
+            self.assertIn(fn, qml_state)
+        self.assertIn("ThemeIntegrationsSection", qmldir)
+        self.assertIn("ThemeIntegrationsSection", pane_qml)
+        self.assertIn("DIAGNÓSTICO", integrations_qml.upper())
 
 
 if __name__ == "__main__":

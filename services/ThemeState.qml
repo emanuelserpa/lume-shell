@@ -23,6 +23,11 @@ Item {
         { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: "#89b4fa" },
         { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: "#c4a7e7" }
     ]
+    property var integrations: []
+    property var adapterBusy: ({})
+    property string integrationMessage: ""
+    property var diagnosticReport: null
+    property bool diagnosticBusy: false
 
     function applyCommandResult(text, includeCurrentTheme) {
         const response = CommandResult.decode(text)
@@ -60,7 +65,50 @@ Item {
             root.currentTheme = result.current
         if (result.adapters)
             root.syncedAdapters = result.adapters
+        if (Array.isArray(result.integrations))
+            root.integrations = result.integrations
         root.error = ""
+    }
+
+    function _setAdapterBusyState(adapterId, busy) {
+        const next = Object.assign({}, root.adapterBusy)
+        if (busy)
+            next[adapterId] = true
+        else
+            delete next[adapterId]
+        root.adapterBusy = next
+    }
+
+    function _queueAdapterCommand(adapterId, cmdArgs) {
+        if (!adapterId || adapterProc.running)
+            return false
+        root._setAdapterBusyState(adapterId, true)
+        root.integrationMessage = ""
+        adapterProc.activeAdapter = String(adapterId)
+        adapterProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(cmdArgs)
+        adapterProc.running = true
+        return true
+    }
+
+    function setAdapterEnabled(adapterId, enabled) {
+        return root._queueAdapterCommand(adapterId, ["set-adapter", String(adapterId), enabled ? "on" : "off"])
+    }
+
+    function retryAdapter(adapterId) {
+        return root._queueAdapterCommand(adapterId, ["retry-adapter", String(adapterId)])
+    }
+
+    function restoreAdapter(adapterId) {
+        return root._queueAdapterCommand(adapterId, ["restore-adapter", String(adapterId)])
+    }
+
+    function runDiagnose() {
+        if (diagnoseProc.running)
+            return false
+        root.diagnosticBusy = true
+        diagnoseProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "diagnose"]
+        diagnoseProc.running = true
+        return true
     }
 
     readonly property var defaultThemesList: [
@@ -717,6 +765,60 @@ Item {
                     console.warn("ThemeState: invalid Hyprlock palette bootstrap response:", error)
                 }
             }
+        }
+    }
+
+    Process {
+        id: adapterProc
+        property string activeAdapter: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const aid = adapterProc.activeAdapter
+                adapterProc.activeAdapter = ""
+                root._setAdapterBusyState(aid, false)
+                const response = CommandResult.decode(this.text)
+                if (!response.ok) {
+                    root.error = response.error
+                    return
+                }
+                const result = response.data
+                if (Array.isArray(result.integrations))
+                    root.integrations = result.integrations
+                if (result.restore && Array.isArray(result.restore.restored)) {
+                    const count = result.restore.restored.length
+                    root.integrationMessage = count > 0
+                        ? "Restaurado (" + aid + "): " + count + " item(ns) gerenciado(s) removidos com segurança."
+                        : "Nenhuma alteração gerenciada pelo Lume encontrada para " + aid + "."
+                }
+                root.error = ""
+            }
+        }
+        onRunningChanged: {
+            if (!running && adapterProc.activeAdapter.length > 0) {
+                const aid = adapterProc.activeAdapter
+                adapterProc.activeAdapter = ""
+                root._setAdapterBusyState(aid, false)
+            }
+        }
+    }
+
+    Process {
+        id: diagnoseProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.diagnosticBusy = false
+                try {
+                    const parsed = JSON.parse(this.text)
+                    if (parsed && parsed.ok)
+                        root.diagnosticReport = parsed
+                } catch (err) {
+                    root.error = "Falha ao ler diagnóstico de temas."
+                }
+            }
+        }
+        onRunningChanged: {
+            if (!running)
+                root.diagnosticBusy = false
         }
     }
 }
