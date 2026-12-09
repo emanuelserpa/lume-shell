@@ -227,12 +227,13 @@ Row {
                                 return ""
                             }
                             readonly property bool hasPreviousContent: previousContentId.length > 0
-                            readonly property bool showDotBefore: showContent && modelData === "clock" && previousContentId === "weather"
                             readonly property int gapBefore: {
-                                if (!showContent || !hasPreviousContent || showDotBefore)
+                                if (!showContent || !hasPreviousContent)
                                     return 0
                                 if (modelData === "workspaces" && previousContentId === "start")
                                     return root.zoneSpacing + root.theme.spacingTokens.xsPlus
+                                if (modelData === "clock" && previousContentId === "weather")
+                                    return root.zoneSpacing + root.theme.spacingTokens.sm
                                 if (previousContentId === "tray")
                                     return root.zoneSpacing + root.theme.spacingTokens.md
                                 return root.zoneSpacing
@@ -245,29 +246,6 @@ Row {
                                 visible: moduleSlot.gapBefore > 0
                                 width: moduleSlot.gapBefore
                                 height: 1
-                            }
-
-                            Row {
-                                visible: moduleSlot.showDotBefore
-                                height: parent.height
-                                spacing: 0
-
-                                Item {
-                                    width: root.theme.spacingTokens.smPlus
-                                    height: 1
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "·"
-                                    color: root.theme.grey
-                                    opacity: 0.75
-                                    font.family: root.theme.fontFamily
-                                    font.pixelSize: root.theme.typeTokens.bodyEmphasis
-                                }
-                                Item {
-                                    width: root.theme.spacingTokens.smPlus
-                                    height: 1
-                                }
                             }
 
                             Item {
