@@ -210,17 +210,51 @@ PopupWindow {
             font.pixelSize: root.theme.typeTokens.meta
         }
 
-        Text {
+        Item {
             visible: !DisplayProjectionState.error.length && !DisplayProjectionState.busy
             anchors.left: modeList.left
             anchors.right: modeList.right
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.theme.popupInsets.md
-                text: "↑/↓ navegar · Enter aplicar · Esc fechar"
-            color: root.theme.surfaceVariantForeground
-            horizontalAlignment: Text.AlignRight
-            font.family: root.theme.fontFamily
-            font.pixelSize: root.theme.typeTokens.meta
+            height: 22
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: cfgDispLbl.implicitWidth + 16
+                height: 22
+                radius: 11
+                color: cfgDispHov.hovered ? root.theme.glassHoverSurface : root.theme.glassCardSurface
+                border.width: 1
+                border.color: cfgDispHov.hovered ? root.theme.pillBorderHover : root.theme.borderRegular
+
+                Text {
+                    id: cfgDispLbl
+                    anchors.centerIn: parent
+                    text: "Tela & Energia…"
+                    color: root.theme.primary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: root.theme.typeTokens.meta
+                    font.weight: Font.DemiBold
+                }
+
+                HoverHandler { id: cfgDispHov; cursorShape: Qt.PointingHandCursor }
+                TapHandler {
+                    onTapped: {
+                        DisplayProjectionState.close()
+                        Quickshell.execDetached(["quickshell", "ipc", "call", "spotlight", "displayEnergy"])
+                    }
+                }
+            }
+
+            Text {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: "↑/↓ navegar · Enter · Esc"
+                color: root.theme.surfaceVariantForeground
+                font.family: root.theme.fontFamily
+                font.pixelSize: root.theme.typeTokens.meta
+            }
         }
 
         Row {

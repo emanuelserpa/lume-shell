@@ -48,6 +48,13 @@ USAGE:
   lumeshell-session battery-health                Print battery health JSON from sysfs
   lumeshell-session battery-charge-limit-status   Print ThinkPad charge limit JSON from sysfs
   lumeshell-session cpu-boost-status              Print CPU boost state JSON from sysfs
+  lumeshell-session power-policy-status           Print opt-in system and user power automation status JSON
+  lumeshell-session power-user-automations <0|1> <0|1>
+                                                  Save user power automation preferences (Ultra Eco 15%, boost restore)
+  lumeshell-session power-system-policy-set <0|1> <0|1> <0|1>
+                                                  Update opt-in system power policy via Polkit helper
+  lumeshell-session idle-config-get               Print idle-power configuration JSON
+  lumeshell-session idle-config-set <args...>     Persist idle-power configuration JSON
   lumeshell-session game-status                   Print running Steam games JSON from /proc
   lumeshell-session recording-status              Print screen-recording status JSON
   lumeshell-session run-bounded <ms> <cmd...>     Execute command with deadline and 64 KiB cap
@@ -198,6 +205,27 @@ fn main() -> ExitCode {
         }
         "cpu-boost-status" => {
             println!("{}", hw::cpu_boost_status_json(Path::new("/sys")));
+        }
+        "power-policy-status" => {
+            println!("{}", power_policy::policy_status_json());
+        }
+        "power-user-automations" => {
+            let (json, code) = power_policy::set_user_automations(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "power-system-policy-set" => {
+            let (json, code) = power_policy::set_system_policy_via_helper(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "idle-config-get" => {
+            println!("{}", power_policy::idle_config_get_json());
+        }
+        "idle-config-set" => {
+            let (json, code) = power_policy::idle_config_set(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
         }
         "game-status" => {
             let (proc_root, steamapps) = hw::default_game_paths();

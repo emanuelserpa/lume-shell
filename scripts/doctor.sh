@@ -403,12 +403,12 @@ if [[ -S "$bus" ]] && command -v systemctl >/dev/null 2>&1; then
 
     boost_unit_state="$(systemctl --user is-enabled lumeshell-cpu-boost-restore.service 2>&1)"
     if [[ "$boost_unit_state" == enabled || "$boost_unit_state" == enabled-runtime ]]; then
-        ok "lumeshell-cpu-boost-restore.service habilitado no login"
+        ok "lumeshell-cpu-boost-restore.service habilitado no login (opt-in)"
     elif [[ "$boost_unit_state" == *"Operation not permitted"* \
         || "$boost_unit_state" == *"Failed to connect to user scope bus"* ]]; then
         warn "Não foi possível consultar se lumeshell-cpu-boost-restore.service está habilitado"
     else
-        warn "lumeshell-cpu-boost-restore.service não está habilitado ($boost_unit_state)"
+        ok "lumeshell-cpu-boost-restore.service desativado por padrão (opt-in)"
     fi
 else
     warn "Barramento systemd do usuário indisponível; estado do serviço ignorado"

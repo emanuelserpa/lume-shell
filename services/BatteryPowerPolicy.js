@@ -3,7 +3,8 @@
 const LOW_BATTERY_THRESHOLD = 15
 const HYSTERESIS_THRESHOLD = 18
 
-function evaluateBatteryTransition(state, percentage, isDischarging, isPlugged, activeProfile) {
+function evaluateBatteryTransition(state, percentage, isDischarging, isPlugged, activeProfile, autoUltraEcoEnabled) {
+    const autoAllowed = autoUltraEcoEnabled === undefined ? true : Boolean(autoUltraEcoEnabled)
     const prevAuto = Boolean(state?.autoApplied)
     const prevWasPlugged = Boolean(state?.wasPlugged)
     const next = {
@@ -37,7 +38,7 @@ function evaluateBatteryTransition(state, percentage, isDischarging, isPlugged, 
         }
     }
 
-    if (!isDischarging) {
+    if (!isDischarging || !autoAllowed) {
         return next
     }
 

@@ -518,6 +518,45 @@ PopupWindow {
                             elide: Text.ElideRight
                         }
                     }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 30
+                        radius: root.theme.radiusMd
+                        color: cfgHover.hovered ? root.theme.glassHoverSurface : root.theme.glassCardSurface
+                        border.width: 1
+                        border.color: cfgHover.hovered ? root.theme.pillBorderHover : root.theme.borderRegular
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            TablerIcon {
+                                width: 14
+                                height: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: "bar-settings"
+                                iconColor: root.theme.primary
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Configurar Tela & Energia…"
+                                color: root.theme.foreground
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.caption
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        HoverHandler { id: cfgHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                root.visible = false
+                                Quickshell.execDetached(["quickshell", "ipc", "call", "spotlight", "energy"])
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -41,7 +41,13 @@ function modeForQuery(query) {
     if (value.startsWith(";")) return "emoji"
     if (value.startsWith("!")) return "kill"
     if (value.startsWith("~")) return "windows"
-    if (value.startsWith(":"))
-        return actionRoute(value)?.id === "themes" ? "themes" : "actions"
+    if (value.startsWith(":")) {
+        const routeId = actionRoute(value)?.id
+        if (routeId === "themes")
+            return "themes"
+        if (routeId === "display-energy" || routeId === "nightlight" || routeId === "energy")
+            return "display-energy"
+        return "actions"
+    }
     return "universal"
 }
