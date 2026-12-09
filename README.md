@@ -56,10 +56,32 @@ Hyprland is the main development environment. There are also setup guides for
 depends on the protocols and integrations the compositor provides; see the
 [compatibility notes](docs/setup/compositor-integration.md) before setting up.
 
-## Working on Lume
+## lumeshell-session
 
-The interface is QML, with a Rust helper for session tasks, clipboard history,
-and notification storage. Python and shell scripts handle other system integrations.
+Behind the QML interface, [`lumeshell-session`](system/lumeshell-session/) is
+Lume's native Rust backend. It handles work that runs in the background or gets
+called often by the shell:
+
+- Session and power events: laptop lid behavior, idle suspension, D-Bus sleep
+  inhibitors, and ScreenSaver integration.
+- Hardware status: CPU and memory usage, temperatures, fans, battery health,
+  and brightness, plus network and Bluetooth status over D-Bus.
+- Clipboard capture through `wl-paste`, text and image history in SQLite,
+  thumbnails, and restoring items with `wl-copy`.
+- Spotlight data: file and window searches, emoji ranking, and app usage counts.
+- Notification history in SQLite, including saved images and retention limits.
+
+These tasks share one binary, with separate commands for the session daemon,
+clipboard daemon, notification store, and individual queries. The QML services
+start the workers they need and exchange JSON with them. This replaces several
+Python workers and frequently launched scripts; other integrations still use
+Python and shell scripts.
+
+The Arch package builds and installs the binary automatically. When running from
+source, [`scripts/session-daemon.sh`](scripts/session-daemon.sh) finds the local
+build. You don't need to start the workers by hand.
+
+## Working on Lume
 
 With the runtime dependencies installed, build the helper and run from the
 repository root:
