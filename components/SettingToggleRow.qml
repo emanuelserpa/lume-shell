@@ -95,7 +95,12 @@ Item {
             enabled: root.enabled
             accessibleLabel: root.accessibleLabel
             anchors.verticalCenter: parent.verticalCenter
-            onClicked: root.toggleRequested(checked)
+            onClicked: {
+                const nextChecked = checked
+                // Preserve declarative sync with backend state until the caller commits it.
+                checked = Qt.binding(function() { return root.checked })
+                root.toggleRequested(nextChecked)
+            }
         }
     }
 

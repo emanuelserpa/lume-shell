@@ -4,7 +4,7 @@
 
 - `bar/Bluetooth.qml`
 - `bar/BluetoothPopup.qml`
-- `scripts/bluetooth-status.py`
+- `scripts/session-daemon.sh bluetooth-status` (`lumeshell-session`) — BlueZ D-Bus adapter and device status
 - `scripts/bluetooth-action.py`
 
 ## Bar behavior

@@ -20,9 +20,10 @@
 PipeWire default sink/source.
 
 ### Brightness
-Backlight device discovered via `scripts/brightness-status.py`, which parses
-`brightnessctl -m` and returns `{ok, version, available, brightness, device,
-error}`. Changes use `scripts/brightness-action.py`, which validates the
+Backlight device discovered via `scripts/session-daemon.sh brightness-status`
+(`lumeshell-session`), which reads sysfs backlight controls and returns `{ok,
+version, available, brightness, device, error}`. Changes use
+`scripts/session-daemon.sh brightness-action` (`brightnessctl` / native sysfs),
 percentage, bounds the subprocess, and returns a versioned result. QML shows
 helper failures in the brightness popup. The current value is still observed
 through the existing brightness state path where available.

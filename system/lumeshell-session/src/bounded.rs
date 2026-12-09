@@ -6,8 +6,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-const TERMINATE_GRACE: Duration = Duration::from_millis(500);
-const KILL_DRAIN: Duration = Duration::from_millis(1000);
+const TERMINATE_GRACE: Duration = Duration::from_millis(250);
+const KILL_DRAIN: Duration = Duration::from_millis(250);
 
 const F_GETFL: c_int = 3;
 const F_SETFL: c_int = 4;
@@ -26,6 +26,7 @@ struct PollFd {
 extern "C" {
     fn setpgid(pid: c_int, pgid: c_int) -> c_int;
     fn killpg(pgrp: c_int, sig: c_int) -> c_int;
+    fn kill(pid: c_int, sig: c_int) -> c_int;
     fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
     fn poll(fds: *mut PollFd, nfds: usize, timeout: c_int) -> c_int;
 }
@@ -39,12 +40,23 @@ fn set_nonblocking(fd: c_int) {
     }
 }
 
-fn send_pg_signal(pid: i32, sig: c_int) {
-    if pid > 0 {
-        unsafe {
-            let _ = killpg(pid, sig);
-        }
+/// Signals either the child's isolated process group or the direct PID.
+/// Returns false when signalling is refused due to privilege boundary (`EPERM`).
+fn send_managed_signal(pid: i32, use_process_group: bool, sig: c_int) -> bool {
+    if pid <= 0 {
+        return true;
     }
+    let rc = unsafe {
+        if use_process_group {
+            killpg(pid, sig)
+        } else {
+            kill(pid, sig)
+        }
+    };
+    if rc == 0 {
+        return true;
+    }
+    !matches!(io::Error::last_os_error().raw_os_error(), Some(code) if code == libc::EPERM)
 }
 
 fn format_timeout_seconds(timeout_ms: u64) -> String {
@@ -57,20 +69,32 @@ fn format_timeout_seconds(timeout_ms: u64) -> String {
     }
 }
 
-struct CaptureResult {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    failure: Option<String>,
-    exit_code: i32,
+#[derive(Debug)]
+pub struct BoundedOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub failure: Option<String>,
+    pub exit_code: i32,
+    pub timed_out: bool,
+    pub output_exceeded: bool,
 }
 
+impl BoundedOutput {
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).trim().to_string()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn drain_pipe<R: Read>(
     pipe_opt: &mut Option<R>,
     buf: &mut Vec<u8>,
     chunk: &mut [u8],
     name: &str,
     pid: i32,
+    use_process_group: bool,
     failure: &mut Option<String>,
+    output_exceeded: &mut bool,
     terminate_at: &mut Option<Instant>,
 ) {
     loop {
@@ -90,11 +114,14 @@ fn drain_pipe<R: Read>(
                         if remaining > 0 {
                             buf.extend_from_slice(&chunk[..remaining]);
                         }
+                        *output_exceeded = true;
                         *failure = Some(format!(
                             "command {name} exceeded the 64 KiB output limit\n"
                         ));
                         *terminate_at = Some(Instant::now() + TERMINATE_GRACE);
-                        send_pg_signal(pid, SIGTERM);
+                        if !send_managed_signal(pid, use_process_group, SIGTERM) {
+                            *terminate_at = Some(Instant::now());
+                        }
                         break;
                     }
                     buf.extend_from_slice(&chunk[..n]);
@@ -110,7 +137,7 @@ fn drain_pipe<R: Read>(
     }
 }
 
-fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
+fn capture_bounded(mut child: Child, timeout_ms: u64, use_process_group: bool) -> BoundedOutput {
     let pid = child.id() as i32;
     let mut stdout_pipe = child.stdout.take();
     let mut stderr_pipe = child.stderr.take();
@@ -124,23 +151,37 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
     let mut stdout_buf = Vec::new();
     let mut stderr_buf = Vec::new();
     let mut exit_status = None;
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1));
+    let timeout_clamped = timeout_ms.max(1);
+    let deadline = Instant::now() + Duration::from_millis(timeout_clamped);
     let mut terminate_at: Option<Instant> = None;
     let mut kill_drain_at: Option<Instant> = None;
     let mut failure: Option<String> = None;
+    let mut timed_out = false;
+    let mut output_exceeded = false;
     let mut chunk = [0u8; 8192];
 
     loop {
         let now = Instant::now();
         if failure.is_none() && now >= deadline {
+            timed_out = true;
             failure = Some(format!(
                 "command exceeded its {} s time limit\n",
-                format_timeout_seconds(timeout_ms.max(1))
+                format_timeout_seconds(timeout_clamped)
             ));
-            terminate_at = Some(now + TERMINATE_GRACE);
-            send_pg_signal(pid, SIGTERM);
+            if send_managed_signal(pid, use_process_group, SIGTERM) {
+                terminate_at = Some(now + TERMINATE_GRACE);
+            } else {
+                // Privileged child (e.g. SUID pkexec) cannot be signalled by us; detach pipes immediately.
+                drop(stdout_pipe.take());
+                drop(stderr_pipe.take());
+                break;
+            }
         } else if terminate_at.is_some_and(|t| now >= t) {
-            send_pg_signal(pid, SIGKILL);
+            if !send_managed_signal(pid, use_process_group, SIGKILL) {
+                drop(stdout_pipe.take());
+                drop(stderr_pipe.take());
+                break;
+            }
             terminate_at = None;
             kill_drain_at = Some(now + KILL_DRAIN);
         }
@@ -179,11 +220,13 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
             poll_fds.len() - 1
         });
 
-        let mut wait_dur = Duration::from_millis(50);
+        let mut wait_dur = Duration::from_millis(25);
         if failure.is_none() {
             wait_dur = wait_dur.min(deadline.saturating_duration_since(now));
         } else if let Some(t) = terminate_at {
             wait_dur = wait_dur.min(t.saturating_duration_since(now));
+        } else if let Some(k) = kill_drain_at {
+            wait_dur = wait_dur.min(k.saturating_duration_since(now));
         }
 
         if !poll_fds.is_empty() {
@@ -200,7 +243,9 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
                         &mut chunk,
                         "stdout",
                         pid,
+                        use_process_group,
                         &mut failure,
+                        &mut output_exceeded,
                         &mut terminate_at,
                     );
                 }
@@ -213,7 +258,9 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
                         &mut chunk,
                         "stderr",
                         pid,
+                        use_process_group,
                         &mut failure,
+                        &mut output_exceeded,
                         &mut terminate_at,
                     );
                 }
@@ -224,31 +271,37 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
     }
 
     if exit_status.is_none() {
-        let drain_end = Instant::now() + KILL_DRAIN;
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    exit_status = Some(status);
-                    break;
-                }
-                Ok(None) if Instant::now() < drain_end => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                _ => {
-                    send_pg_signal(pid, SIGKILL);
-                    exit_status = child.wait().ok();
-                    break;
+        let can_kill = send_managed_signal(pid, use_process_group, SIGKILL);
+        if can_kill {
+            let drain_end = Instant::now() + KILL_DRAIN;
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        exit_status = Some(status);
+                        break;
+                    }
+                    Ok(None) if Instant::now() < drain_end => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => break,
                 }
             }
+        } else {
+            let _ = child.try_wait().map(|opt| {
+                if let Some(st) = opt {
+                    exit_status = Some(st);
+                }
+            });
         }
+    } else if failure.is_some() {
+        // Ensure any remaining process-group descendants are cleaned up when parent exited earlier.
+        let _ = send_managed_signal(pid, use_process_group, SIGKILL);
     }
 
-    let exit_code = if let Some(ref msg) = failure {
-        if msg.contains("time limit") {
-            124
-        } else {
-            125
-        }
+    let exit_code = if timed_out {
+        124
+    } else if output_exceeded {
+        125
     } else if let Some(status) = exit_status {
         if let Some(code) = status.code() {
             code
@@ -261,12 +314,44 @@ fn capture_bounded(mut child: Child, timeout_ms: u64) -> CaptureResult {
         1
     };
 
-    CaptureResult {
+    BoundedOutput {
         stdout: stdout_buf,
         stderr: stderr_buf,
         failure,
         exit_code,
+        timed_out,
+        output_exceeded,
     }
+}
+
+pub fn run_command_bounded(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+    use_process_group: bool,
+) -> Result<BoundedOutput, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    if use_process_group {
+        unsafe {
+            cmd.pre_exec(|| {
+                if setpgid(0, 0) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+
+    let child = cmd
+        .spawn()
+        .map_err(|err| format!("Falha ao executar {program}: {err}"))?;
+    let timeout_ms = timeout.as_millis().clamp(1, u64::MAX as u128) as u64;
+    Ok(capture_bounded(child, timeout_ms, use_process_group))
 }
 
 pub fn exec_bounded(args: &[String]) -> i32 {
@@ -285,30 +370,20 @@ pub fn exec_bounded(args: &[String]) -> i32 {
         return 2;
     }
 
-    let mut cmd = Command::new(&command[0]);
-    cmd.args(&command[1..])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    unsafe {
-        cmd.pre_exec(|| {
-            if setpgid(0, 0) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-
-    let child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(err) => {
-            let _ = writeln!(io::stderr(), "{err}");
+    let arg_refs: Vec<&str> = command[1..].iter().map(String::as_str).collect();
+    let result = match run_command_bounded(
+        &command[0],
+        &arg_refs,
+        Duration::from_millis(timeout_ms),
+        true,
+    ) {
+        Ok(res) => res,
+        Err(msg) => {
+            let _ = writeln!(io::stderr(), "{msg}");
             return 127;
         }
     };
 
-    let result = capture_bounded(child, timeout_ms);
     if let Some(msg) = result.failure {
         let _ = io::stderr().write_all(msg.as_bytes());
         return result.exit_code;
@@ -328,6 +403,8 @@ pub fn exec_bounded(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn spawn_sh(script: &str) -> Child {
         let mut cmd = Command::new("sh");
@@ -347,7 +424,7 @@ mod tests {
 
     #[test]
     fn passes_through_stdout_and_stderr() {
-        let res = capture_bounded(spawn_sh("printf 'ola\\n'; printf 'aviso\\n' >&2"), 2000);
+        let res = capture_bounded(spawn_sh("printf 'ola\\n'; printf 'aviso\\n' >&2"), 2000, true);
         assert_eq!(res.exit_code, 0);
         assert_eq!(res.stdout, b"ola\n");
         assert_eq!(res.stderr, b"aviso\n");
@@ -355,23 +432,93 @@ mod tests {
     }
 
     #[test]
+    fn preserves_nonzero_exit_status_and_stderr() {
+        let res = run_command_bounded("sh", &["-c", "printf 'boom\\n' >&2; exit 42"], Duration::from_secs(2), true)
+            .unwrap();
+        assert_eq!(res.exit_code, 42);
+        assert!(!res.timed_out);
+        assert!(!res.output_exceeded);
+        assert!(res.failure.is_none());
+        assert_eq!(res.stderr_text(), "boom");
+    }
+
+    #[test]
     fn kills_process_after_deadline() {
         let started = Instant::now();
-        let res = capture_bounded(spawn_sh("sleep 20"), 150);
+        let res = capture_bounded(spawn_sh("sleep 20"), 150, true);
         assert_eq!(res.exit_code, 124);
+        assert!(res.timed_out);
         assert!(res.failure.as_deref().unwrap_or("").contains("time limit"));
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
+    fn is_process_alive_non_zombie(pid: c_int) -> bool {
+        if unsafe { kill(pid, 0) } != 0 {
+            return false;
+        }
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(rparen) = stat.rfind(')') else {
+            return false;
+        };
+        let state = stat[rparen + 1..].trim_start().chars().next();
+        !matches!(state, Some('Z' | 'X'))
+    }
+
     #[test]
-    fn stops_command_exceeding_64kib_output_budget() {
-        let res = capture_bounded(
+    fn kills_process_group_descendant_retaining_pipe_and_cleans_up() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let pid_file = std::env::temp_dir().join(format!(
+            "lume_bounded_descendant_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let script = format!("sleep 30 & pid=$!; printf '%s\\n' \"$pid\" > \"{}\"; wait", pid_file.display());
+        let started = Instant::now();
+        let res = run_command_bounded("sh", &["-c", &script], Duration::from_millis(180), true)
+            .unwrap();
+        assert_eq!(res.exit_code, 124);
+        assert!(res.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let raw = fs::read_to_string(&pid_file).expect("descendant pid written");
+        let child_pid = raw.trim().parse::<c_int>().expect("valid descendant pid");
+        let reap_deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < reap_deadline && is_process_alive_non_zombie(child_pid) {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(
+            !is_process_alive_non_zombie(child_pid),
+            "descendant process {child_pid} survived timeout cleanup"
+        );
+        let _ = fs::remove_file(&pid_file);
+    }
+
+    #[test]
+    fn stops_command_exceeding_64kib_output_budget_on_stdout_and_stderr() {
+        let res_out = capture_bounded(
             spawn_sh("head -c 200000 /dev/zero | tr '\\0' 'x'"),
             2000,
+            true,
         );
-        assert_eq!(res.exit_code, 125);
-        assert!(res.stdout.len() <= MAX_OUTPUT_BYTES);
-        assert!(res.failure.as_deref().unwrap_or("").contains("output limit"));
+        assert_eq!(res_out.exit_code, 125);
+        assert!(res_out.output_exceeded);
+        assert!(res_out.stdout.len() <= MAX_OUTPUT_BYTES);
+        assert!(res_out.failure.as_deref().unwrap_or("").contains("output limit"));
+
+        let res_err = capture_bounded(
+            spawn_sh("head -c 200000 /dev/zero | tr '\\0' 'e' >&2"),
+            2000,
+            true,
+        );
+        assert_eq!(res_err.exit_code, 125);
+        assert!(res_err.output_exceeded);
+        assert!(res_err.stderr.len() <= MAX_OUTPUT_BYTES);
+        assert!(res_err.failure.as_deref().unwrap_or("").contains("stderr exceeded"));
     }
 
     #[test]
@@ -385,5 +532,6 @@ mod tests {
             exec_bounded(&["500".to_string(), "/nonexistent-bin-xyz".to_string()]),
             127
         );
+        assert!(run_command_bounded("/nonexistent-bin-xyz", &[], Duration::from_secs(1), true).is_err());
     }
 }

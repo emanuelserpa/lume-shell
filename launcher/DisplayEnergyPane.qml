@@ -776,6 +776,7 @@ Item {
                             width: parent.width
                             theme: root.themeColors
                             showSurface: false
+                            enabled: !PowerProfileState.policyBusy
                             tablerIcon: "bolt"
                             title: "Alternar perfil na tomada e bateria"
                             description: "Economia fora da tomada e Equilibrado ao conectar (serviço do sistema)"
@@ -793,6 +794,7 @@ Item {
                             width: parent.width
                             theme: root.themeColors
                             showSurface: false
+                            enabled: !PowerProfileState.policyBusy
                             tablerIcon: "leaf"
                             iconColor: PowerProfileState.autoUltraEcoEnabled ? root.cGreen : root.cSecondary
                             title: "Ultra Eco automático aos 15%"
@@ -811,6 +813,7 @@ Item {
                             width: parent.width
                             theme: root.themeColors
                             showSurface: false
+                            enabled: !PowerProfileState.policyBusy
                             tablerIcon: "network-shield"
                             title: "Restaurar limite de 80% ao desconectar"
                             description: "Retorna para 75–80% após desconectar de uma carga 100%"
@@ -829,6 +832,7 @@ Item {
                             width: parent.width
                             theme: root.themeColors
                             showSurface: false
+                            enabled: !PowerProfileState.policyBusy
                             tablerIcon: "gauge"
                             title: "Restaurar CPU Boost ao iniciar"
                             description: "Reaplica sua última preferência de boost no login"
@@ -839,6 +843,19 @@ Item {
                                     enabled
                                 )
                             }
+                        }
+
+                        Text {
+                            visible: PowerProfileState.anySystemPolicyEnabled
+                                && !PowerProfileState.powerServiceActive
+                                && !PowerProfileState.policyBusy
+                                && PowerProfileState.policyError.length === 0
+                            width: parent.width
+                            text: "Aviso: há políticas de sistema salvas, mas o serviço lumeshell-power-source-policy.service não está ativo."
+                            color: root.cYellow
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.caption
+                            wrapMode: Text.WordWrap
                         }
 
                         Text {
@@ -905,6 +922,7 @@ Item {
                             width: parent.width
                             theme: root.themeColors
                             showSurface: false
+                            enabled: !PowerProfileState.policyBusy
                             tablerIcon: "power-sleep"
                             iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
                             title: "Preferir suspensão profunda (deep)"

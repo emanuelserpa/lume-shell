@@ -3,6 +3,9 @@ polkit.addRule(function(action, subject) {
         && action.lookup("program") === "/usr/lib/lumeshell/lumeshell-cpu-boost"
         && subject.local
         && subject.active) {
-        return polkit.Result.YES;
+        if (subject.isInGroup("wheel") || subject.isInGroup("sudo")) {
+            return polkit.Result.YES;
+        }
+        return polkit.Result.AUTH_SELF_KEEP;
     }
 });

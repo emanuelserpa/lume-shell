@@ -1,12 +1,78 @@
+_is_lume_legacy_file() {
+  local path="$1"
+  local kind="$2"
+  [ -e "$path" ] || [ -L "$path" ] || return 1
+
+  # Never touch files owned by an installed pacman package.
+  if command -v pacman >/dev/null 2>&1 && pacman -Qo "$path" >/dev/null 2>&1; then
+    return 2
+  fi
+
+  case "$kind" in
+    unit)
+      grep -qF 'ExecStart=/usr/local/libexec/quickshell-battery-charge-limit watch' "$path" 2>/dev/null \
+        && grep -qE '^Description=(Quickshell|Lume) power source policy$' "$path" 2>/dev/null \
+        && [ "$(wc -l < "$path" 2>/dev/null || echo 999)" -le 20 ]
+      ;;
+    charge-helper)
+      grep -qF 'charge_control_end_threshold' "$path" 2>/dev/null \
+        && grep -qE 'lumeshell|quickshell-battery-charge-limit|Root-owned allowlisted writer' "$path" 2>/dev/null
+      ;;
+    boost-helper)
+      grep -qF '# Root-owned allowlisted writer for CPU frequency boost' "$path" 2>/dev/null \
+        && grep -qF '/sys/devices/system/cpu/cpufreq/boost' "$path" 2>/dev/null \
+        && [ "$(wc -l < "$path" 2>/dev/null || echo 999)" -le 30 ]
+      ;;
+    charge-rule)
+      grep -qF 'org.freedesktop.policykit.exec' "$path" 2>/dev/null \
+        && grep -qF '/usr/local/libexec/quickshell-battery-charge-limit' "$path" 2>/dev/null \
+        && [ "$(wc -l < "$path" 2>/dev/null || echo 999)" -le 12 ]
+      ;;
+    boost-rule)
+      grep -qF 'org.freedesktop.policykit.exec' "$path" 2>/dev/null \
+        && grep -qF '/usr/local/libexec/quickshell-cpu-boost' "$path" 2>/dev/null \
+        && [ "$(wc -l < "$path" 2>/dev/null || echo 999)" -le 12 ]
+      ;;
+    *)
+      return 2
+      ;;
+  esac
+}
+
 _migrate_legacy_power_units() {
-  # Remove the former manually installed unit and helper names.
-  systemctl disable --now quickshell-power-source-policy.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/quickshell-power-source-policy.service \
-    /usr/local/libexec/quickshell-battery-charge-limit \
-    /usr/local/libexec/quickshell-cpu-boost \
-    /etc/polkit-1/rules.d/50-quickshell-battery-charge-limit.rules \
-    /etc/polkit-1/rules.d/50-quickshell-cpu-boost.rules
-  systemctl daemon-reload
+  local changed_units=0
+  local unit_path="/etc/systemd/system/quickshell-power-source-policy.service"
+
+  if [ -e "$unit_path" ] || [ -L "$unit_path" ]; then
+    if _is_lume_legacy_file "$unit_path" unit; then
+      systemctl disable --now quickshell-power-source-policy.service >/dev/null 2>&1 || true
+      rm -f "$unit_path"
+      changed_units=1
+    else
+      printf 'Lume Shell: preserving unrecognized or modified unit %s; inspect and disable/remove manually if no longer needed.\n' "$unit_path"
+    fi
+  fi
+
+  local pair path kind
+  for pair in \
+    "/usr/local/libexec/quickshell-battery-charge-limit:charge-helper" \
+    "/usr/local/libexec/quickshell-cpu-boost:boost-helper" \
+    "/etc/polkit-1/rules.d/50-quickshell-battery-charge-limit.rules:charge-rule" \
+    "/etc/polkit-1/rules.d/50-quickshell-cpu-boost.rules:boost-rule"; do
+    path="${pair%%:*}"
+    kind="${pair#*:}"
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      if _is_lume_legacy_file "$path" "$kind"; then
+        rm -f "$path"
+      else
+        printf 'Lume Shell: preserving unrecognized or modified legacy file %s; review and remove manually if superseded by /usr/lib/lumeshell/.\n' "$path"
+      fi
+    fi
+  done
+
+  if [ "$changed_units" -eq 1 ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
 }
 
 _remove_lumeshell_system_integrations() {
@@ -15,7 +81,8 @@ _remove_lumeshell_system_integrations() {
   fi
   systemctl disable --now lumeshell-power-source-policy.service >/dev/null 2>&1 || true
   systemctl --global disable lumeshell-cpu-boost-restore.service >/dev/null 2>&1 || true
-  systemctl daemon-reload
+  rmdir /etc/lume-shell >/dev/null 2>&1 || true
+  systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
 post_install() {
@@ -37,7 +104,13 @@ EOF
 
 post_upgrade() {
   _migrate_legacy_power_units
-  if systemctl is-active --quiet lumeshell-power-source-policy.service >/dev/null 2>&1; then
+  if systemctl --global is-enabled lumeshell-cpu-boost-restore.service >/dev/null 2>&1; then
+    systemctl --global disable lumeshell-cpu-boost-restore.service >/dev/null 2>&1 || true
+    printf 'Lume Shell: disabled legacy global lumeshell-cpu-boost-restore.service; existing user preferences are preserved and can be re-enabled per-user in Spotlight (:energia).\n'
+  fi
+  if [ ! -f /etc/lume-shell/power-policy.json ]; then
+    systemctl disable --now lumeshell-power-source-policy.service >/dev/null 2>&1 || true
+  elif systemctl is-active --quiet lumeshell-power-source-policy.service >/dev/null 2>&1; then
     systemctl try-restart lumeshell-power-source-policy.service >/dev/null 2>&1 || true
   fi
 }

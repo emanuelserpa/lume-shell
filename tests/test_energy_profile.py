@@ -138,6 +138,53 @@ class EnergyProfileExtraLowPowerTest(unittest.TestCase):
             self.assertFalse(cur["extra_low_power"])
             self.assertFalse(energy_mod.read_saved_state(state_path)["extra_low_power"])
 
+    def test_extra_low_power_rolls_back_ppd_when_privileged_cap_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = build_fake_sys(tmp, scaling_max=4000000, boost="1")
+            state_path = Path(tmp) / "power-profile.json"
+            backend = {
+                "available": True,
+                "backend": "power-profiles-daemon",
+                "backend_label": "power-profiles-daemon",
+                "active": "balanced",
+                "profiles": [
+                    {"id": "power-saver", "label": "Economia"},
+                    {"id": "balanced", "label": "Equilibrado"},
+                ],
+                "requires_auth": False,
+            }
+            ppd_calls = []
+
+            def fake_ppd(profile, runner=None, which=None):
+                ppd_calls.append(profile)
+                return True, ""
+
+            with patch.object(energy_mod, "ppd_state", return_value=backend), \
+                 patch.object(energy_mod, "platform_state", return_value=None), \
+                 patch.object(energy_mod, "set_ppd", side_effect=fake_ppd), \
+                 patch.object(energy_mod, "run_privileged_apply", return_value=(False, "Polkit recusado")):
+                ok, err = energy_mod.apply_profile(
+                    "extra-low-power",
+                    sys_root=sys_root,
+                    state_path=state_path,
+                    boost_pref_path=Path(tmp) / "boost.json",
+                )
+            self.assertFalse(ok)
+            self.assertIn("Polkit recusado", err)
+            self.assertEqual(ppd_calls, ["extra-low-power", "balanced"])
+
+    def test_power_profile_privileged_rejects_invalid_args_before_touching_sysfs(self):
+        import subprocess
+        helper = Path(__file__).resolve().parent.parent / "system" / "power-profile-privileged"
+        proc = subprocess.run(
+            [str(helper), "apply", "skip", "cap-1600000", "invalid-boost"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("invalid boost mode", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

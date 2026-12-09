@@ -48,6 +48,7 @@ Item {
     property bool chargeLimitSupported: false
     property string conflictService: ""
     property bool powerServiceActive: false
+    readonly property bool anySystemPolicyEnabled: root.acProfileSwitch || root.restoreChargeLimit80 || root.preferDeepSleep
     property bool policyBusy: false
     property string policyError: ""
 
@@ -306,6 +307,7 @@ Item {
 
     Process {
         id: policyMutationProc
+        property string stderrText: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 root.policyBusy = false
@@ -316,9 +318,18 @@ Item {
                     else
                         root.applyPolicyStatus(res)
                 } catch (e) {
-                    root.policyError = "Resposta inválida ao atualizar automações."
+                    const errDetail = policyMutationProc.stderrText.trim()
+                    root.policyError = errDetail.length > 0
+                        ? errDetail
+                        : "Resposta inválida ao atualizar automações."
                 }
+                policyMutationProc.stderrText = ""
                 root.refresh()
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                policyMutationProc.stderrText = this.text
             }
         }
     }

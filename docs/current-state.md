@@ -41,7 +41,7 @@ are not mounted in the current bar.
 | OSD and recording | `osd/Osd.qml`, `services/ScreenRecordingState.qml` | [OSD](guides/osd.md), [recording](guides/screen-recording.md) |
 | Hardware monitoring | `bar/SystemMonitor.qml`, `bar/SystemMonitorPopup.qml` | [System monitor](guides/system-monitor.md) |
 | Updates | `bar/UpdateControl.qml`, `bar/SystemUpdatePopup.qml`, `services/UpdateState.qml`, `services/UpdateAvailability.js`, `scripts/update_status_json.py`, `scripts/update-log.py` | Arch, AUR, Flatpak, Homebrew, Gear Lever AppImages; result/log recovery |
-| Games and downloads | `scripts/game-status.py`, `launcher/DownloadPanel.qml`, `services/DownloadState.qml` | [Downloads](guides/ytdlp-downloads.md); active games appear in Quick Settings |
+| Games and downloads | `scripts/session-daemon.sh` (`game-status`), `launcher/DownloadPanel.qml`, `services/DownloadState.qml` | [Downloads](guides/ytdlp-downloads.md); active games appear in Quick Settings |
 | Lockscreen & Idle | `lockscreen.qml`, `lockscreen/LockscreenIsland.qml`, `services/IdlePowerState.qml`, `services/IdlePowerPolicy.js`, `system/lumeshell-session/` | [Lockscreen](guides/lockscreen-prototype.md) |
 | Compositors | `services/CompositorState.qml`, `services/MangoState.qml`, `scripts/compositor-dispatch.sh` | [Integration](setup/compositor-integration.md) |
 | Display projection | `services/DisplayProjectionState.qml`, `scripts/display-projection.py` | [Projection](guides/display-projection.md), currently Hyprland only |

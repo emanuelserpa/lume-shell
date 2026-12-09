@@ -308,12 +308,16 @@ if [ "$exec_ok" = true ]; then
 fi
 
 if bash -n "$REPO_ROOT/scripts/install-cpu-boost-system.sh" \
+    && bash -n "$REPO_ROOT/scripts/install-battery-charge-limit-system.sh" \
     && bash -n "$REPO_ROOT/scripts/doctor.sh" \
+    && bash -n "$REPO_ROOT/packaging/arch/PKGBUILD" \
+    && bash -n "$REPO_ROOT/packaging/arch/lume-shell.install" \
+    && sh -n "$REPO_ROOT/packaging/arch/lume-shell" \
     && sh -n "$REPO_ROOT/system/cpu-boost-privileged" \
     && sh -n "$REPO_ROOT/system/power-profile-privileged"; then
-    record_ok "System integration and doctor shell syntax"
+    record_ok "System integration, packaging, and doctor shell syntax"
 else
-    record_fail "System integration or doctor shell syntax"
+    record_fail "System integration, packaging, or doctor shell syntax"
 fi
 
 # -----------------------------------------------------------------------------
@@ -490,8 +494,30 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# H. Unit Tests Execution
+# H. Rust & Unit Tests Execution
 # -----------------------------------------------------------------------------
+# Build and test the Rust session helper before Python tests so helpers such as
+# scripts/session-daemon.sh resolve the checkout binary deterministically even
+# in a clean CI container without target/ artifacts.
+export LUMESHELL_PREBUILT_SESSION=0
+if command -v cargo >/dev/null 2>&1; then
+    rust_test_out="$(mktemp)"
+    if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_test_out" 2>&1 \
+        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_test_out" 2>&1; then
+        rust_passed="$(grep -Eo '[0-9]+ passed' "$rust_test_out" | awk '{s+=$1} END {print s+0}')"
+        record_ok "Rust unit/integration tests (${rust_passed} passed)"
+        export LUMESHELL_PREBUILT_SESSION=1
+        export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
+    else
+        record_fail "Rust build/tests failed:"$'\n'"$(tail -n 30 "$rust_test_out")"
+    fi
+    rm -f "$rust_test_out"
+elif [[ "${CI:-}" == "true" ]]; then
+    record_fail "cargo is required in CI"
+else
+    record_warn "cargo not found (skipping Rust unit/integration tests)"
+fi
+
 test_out_file="$(mktemp)"
 test_rc=0
 python3 -B -m unittest discover -s "$REPO_ROOT/tests" -p "test_*.py" >"$test_out_file" 2>&1 || test_rc=$?

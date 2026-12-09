@@ -349,7 +349,13 @@ Item {
                 const response = CommandResult.decode(this.text)
                 if (response.ok) {
                     const incoming = response.data.thumbnails ?? ({})
-                    root.thumbs = Object.assign({}, root.thumbs, incoming)
+                    const sanitized = {}
+                    for (const key in incoming) {
+                        const uri = String(incoming[key] ?? "")
+                        if (uri.indexOf("/clipboard-thumbs/") !== -1)
+                            sanitized[key] = uri
+                    }
+                    root.thumbs = Object.assign({}, root.thumbs, sanitized)
                 }
                 if (root.active && root.fresh && root.hasPendingThumbnails())
                     root.scheduleThumbnails()

@@ -8,8 +8,9 @@ arch=('x86_64')
 url='https://github.com/emanuelserpa/lume-shell'
 license=('MIT')
 depends=('quickshell' 'qt6-5compat' 'qt6-declarative' 'glib2' 'gtk3' 'sqlite' 'python' 'python-requests'
-  'python-pillow' 'systemd' 'polkit' 'power-profiles-daemon' 'util-linux' 'fontconfig' 'kitty')
+  'python-pillow' 'systemd' 'polkit' 'util-linux' 'fontconfig' 'kitty')
 optdepends=(
+  'power-profiles-daemon: power profile switching (or compatible tuned-ppd)'
   'noto-fonts: default interface font family'
   'ttf-nerd-fonts-symbols-mono: additional interface icons'
   'wl-clipboard: clipboard history'
@@ -38,16 +39,23 @@ backup=('etc/pam.d/lumeshell-lock' 'etc/pam.d/lumeshell-lock-password')
 install=lume-shell.install
 options=('!strip')
 
+_tag="${_release_tag:-v${pkgver}}"
 _commit="${_release_commit:-}"
 _local_source="${_local_source:-}"
 if [[ -z "$_local_source" && -z "$_commit" ]]; then
-  _local_source="$(cd "$startdir/../.." && pwd)"
+  _repo_candidate="$(cd "$startdir/../.." && pwd)"
+  if [[ -f "$_repo_candidate/shell.qml" && -f "$_repo_candidate/system/lumeshell-session/Cargo.toml" ]]; then
+    _local_source="$_repo_candidate"
+  fi
 fi
 if [[ -n "$_local_source" ]]; then
   source=()
   sha256sums=()
-else
+elif [[ -n "$_commit" ]]; then
   source=("lume-shell::git+https://github.com/emanuelserpa/lume-shell.git#commit=${_commit}")
+  sha256sums=('SKIP')
+else
+  source=("lume-shell::git+https://github.com/emanuelserpa/lume-shell.git#tag=${_tag}")
   sha256sums=('SKIP')
 fi
 

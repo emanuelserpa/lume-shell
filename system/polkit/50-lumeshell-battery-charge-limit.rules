@@ -1,7 +1,8 @@
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.policykit.exec" &&
-        action.lookup("program") == "/usr/lib/lumeshell/lumeshell-battery-charge-limit" &&
-        subject.local && subject.active) {
-        return polkit.Result.AUTH_SELF_KEEP;
+    if (action.id === "org.freedesktop.policykit.exec"
+        && action.lookup("program") === "/usr/lib/lumeshell/lumeshell-battery-charge-limit"
+        && subject.local
+        && subject.active) {
+        return polkit.Result.AUTH_ADMIN_KEEP;
     }
 });
