@@ -117,19 +117,19 @@ layout. `SUPER+SHIFT+P` retains the former pseudo-tile action. Mango and labwc
 do not expose this panel until their output-management behavior has an
 equivalent tested backend.
 
-Clamshell (lid switch) is Hyprland-only and lives outside the shell, in
-`~/.config/hypr/hyprland.lua` + `~/.config/hypr/scripts/clamshell.sh`.
-The binds use dispatcher-direct form (`hl.dsp.exec_cmd`, no `function()`
-wrapper) and must stay after all `hl.monitor` blocks, otherwise the Lua
-switch bind never fires. Behavior: lid close with an external output
-disables `eDP-1` and moves the external to `0x0` so layer surfaces follow;
-lid close with no external runs `systemctl suspend` (systemd-logind never
-handles the lid while Hyprland holds the `handle-lid-switch` lock — see
-`logind.conf(5)`); lid open restores the `eDP-1` + `1920x0` layout.
-Animations are paused only for the transition. External detection reads
-DRM connector status, not `hyprctl`, to avoid acting on a just-unplugged
-output. Opening `SUPER+P` during clamshell refreshes the projection
-baseline from the live layout.
+Lid and clamshell policy now lives in `system/lumeshell-session/`, started by
+`services/IdlePowerState.qml`. It uses logind events and DRM connector state;
+no personal `clamshell.sh` or fixed placement of compositor switch bindings is
+required. Avoid duplicating those actions with older lid-switch scripts.
+
+The current policy disables the internal panel when an external output is
+connected. Without an external output, closing the lid on AC locks and powers
+off the displays; on battery it requests suspension. Output placement remains
+adapter-specific: the current implementation assumes `eDP-1` and uses fixed
+positions (`0x0` and `1920x0`). This is not a general monitor-layout restoration
+contract, and other output names/layouts and compositor sessions need validation.
+See the [Hyprland setup guide](hyprland-install.md) for session startup and
+[power controls](../guides/power-controls.md) for the separate opt-in automations.
 
 ## Extending the boundary
 

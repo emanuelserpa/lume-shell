@@ -3,9 +3,11 @@
 Este protótipo testa uma superfície `ext_session_lock_v1` por monitor e
 autenticação PAM. A tela reúne wallpaper, relógio, data, clima, cartão MPRIS e
 uma ilha que reutiliza as pills e popups de bateria e áudio da barra. O
-protótipo pode ser iniciado com `lume-shell lock`; no Hyprland, o atalho e o
-`hypridle` podem encaminhar o bloqueio para esse comando. O Hyprlock continua
-instalado como fallback.
+protótipo pode ser iniciado com `lume-shell lock`, também usado pelo gerenciamento
+de inatividade do Lume. O pacote instala os perfis PAM necessários. Hyprlock não
+é dependência nem fallback automático; se você optar por um gerenciador externo
+como hypridle ou swayidle, evite duplicar os temporizadores de inatividade do
+Lume. Veja a [configuração de sessão](../setup/wayland-install.md#idle-lock-and-power).
 
 ## Composição da tela
 
@@ -93,8 +95,9 @@ encerramento do processo não liberam a sessão. O PAM inicia depois que
 `WlSessionLock.secure` confirma que o compositor cobriu as telas.
 
 O comando foi testado pelo Hyprland com o pacote instalado e a digital
-desbloqueou a sessão. O atalho `SUPER+L`, o timeout de cinco minutos e o
-bloqueio antes da suspensão chamam `lume-shell lock`, com Hyprlock como reserva
+desbloqueou a sessão. O gerenciamento de inatividade do Lume solicita o
+bloqueio após cinco minutos por padrão; atalhos como `SUPER+L` dependem da
+configuração pessoal do compositor. Não há fallback automático para Hyprlock
 se o Lume não iniciar. A leitura contínua após a mudança de perfil PAM depende
 de teste físico do sensor; o fallback de senha e a retomada após suspensão
 também precisam de uma rodada de teste dedicada.
