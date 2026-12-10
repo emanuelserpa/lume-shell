@@ -284,6 +284,24 @@ QtObject {
                 tablerIcon: "crop",
                 color: root.cCyan,
                 command: [Quickshell.shellDir + "/scripts/screenshot.sh", "area"]
+            },
+            {
+                kind: "system",
+                title: "Capturar área e editar",
+                subtitle: "Selecionar uma região, salvar e abrir no Swappy",
+                icon: "󰏫",
+                tablerIcon: "bar-tool",
+                color: root.cCyan,
+                command: [Quickshell.shellDir + "/scripts/screenshot-edit.sh", "area"]
+            },
+            {
+                kind: "system",
+                title: "Editar último screenshot",
+                subtitle: "Abrir a captura mais recente no Swappy",
+                icon: "󰋩",
+                tablerIcon: "photo",
+                color: root.cCyan,
+                command: [Quickshell.shellDir + "/scripts/screenshot-edit.sh", "last"]
             }
         ]
         if (ScreenRecordingState.recording) {

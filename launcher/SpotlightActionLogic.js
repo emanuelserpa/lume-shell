@@ -90,6 +90,9 @@ function resolveCatalogAction(actionId, item, isPrimary, isListed, homeDirectory
     if (id === "open-image" && kind === "clipboard"
             && String(data.clipType ?? "") === "image")
         return {type: "open-clipboard-image"}
+    if (id === "edit-image" && kind === "clipboard"
+            && String(data.clipType ?? "") === "image")
+        return {type: "edit-clipboard-image"}
     if (id === "copy" && kind === "emoji" && data.emoji)
         return {type: "copy-emoji", emoji: String(data.emoji)}
     if (id === "open-new" && kind === "app"

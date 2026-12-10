@@ -346,6 +346,7 @@ PanelWindow {
         id: clipboard
         active: root.clipboardMode
         visibleResults: root.results
+        onImageEditSucceeded: root.closeLauncher()
     }
 
     SpotlightModes {
@@ -1937,6 +1938,15 @@ PanelWindow {
                                     String(result.payload.clipId ?? ""),
                                     String(result.payload.clipSignature ?? "")
                                 )
+                        }
+                        onEditImageRequested: {
+                            const item = root.selectedResult
+                            if (item && item.kind === "clipboard") {
+                                clipboard.editImage(
+                                    String(item.payload.clipId ?? ""),
+                                    String(item.payload.clipSignature ?? "")
+                                )
+                            }
                         }
                         onPasteRequested: {
                             if (root.selectedIndex >= 0)

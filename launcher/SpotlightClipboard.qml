@@ -40,9 +40,11 @@ Item {
     readonly property bool restoreRunning: restoreProc.running
     readonly property bool imageOpenRunning: imageOpenProc.running
     readonly property bool snapshotRunning: snapshotProc.running
+    property bool closeAfterImageAction: false
 
     signal restoreSucceeded()
     signal imageOpenSucceeded()
+    signal imageEditSucceeded()
     signal itemsReplacing()
     signal itemsReplaced()
 
@@ -187,20 +189,29 @@ Item {
         restoreProc.running = true
     }
 
-    function openImage(clipId, clipSignature) {
+    function launchImageAction(actionName, clipId, clipSignature, closeOnSuccess) {
         const targetId = String(clipId ?? "")
         if (targetId.length === 0 || imageOpenProc.running)
             return
 
         root.restoreError = ""
+        root.closeAfterImageAction = Boolean(closeOnSuccess)
         imageOpenProc.command = [
             Quickshell.shellDir + "/scripts/session-daemon.sh",
             "launcher",
-            "clipboard-open-image",
+            actionName,
             targetId,
             String(clipSignature ?? "")
         ]
         imageOpenProc.running = true
+    }
+
+    function openImage(clipId, clipSignature) {
+        root.launchImageAction("clipboard-open-image", clipId, clipSignature, false)
+    }
+
+    function editImage(clipId, clipSignature) {
+        root.launchImageAction("clipboard-edit-image", clipId, clipSignature, true)
     }
 
     function scheduleThumbnails() {
@@ -332,11 +343,17 @@ Item {
 
         stdout: StdioCollector {
             onStreamFinished: {
+                const shouldClose = root.closeAfterImageAction
+                root.closeAfterImageAction = false
                 const response = CommandResult.decode(this.text)
-                if (response.ok)
-                    root.imageOpenSucceeded()
-                else
+                if (response.ok) {
+                    if (shouldClose)
+                        root.imageEditSucceeded()
+                    else
+                        root.imageOpenSucceeded()
+                } else {
                     root.restoreError = response.error || "Não foi possível abrir a imagem"
+                }
             }
         }
     }
