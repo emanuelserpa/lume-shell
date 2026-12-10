@@ -114,7 +114,7 @@ Item {
                 restart()
                 return
             }
-            saveProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "set", root.surface]
+            saveProc.command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "set", root.surface]
             saveProc.running = true
         }
     }
@@ -129,8 +129,8 @@ Item {
                 return
             }
             layoutSaveProc.command = [
-                "python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py",
-                "set-layout", JSON.stringify(root.layout)
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "bar-settings", "set-layout", JSON.stringify(root.layout)
             ]
             layoutSaveProc.running = true
         }
@@ -146,8 +146,8 @@ Item {
                 return
             }
             clockSaveProc.command = [
-                "python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py",
-                "set-clock", JSON.stringify(root.clock)
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "bar-settings", "set-clock", JSON.stringify(root.clock)
             ]
             clockSaveProc.running = true
         }
@@ -155,7 +155,7 @@ Item {
 
     Process {
         id: loadProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "get"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "get"]
         running: true
         onExited: root.loaded = true
         stdout: StdioCollector {
@@ -213,7 +213,7 @@ Item {
 
     Process {
         id: resetLayoutProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "reset-layout"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "reset-layout"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -249,7 +249,7 @@ Item {
 
     Process {
         id: resetClockProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/bar-settings.py", "reset-clock"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "reset-clock"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

@@ -9,7 +9,9 @@ mod netlink;
 mod notification_store;
 mod paths;
 mod policy;
+mod power_controls;
 mod power_policy;
+mod session_settings;
 mod status;
 mod sysfs;
 mod telemetry;
@@ -48,6 +50,13 @@ USAGE:
   lumeshell-session battery-health                Print battery health JSON from sysfs
   lumeshell-session battery-charge-limit-status   Print ThinkPad charge limit JSON from sysfs
   lumeshell-session cpu-boost-status              Print CPU boost state JSON from sysfs
+  lumeshell-session energy-profile [args...]      Read or set power profile / Ultra Eco JSON
+  lumeshell-session cpu-boost [args...]           Read, set, or restore CPU boost preference JSON
+  lumeshell-session battery-charge-limit [args..] Read or set ThinkPad charge threshold JSON
+  lumeshell-session migrate-paths                 Migrate legacy XDG paths to lume-shell JSON
+  lumeshell-session bar-settings [args...]        Read or persist bar surface/layout/clock JSON
+  lumeshell-session workspace-settings [args...]  Read or persist workspace config JSON
+  lumeshell-session glass-settings [args...]      Read or persist shell glass alpha JSON
   lumeshell-session power-policy-status           Print opt-in system and user power automation status JSON
   lumeshell-session power-user-automations <0|1> <0|1>
                                                   Save user power automation preferences (Ultra Eco 15%, boost restore)
@@ -120,18 +129,21 @@ fn run_daemon(sys: Arc<LinuxSysfs>, actions: Arc<CompositorClient>) -> io::Resul
     policy::run_netlink_loop(sys.as_ref(), actions.as_ref(), &|line| emit(line))
 }
 
-fn invoked_as_charge_limit(arg0: &str) -> bool {
-    Path::new(arg0)
-        .file_name()
-        .and_then(|n| n.to_str())
-        == Some("lumeshell-battery-charge-limit")
+fn invoked_as(arg0: &str, name: &str) -> bool {
+    Path::new(arg0).file_name().and_then(|n| n.to_str()) == Some(name)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
     if let Some(arg0) = args.first() {
-        if invoked_as_charge_limit(arg0) {
+        if invoked_as(arg0, "lumeshell-battery-charge-limit") {
             return power_policy::run_charge_limit_cli(&args[1..]);
+        }
+        if invoked_as(arg0, "lumeshell-cpu-boost") {
+            return power_controls::run_cpu_boost_privileged_cli(&args[1..]);
+        }
+        if invoked_as(arg0, "lumeshell-power-profile") {
+            return power_controls::run_power_profile_privileged_cli(&args[1..]);
         }
     }
 
@@ -205,6 +217,41 @@ fn main() -> ExitCode {
         }
         "cpu-boost-status" => {
             println!("{}", hw::cpu_boost_status_json(Path::new("/sys")));
+        }
+        "energy-profile" => {
+            let (json, code) = power_controls::energy_profile_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "cpu-boost" => {
+            let (json, code) = power_controls::cpu_boost_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "battery-charge-limit" => {
+            let (json, code) = power_controls::battery_charge_limit_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "migrate-paths" => {
+            let (json, code) = session_settings::migrate_paths_cli();
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "bar-settings" => {
+            let (json, code) = session_settings::bar_settings_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "workspace-settings" => {
+            let (json, code) = session_settings::workspace_settings_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "glass-settings" => {
+            let (json, code) = session_settings::glass_settings_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
         }
         "power-policy-status" => {
             println!("{}", power_policy::policy_status_json());

@@ -27,14 +27,14 @@ Item {
                 restart()
                 return
             }
-            saveProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/glass-settings.py", "set", String(root.alpha)]
+            saveProc.command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "set", String(root.alpha)]
             saveProc.running = true
         }
     }
 
     Process {
         id: loadProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/glass-settings.py", "get"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "get"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {

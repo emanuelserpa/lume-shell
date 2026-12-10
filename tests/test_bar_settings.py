@@ -1,86 +1,99 @@
-import importlib.util
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "bar-settings.py"
-SPEC = importlib.util.spec_from_file_location("bar_settings", SCRIPT_PATH)
-bar_settings = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(bar_settings)
+from tests.helpers import run_session_json
 
 
-class TestBarSettings(unittest.TestCase):
+class TestBarSettingsRust(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
-        self.directory = Path(self.tempdir.name)
-        self.file = self.directory / "bar.json"
-        self.dir_patch = patch.object(bar_settings, "CONFIG_DIR", self.directory)
-        self.file_patch = patch.object(bar_settings, "CONFIG_FILE", self.file)
-        self.dir_patch.start()
-        self.file_patch.start()
+        root = Path(self.tempdir.name)
+        self.env = os.environ.copy()
+        self.env.update({
+            "HOME": str(root / "home"),
+            "XDG_CONFIG_HOME": str(root / "cfg"),
+            "XDG_STATE_HOME": str(root / "state"),
+            "XDG_DATA_HOME": str(root / "data"),
+            "XDG_CACHE_HOME": str(root / "cache"),
+        })
+        self.file = root / "cfg" / "lume-shell" / "bar.json"
 
     def tearDown(self):
-        self.file_patch.stop()
-        self.dir_patch.stop()
         self.tempdir.cleanup()
 
     def test_default_islands_and_invalid_values_fall_back(self):
-        self.assertEqual(bar_settings.read_mode(), "islands")
+        rc, res, _ = run_session_json("bar-settings", "get", env=self.env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["surface"], "islands")
+        self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text('{"version": 1, "surface": "unknown"}', encoding="utf-8")
-        self.assertEqual(bar_settings.read_mode(), "islands")
+        _, res2, _ = run_session_json("bar-settings", "get", env=self.env)
+        self.assertEqual(res2["surface"], "islands")
 
-    def test_all_supported_modes_round_trip(self):
+    def test_all_supported_modes_round_trip_and_reject_unknown(self):
         for mode in ("islands", "continuous", "omarchy", "transparent", "flat"):
             with self.subTest(mode=mode):
-                bar_settings.write_mode(mode)
-                self.assertEqual(bar_settings.read_mode(), mode)
-                self.assertEqual(__import__("json").loads(self.file.read_text()),
-                                 {"version": 1, "surface": mode})
+                rc, res, _ = run_session_json("bar-settings", "set", mode, env=self.env)
+                self.assertEqual(rc, 0)
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["surface"], mode)
+                self.assertEqual(json.loads(self.file.read_text()), {"version": 1, "surface": mode})
 
-    def test_rejects_unknown_mode(self):
-        with self.assertRaises(ValueError):
-            bar_settings.write_mode("free-layout")
+        rc_bad, bad, _ = run_session_json("bar-settings", "set", "free-layout", env=self.env)
+        self.assertEqual(rc_bad, 1)
+        self.assertFalse(bad["ok"])
 
-    def test_layout_persistence_and_reset_preserves_surface(self):
-        bar_settings.write_mode("omarchy")
-        saved = bar_settings.write_layout({
-            "left": ["clock", "start"],
-            "center": ["workspaces"],
-            "right": ["audio", "battery"],
-        })
-        self.assertEqual(saved["left"][:2], ["clock", "start"])
-        self.assertEqual(saved["center"][0], "workspaces")
-        self.assertEqual(bar_settings.read_mode(), "omarchy")
-        self.assertEqual(bar_settings.read_layout(), saved)
+    def test_layout_hidden_clock_and_glass_and_migrate_paths_round_trip(self):
+        run_session_json("bar-settings", "set", "omarchy", env=self.env)
+        rc, res, _ = run_session_json(
+            "bar-settings",
+            "set-layout",
+            json.dumps({
+                "left": ["clock", "start"],
+                "center": ["workspaces"],
+                "right": ["audio", "battery"],
+                "hidden": ["weather", "printer"],
+            }),
+            env=self.env,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["layout"]["left"][:2], ["clock", "start"])
+        self.assertIn("weather", res["layout"]["hidden"])
 
-        bar_settings.reset_layout()
-        self.assertEqual(bar_settings.read_mode(), "omarchy")
-        self.assertEqual(bar_settings.read_layout(), bar_settings.default_layout())
+        rc_c, res_c, _ = run_session_json(
+            "bar-settings",
+            "set-clock",
+            json.dumps({"format24h": False, "showSeconds": True, "showDate": True, "dateFormat": "ddd, dd MMM", "showIcons": False}),
+            env=self.env,
+        )
+        self.assertEqual(rc_c, 0)
+        self.assertFalse(res_c["clock"]["format24h"])
+        self.assertTrue(res_c["clock"]["showSeconds"])
+        self.assertEqual(res_c["clock"]["dateFormat"], "ddd, dd MMM")
 
-    def test_hidden_modules_and_clock_preferences_round_trip(self):
-        layout = bar_settings.write_layout({
-            "left": ["start", "workspaces"],
-            "center": ["clock"],
-            "right": ["audio"],
-            "hidden": ["weather", "printer"],
-        })
-        self.assertIn("weather", layout["hidden"])
-        self.assertIn("printer", layout["hidden"])
+        rc_rl, res_rl, _ = run_session_json("bar-settings", "reset-layout", env=self.env)
+        self.assertEqual(rc_rl, 0)
+        self.assertEqual(res_rl["surface"], "omarchy")
+        self.assertEqual(res_rl["layout"]["hidden"], [])
 
-        saved_clock = bar_settings.write_clock({
-            "format24h": False,
-            "showSeconds": True,
-            "showDate": True,
-            "dateFormat": "ddd, dd MMM",
-            "showIcons": False,
-        })
-        self.assertEqual(bar_settings.read_clock(), saved_clock)
-        self.assertEqual(bar_settings.read_layout(), layout)
+        rc_rc, res_rc, _ = run_session_json("bar-settings", "reset-clock", env=self.env)
+        self.assertEqual(rc_rc, 0)
+        self.assertTrue(res_rc["clock"]["format24h"])
 
-        bar_settings.reset_clock()
-        self.assertEqual(bar_settings.read_clock(), bar_settings.default_clock())
-        self.assertEqual(bar_settings.read_layout(), layout)
+        # Glass settings & migrate-paths smoke contract
+        rc_g, res_g, _ = run_session_json("glass-settings", "set", "0.99", env=self.env)
+        self.assertEqual(rc_g, 0)
+        self.assertEqual(res_g["alpha"], 0.9)
+        _, res_gg, _ = run_session_json("glass-settings", "get", env=self.env)
+        self.assertEqual(res_gg["alpha"], 0.9)
+
+        rc_m, res_m, _ = run_session_json("migrate-paths", env=self.env)
+        self.assertEqual(rc_m, 0)
+        self.assertTrue(res_m["ok"])
+        self.assertIn("migrated", res_m["data"])
 
 
 if __name__ == "__main__":

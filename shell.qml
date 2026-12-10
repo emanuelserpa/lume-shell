@@ -19,7 +19,7 @@ ShellRoot {
     Process {
         id: pathMigrationProc
         running: true
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/migrate-paths.py"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "migrate-paths"]
     }
 
     ClipboardService {

@@ -37,6 +37,14 @@ fn env_dir(var: &str, default_rel: &str) -> PathBuf {
     }
 }
 
+pub fn config_home() -> PathBuf {
+    env_dir("XDG_CONFIG_HOME", ".config")
+}
+
+pub fn config_dir() -> PathBuf {
+    config_home().join(APP_NAME)
+}
+
 pub fn state_dir() -> PathBuf {
     env_dir("XDG_STATE_HOME", ".local/state").join(APP_NAME)
 }
@@ -204,22 +212,50 @@ fn move_file_atomic(src: &Path, target: &Path) -> bool {
 }
 
 pub fn migrate_file(target: &Path) {
-    if target.exists() || is_symlink(target) {
-        return;
-    }
-    for src in legacy_siblings(target) {
-        if src == target || is_symlink(&src) || !src.is_file() {
-            continue;
-        }
-        if move_file_atomic(&src, target) {
-            break;
-        }
-    }
+    let _ = migrate_file_with_compat(target, false);
 }
 
-pub fn migrate_dir(target: &Path) {
+/// Migrate `target` from any legacy sibling (`quickshell` / `lumeshell`) and
+/// optionally maintain a compatibility symlink at the first legacy path.
+/// Returns `(migrated, compat_symlink_path)`.
+pub fn migrate_file_with_compat(
+    target: &Path,
+    compat_symlink: bool,
+) -> (bool, Option<PathBuf>) {
+    let mut migrated = false;
+    if !target.exists() && !is_symlink(target) {
+        for src in legacy_siblings(target) {
+            if src == target || is_symlink(&src) || !src.is_file() {
+                continue;
+            }
+            if move_file_atomic(&src, target) {
+                migrated = true;
+                break;
+            }
+        }
+    }
+    let mut created_symlink = None;
+    if compat_symlink && target.exists() {
+        if let Some(legacy_primary) = legacy_siblings(target).into_iter().next() {
+            if !legacy_primary.exists() && !is_symlink(&legacy_primary) {
+                if let Some(parent) = legacy_primary.parent() {
+                    if fs::create_dir_all(parent).is_ok()
+                        && std::os::unix::fs::symlink(target, &legacy_primary).is_ok()
+                    {
+                        created_symlink = Some(legacy_primary);
+                    }
+                }
+            } else if is_symlink(&legacy_primary) {
+                created_symlink = Some(legacy_primary);
+            }
+        }
+    }
+    (migrated, created_symlink)
+}
+
+pub fn migrate_dir_tracked(target: &Path) -> bool {
     if target.exists() || is_symlink(target) {
-        return;
+        return false;
     }
     for src in legacy_siblings(target) {
         if src == target || is_symlink(&src) || !src.is_dir() {
@@ -232,17 +268,22 @@ pub fn migrate_dir(target: &Path) {
             continue;
         }
         if fs::rename(&src, target).is_ok() {
-            return;
+            return true;
         }
         let staging_root = unique_temp_path(parent, "migrate-dir");
         let staged = staging_root.join(target.file_name().unwrap_or_default());
         if copy_dir_recursive(&src, &staged).is_ok() && fs::rename(&staged, target).is_ok() {
             let _ = fs::remove_dir_all(&src);
             let _ = fs::remove_dir_all(&staging_root);
-            return;
+            return true;
         }
         let _ = fs::remove_dir_all(&staging_root);
     }
+    false
+}
+
+pub fn migrate_dir(target: &Path) {
+    let _ = migrate_dir_tracked(target);
 }
 
 pub fn which(bin_name: &str) -> Option<PathBuf> {

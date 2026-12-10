@@ -175,9 +175,8 @@ Item {
                 return
             }
             saveProc.command = [
-                "python3", "-B",
-                Quickshell.shellDir + "/scripts/workspace-settings.py",
-                "set", JSON.stringify(root.config)
+                Quickshell.shellDir + "/scripts/session-daemon.sh",
+                "workspace-settings", "set", JSON.stringify(root.config)
             ]
             saveProc.running = true
         }
@@ -185,7 +184,7 @@ Item {
 
     Process {
         id: loadProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/workspace-settings.py", "get"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "get"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -223,7 +222,7 @@ Item {
 
     Process {
         id: resetProc
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/workspace-settings.py", "reset"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "reset"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

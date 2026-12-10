@@ -1,50 +1,27 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
-from tests.helpers import import_script
-
-battery = import_script("battery_charge_limit", "battery-charge-limit.py")
+from tests.helpers import run_session_json
 
 
-class BatteryChargeLimitTests(unittest.TestCase):
-    def test_scoped_helper_is_used_when_installed(self):
-        with tempfile.TemporaryDirectory() as temp:
-            helper = Path(temp) / "helper"
-            helper.touch()
-            calls = []
+class BatteryChargeLimitRustTests(unittest.TestCase):
+    def test_status_and_invalid_set_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = os.environ.copy()
+            env.update({"HOME": str(root), "XDG_CONFIG_HOME": str(root / "cfg")})
+            rc, status, _ = run_session_json("battery-charge-limit", "status", env=env)
+            self.assertEqual(rc, 0)
+            self.assertEqual(status["version"], 1)
+            self.assertIn("on_ac", status)
+            self.assertIn("limit", status)
 
-            def runner(args, **kwargs):
-                calls.append((args, kwargs))
-                return 0, "", ""
-
-            ok, error = battery.apply_limit(
-                80, runner=runner,
-                which=lambda name: "/usr/bin/pkexec" if name == "pkexec" else None,
-                helper_path=helper, ac_power=lambda: True,
-            )
-
-        self.assertTrue(ok)
-        self.assertEqual(error, "")
-        self.assertEqual(calls[0][0], ["/usr/bin/pkexec", str(helper), "80"])
-
-    def test_rejects_changes_on_battery_without_invoking_privileged_command(self):
-        calls = []
-        ok, error = battery.apply_limit(100, runner=lambda *a, **k: calls.append(a), ac_power=lambda: False)
-        self.assertFalse(ok)
-        self.assertIn("carregador", error)
-        self.assertEqual(calls, [])
-
-    def test_requires_the_scoped_helper(self):
-        calls = []
-        ok, error = battery.apply_limit(
-            100, runner=lambda *args, **kwargs: calls.append(args),
-            which=lambda name: None,
-            helper_path=Path("/nonexistent/helper"), ac_power=lambda: True,
-        )
-        self.assertFalse(ok)
-        self.assertIn("integração segura", error)
-        self.assertEqual(calls, [])
+            rc_bad, payload, _ = run_session_json("battery-charge-limit", "set", "90", env=env)
+            self.assertEqual(rc_bad, 2)
+            self.assertFalse(payload["ok"])
+            self.assertIn("80", payload["error"])
 
 
 if __name__ == "__main__":

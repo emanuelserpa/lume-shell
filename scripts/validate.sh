@@ -312,9 +312,7 @@ if bash -n "$REPO_ROOT/scripts/install-cpu-boost-system.sh" \
     && bash -n "$REPO_ROOT/scripts/doctor.sh" \
     && bash -n "$REPO_ROOT/packaging/arch/PKGBUILD" \
     && bash -n "$REPO_ROOT/packaging/arch/lume-shell.install" \
-    && sh -n "$REPO_ROOT/packaging/arch/lume-shell" \
-    && sh -n "$REPO_ROOT/system/cpu-boost-privileged" \
-    && sh -n "$REPO_ROOT/system/power-profile-privileged"; then
+    && sh -n "$REPO_ROOT/packaging/arch/lume-shell"; then
     record_ok "System integration, packaging, and doctor shell syntax"
 else
     record_fail "System integration, packaging, or doctor shell syntax"
@@ -468,7 +466,7 @@ if [ "$LIVE_CHECKS" = true ]; then
     run_json_helper "kdeconnect-status" scripts/session-daemon.sh kdeconnect-status
     run_json_helper "printer-status" scripts/printer-status.py
     run_json_helper "brightness-status" scripts/session-daemon.sh brightness-status
-    run_json_helper "energy-profile" scripts/energy-profile.py status
+    run_json_helper "energy-profile" scripts/session-daemon.sh energy-profile status
     run_json_helper "cpu-boost" scripts/session-daemon.sh cpu-boost-status
     run_json_helper "battery-health" scripts/session-daemon.sh battery-health
     run_json_helper "hardware-sensors" scripts/session-daemon.sh sensors

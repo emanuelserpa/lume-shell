@@ -1,0 +1,849 @@
+//! Native XDG path migration (`shell.qml` boot) and lightweight bar/workspace/glass settings.
+
+use crate::paths;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::Path;
+
+const VERSION: u32 = 1;
+
+// -----------------------------------------------------------------------------
+// XDG Path Migration (replaces scripts/migrate-paths.py)
+// -----------------------------------------------------------------------------
+
+fn rewrite_notification_image_prefixes(notifications_dir: &Path) {
+    let db_path = notifications_dir.join("notifications.db");
+    if !db_path.is_file() || paths::is_symlink(&db_path) {
+        return;
+    }
+    let resolved_dir = fs::canonicalize(notifications_dir)
+        .unwrap_or_else(|_| notifications_dir.to_path_buf())
+        .join("images");
+    let new_prefix = resolved_dir.to_string_lossy().to_string();
+    let old_dirs: Vec<String> = paths::legacy_siblings(notifications_dir)
+        .into_iter()
+        .map(|p| p.join("images").to_string_lossy().to_string())
+        .collect();
+
+    let Ok(conn) = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE) else {
+        return;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+    for old_prefix in &old_dirs {
+        let like_pat = format!("{old_prefix}%");
+        let _ = conn.execute(
+            "UPDATE notifications SET image = replace(image, ?1, ?2) WHERE image LIKE ?3",
+            rusqlite::params![old_prefix, &new_prefix, &like_pat],
+        );
+    }
+}
+
+pub fn migrate_all_xdg() -> Value {
+    let mut migrated: Vec<String> = Vec::new();
+    let mut symlinks: Vec<String> = Vec::new();
+
+    let cfg = paths::config_dir();
+    let st = paths::state_dir();
+    let dt = paths::data_dir();
+    let ca = paths::cache_dir();
+
+    for rel in [
+        "bar.json",
+        "workspaces.json",
+        "power/cpu-boost.json",
+        "power/power-profile.json",
+    ] {
+        let target = cfg.join(rel);
+        let (did, _) = paths::migrate_file_with_compat(&target, false);
+        if did {
+            migrated.push(target.to_string_lossy().to_string());
+        }
+    }
+
+    let state_files: &[(&str, bool)] = &[
+        ("adapters.json", false),
+        ("chameleon-palette.json", false),
+        ("clipboard-capture.json", false),
+        ("current_palette.json", true),
+        ("display-projection.json", false),
+        ("glass.json", false),
+        ("kitty-theme.conf", true),
+        ("launcher-emoji-recent.json", false),
+        ("launcher-emoji-usage.json", false),
+        ("launcher-preferences.json", false),
+        ("launcher-usage.json", false),
+        ("nightlight.json", false),
+        ("theme-manager.lock", false),
+        ("theme.json", false),
+        ("wallpaper-color-preferences.json", false),
+        ("wallpaper.json", false),
+        ("weather.json", false),
+    ];
+    for (rel, compat) in state_files {
+        let target = st.join(rel);
+        let (did, sym) = paths::migrate_file_with_compat(&target, *compat);
+        if did {
+            migrated.push(target.to_string_lossy().to_string());
+        }
+        if let Some(s) = sym {
+            symlinks.push(s.to_string_lossy().to_string());
+        }
+    }
+
+    for target in [
+        st.join("ytdlp"),
+        dt.join("clipboard"),
+        dt.join("notifications"),
+        ca.join("clipboard-thumbs"),
+        ca.join("wallpaper-previews"),
+    ] {
+        if paths::migrate_dir_tracked(&target) {
+            migrated.push(target.to_string_lossy().to_string());
+        }
+    }
+
+    rewrite_notification_image_prefixes(&dt.join("notifications"));
+
+    for rel in [
+        "clipboard-index.json",
+        "clipboard-change",
+        "update.log",
+        "update.status.json",
+    ] {
+        let target = ca.join(rel);
+        let (did, _) = paths::migrate_file_with_compat(&target, false);
+        if did {
+            migrated.push(target.to_string_lossy().to_string());
+        }
+    }
+
+    let legacy_power = paths::config_home().join("lumeshell/power");
+    if legacy_power.is_dir() && fs::remove_dir(&legacy_power).is_ok() {
+        if let Some(parent) = legacy_power.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+    } else if let Some(parent) = legacy_power.parent() {
+        if parent.is_dir() {
+            let _ = fs::remove_dir(parent);
+        }
+    }
+
+    json!({
+        "ok": true,
+        "version": VERSION,
+        "data": {
+            "migrated": migrated,
+            "symlinks": symlinks,
+        },
+        "error": Value::Null,
+    })
+}
+
+pub fn migrate_paths_cli() -> (String, i32) {
+    (migrate_all_xdg().to_string(), 0)
+}
+
+// -----------------------------------------------------------------------------
+// Bar settings (replaces scripts/bar-settings.py)
+// -----------------------------------------------------------------------------
+
+const BAR_MODES: &[&str] = &["islands", "continuous", "omarchy", "transparent", "flat"];
+const BAR_BUCKETS: &[&str] = &["left", "center", "right", "hidden"];
+const BAR_MODULES: &[(&str, &str)] = &[
+    ("start", "left"),
+    ("workspaces", "left"),
+    ("weather", "center"),
+    ("clock", "center"),
+    ("media", "right"),
+    ("status", "right"),
+    ("tray", "right"),
+    ("network", "right"),
+    ("bluetooth", "right"),
+    ("printer", "right"),
+    ("monitor", "right"),
+    ("updates", "right"),
+    ("battery", "right"),
+    ("audio", "right"),
+    ("notifications", "right"),
+];
+const DATE_FORMATS: &[&str] = &["dd/MM", "ddd dd/MM", "dd MMM", "ddd, dd MMM"];
+
+fn default_bar_layout() -> Value {
+    let mut map = Map::new();
+    for bucket in BAR_BUCKETS {
+        let items: Vec<Value> = BAR_MODULES
+            .iter()
+            .filter(|(_, zone)| zone == bucket)
+            .map(|(m, _)| Value::String((*m).to_string()))
+            .collect();
+        map.insert((*bucket).to_string(), Value::Array(items));
+    }
+    Value::Object(map)
+}
+
+fn default_bar_clock() -> Value {
+    json!({
+        "format24h": true,
+        "showSeconds": false,
+        "showDate": true,
+        "dateFormat": "dd/MM",
+        "showIcons": true,
+    })
+}
+
+fn normalize_bar_layout(raw: Option<&Value>) -> Value {
+    let Some(obj) = raw.and_then(Value::as_object) else {
+        return default_bar_layout();
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut buckets: BTreeMap<&str, Vec<String>> =
+        BAR_BUCKETS.iter().map(|b| (*b, Vec::new())).collect();
+
+    for bucket in BAR_BUCKETS {
+        let Some(arr) = obj.get(*bucket).and_then(Value::as_array) else {
+            continue;
+        };
+        for item in arr {
+            let mod_id = match item {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            if BAR_MODULES.iter().any(|(m, _)| *m == mod_id) && seen.insert(mod_id.clone()) {
+                if let Some(list) = buckets.get_mut(*bucket) {
+                    list.push(mod_id);
+                }
+            }
+        }
+    }
+    for (mod_id, def_zone) in BAR_MODULES {
+        if !seen.contains(*mod_id) {
+            seen.insert((*mod_id).to_string());
+            if let Some(list) = buckets.get_mut(*def_zone) {
+                list.push((*mod_id).to_string());
+            }
+        }
+    }
+
+    let mut out = Map::new();
+    for bucket in BAR_BUCKETS {
+        let arr = buckets
+            .remove(bucket)
+            .unwrap_or_default()
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        out.insert(bucket.to_string(), Value::Array(arr));
+    }
+    Value::Object(out)
+}
+
+fn normalize_bar_clock(raw: Option<&Value>) -> Value {
+    let Some(obj) = raw.and_then(Value::as_object) else {
+        return default_bar_clock();
+    };
+    let raw_fmt = obj
+        .get("dateFormat")
+        .and_then(Value::as_str)
+        .unwrap_or("dd/MM");
+    let date_format = if DATE_FORMATS.contains(&raw_fmt) {
+        raw_fmt
+    } else {
+        "dd/MM"
+    };
+    json!({
+        "format24h": obj.get("format24h").and_then(json_bool).unwrap_or(true),
+        "showSeconds": obj.get("showSeconds").and_then(json_bool).unwrap_or(false),
+        "showDate": obj.get("showDate").and_then(json_bool).unwrap_or(true),
+        "dateFormat": date_format,
+        "showIcons": obj.get("showIcons").and_then(json_bool).unwrap_or(true),
+    })
+}
+
+fn bar_config_file() -> std::path::PathBuf {
+    let target = paths::config_dir().join("bar.json");
+    paths::migrate_file(&target);
+    target
+}
+
+fn read_bar_raw(file: &Path) -> Map<String, Value> {
+    paths::migrate_file(file);
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn bar_surface_from(raw: &Map<String, Value>) -> String {
+    let mode = raw.get("surface").and_then(Value::as_str).unwrap_or("islands");
+    if BAR_MODES.contains(&mode) {
+        mode.to_string()
+    } else {
+        "islands".to_string()
+    }
+}
+
+fn write_bar_payload(
+    file: &Path,
+    surface: &str,
+    layout: Option<Value>,
+    clock: Option<Value>,
+) -> Result<(), String> {
+    let mut payload = Map::new();
+    payload.insert("version".to_string(), json!(VERSION));
+    payload.insert("surface".to_string(), json!(surface));
+    if let Some(l) = layout {
+        if l != default_bar_layout() {
+            payload.insert("layout".to_string(), l);
+        }
+    }
+    if let Some(c) = clock {
+        if c != default_bar_clock() {
+            payload.insert("clock".to_string(), c);
+        }
+    }
+    let text = format!("{}\n", Value::Object(payload));
+    paths::write_atomic_private(file, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn bar_state_payload(file: &Path, ok: bool, error: Option<&str>) -> Value {
+    let raw = read_bar_raw(file);
+    let mut map = Map::new();
+    map.insert("ok".to_string(), json!(ok));
+    map.insert("version".to_string(), json!(VERSION));
+    map.insert("surface".to_string(), json!(bar_surface_from(&raw)));
+    map.insert("layout".to_string(), normalize_bar_layout(raw.get("layout")));
+    map.insert("clock".to_string(), normalize_bar_clock(raw.get("clock")));
+    if let Some(err) = error {
+        map.insert("error".to_string(), json!(err));
+    }
+    Value::Object(map)
+}
+
+pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+    let action = args.first().map(String::as_str).unwrap_or("get");
+    match action {
+        "get" => (bar_state_payload(file, true, None).to_string(), 0),
+        "set" if args.len() == 2 => {
+            let mode = args[1].as_str();
+            if !BAR_MODES.contains(&mode) {
+                return (
+                    bar_state_payload(
+                        file,
+                        false,
+                        Some("modo deve ser 'islands', 'continuous', 'omarchy', 'transparent' ou 'flat'"),
+                    )
+                    .to_string(),
+                    1,
+                );
+            }
+            let raw = read_bar_raw(file);
+            let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
+            let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
+            match write_bar_payload(file, mode, existing_layout, existing_clock) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        "set-layout" if args.len() == 2 => {
+            let parsed = serde_json::from_str::<Value>(&args[1]);
+            let Ok(val) = parsed else {
+                return (
+                    bar_state_payload(file, false, Some("JSON de layout inválido")).to_string(),
+                    1,
+                );
+            };
+            if !val.is_object() {
+                return (
+                    bar_state_payload(file, false, Some("layout deve ser um objeto JSON")).to_string(),
+                    1,
+                );
+            }
+            let raw = read_bar_raw(file);
+            let mode = bar_surface_from(&raw);
+            let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
+            let normalized = normalize_bar_layout(Some(&val));
+            match write_bar_payload(file, &mode, Some(normalized), existing_clock) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        "reset-layout" => {
+            let raw = read_bar_raw(file);
+            let mode = bar_surface_from(&raw);
+            let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
+            match write_bar_payload(file, &mode, None, existing_clock) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        "set-clock" if args.len() == 2 => {
+            let parsed = serde_json::from_str::<Value>(&args[1]);
+            let Ok(val) = parsed else {
+                return (
+                    bar_state_payload(file, false, Some("JSON de relógio inválido")).to_string(),
+                    1,
+                );
+            };
+            if !val.is_object() {
+                return (
+                    bar_state_payload(file, false, Some("clock deve ser um objeto JSON")).to_string(),
+                    1,
+                );
+            }
+            let raw = read_bar_raw(file);
+            let mode = bar_surface_from(&raw);
+            let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
+            let normalized = normalize_bar_clock(Some(&val));
+            match write_bar_payload(file, &mode, existing_layout, Some(normalized)) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        "reset-clock" => {
+            let raw = read_bar_raw(file);
+            let mode = bar_surface_from(&raw);
+            let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
+            match write_bar_payload(file, &mode, existing_layout, None) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        _ => (
+            json!({
+                "ok": false,
+                "version": VERSION,
+                "error": "Uso: bar-settings [get|set <modo>|set-layout <json>|reset-layout|set-clock <json>|reset-clock]",
+            })
+            .to_string(),
+            2,
+        ),
+    }
+}
+
+pub fn bar_settings_cli(args: &[String]) -> (String, i32) {
+    bar_settings_at(&bar_config_file(), args)
+}
+
+// -----------------------------------------------------------------------------
+// Workspace settings (replaces scripts/workspace-settings.py)
+// -----------------------------------------------------------------------------
+
+const MAX_WORKSPACES: i64 = 10;
+const WS_NUMBER_MODES: &[&str] = &["auto", "subscript", "plain", "icon_only"];
+const WS_BAR_POSITIONS: &[&str] = &["left", "center", "right"];
+
+fn default_ws_config() -> Value {
+    json!({
+        "order": (1..=MAX_WORKSPACES).collect::<Vec<i64>>(),
+        "icons": {},
+        "numberMode": "auto",
+        "barPosition": "left",
+        "workspaceCount": MAX_WORKSPACES,
+        "occupiedOnly": true,
+    })
+}
+
+fn json_bool(val: &Value) -> Option<bool> {
+    match val {
+        Value::Bool(b) => Some(*b),
+        Value::Number(n) => Some(n.as_f64().unwrap_or(0.0) != 0.0),
+        Value::String(s) => Some(!s.is_empty()),
+        Value::Array(a) => Some(!a.is_empty()),
+        Value::Object(o) => Some(!o.is_empty()),
+        Value::Null => Some(false),
+    }
+}
+
+fn json_int(val: &Value) -> Option<i64> {
+    match val {
+        Value::Bool(_) => None,
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+fn normalize_ws_order(raw: Option<&Value>) -> Vec<i64> {
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut order: Vec<i64> = Vec::new();
+    if let Some(arr) = raw.and_then(Value::as_array) {
+        for item in arr {
+            if let Some(num) = json_int(item) {
+                if (1..=MAX_WORKSPACES).contains(&num) && seen.insert(num) {
+                    order.push(num);
+                }
+            }
+        }
+    }
+    for num in 1..=MAX_WORKSPACES {
+        if seen.insert(num) {
+            order.push(num);
+        }
+    }
+    order
+}
+
+fn normalize_ws_icons(raw: Option<&Value>) -> Map<String, Value> {
+    let mut sorted: BTreeMap<i64, String> = BTreeMap::new();
+    if let Some(obj) = raw.and_then(Value::as_object) {
+        for (k, v) in obj {
+            let Ok(num) = k.trim().parse::<i64>() else {
+                continue;
+            };
+            if !(1..=MAX_WORKSPACES).contains(&num) {
+                continue;
+            }
+            let raw_str = match v {
+                Value::String(s) => s.as_str(),
+                Value::Null => "",
+                _ => continue,
+            };
+            let trimmed = raw_str.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let capped: String = trimmed.chars().take(24).collect();
+            sorted.insert(num, capped);
+        }
+    }
+    let mut out = Map::new();
+    for (k, v) in sorted {
+        out.insert(k.to_string(), Value::String(v));
+    }
+    out
+}
+
+fn normalize_ws_config(raw: Option<&Value>) -> Value {
+    let Some(obj) = raw.and_then(Value::as_object) else {
+        return default_ws_config();
+    };
+    let nm = obj
+        .get("numberMode")
+        .and_then(Value::as_str)
+        .filter(|s| WS_NUMBER_MODES.contains(s))
+        .unwrap_or("auto");
+    let bp = obj
+        .get("barPosition")
+        .and_then(Value::as_str)
+        .filter(|s| WS_BAR_POSITIONS.contains(s))
+        .unwrap_or("left");
+    let count = obj
+        .get("workspaceCount")
+        .and_then(json_int)
+        .map(|n| n.clamp(1, MAX_WORKSPACES))
+        .unwrap_or(MAX_WORKSPACES);
+    let occupied = obj
+        .get("occupiedOnly")
+        .and_then(json_bool)
+        .unwrap_or(true);
+
+    json!({
+        "order": normalize_ws_order(obj.get("order")),
+        "icons": Value::Object(normalize_ws_icons(obj.get("icons"))),
+        "numberMode": nm,
+        "barPosition": bp,
+        "workspaceCount": count,
+        "occupiedOnly": occupied,
+    })
+}
+
+fn read_ws_config(file: &Path) -> Value {
+    paths::migrate_file(file);
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .map(|v| normalize_ws_config(Some(&v)))
+        .unwrap_or_else(default_ws_config)
+}
+
+fn ws_response(ok: bool, cfg: &Value, error: Option<&str>) -> Value {
+    let mut map = cfg.as_object().cloned().unwrap_or_default();
+    map.insert("ok".to_string(), json!(ok));
+    map.insert("version".to_string(), json!(VERSION));
+    if let Some(err) = error {
+        map.insert("error".to_string(), json!(err));
+    }
+    Value::Object(map)
+}
+
+pub fn workspace_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+    let action = args.first().map(String::as_str).unwrap_or("get");
+    match action {
+        "get" => (ws_response(true, &read_ws_config(file), None).to_string(), 0),
+        "set" if args.len() == 2 => {
+            let parsed = serde_json::from_str::<Value>(&args[1]);
+            let Ok(val) = parsed else {
+                return (
+                    ws_response(false, &read_ws_config(file), Some("JSON de workspaces inválido"))
+                        .to_string(),
+                    1,
+                );
+            };
+            if !val.is_object() {
+                return (
+                    ws_response(
+                        false,
+                        &read_ws_config(file),
+                        Some("configuracao deve ser um objeto JSON"),
+                    )
+                    .to_string(),
+                    1,
+                );
+            }
+            let normalized = normalize_ws_config(Some(&val));
+            let mut to_save = normalized.as_object().cloned().unwrap_or_default();
+            to_save.insert("version".to_string(), json!(VERSION));
+            let text = serde_json::to_string_pretty(&Value::Object(to_save))
+                .map(|s| format!("{s}\n"))
+                .unwrap_or_else(|_| "{}\n".to_string());
+            match paths::write_atomic_private(file, text.as_bytes()) {
+                Ok(()) => (ws_response(true, &normalized, None).to_string(), 0),
+                Err(e) => (
+                    ws_response(false, &read_ws_config(file), Some(&e.to_string())).to_string(),
+                    1,
+                ),
+            }
+        }
+        "reset" => {
+            paths::migrate_file(file);
+            if file.exists() {
+                if let Err(e) = fs::remove_file(file) {
+                    return (
+                        ws_response(false, &read_ws_config(file), Some(&e.to_string())).to_string(),
+                        1,
+                    );
+                }
+            }
+            (ws_response(true, &default_ws_config(), None).to_string(), 0)
+        }
+        _ => (
+            ws_response(
+                false,
+                &default_ws_config(),
+                Some("Uso: workspace-settings [get|set <json>|reset]"),
+            )
+            .to_string(),
+            2,
+        ),
+    }
+}
+
+pub fn workspace_settings_cli(args: &[String]) -> (String, i32) {
+    let target = paths::config_dir().join("workspaces.json");
+    workspace_settings_at(&target, args)
+}
+
+// -----------------------------------------------------------------------------
+// Glass settings (replaces scripts/glass-settings.py)
+// -----------------------------------------------------------------------------
+
+const GLASS_DEFAULT_ALPHA: f64 = 0.68;
+const GLASS_MIN_ALPHA: f64 = 0.35;
+const GLASS_MAX_ALPHA: f64 = 0.90;
+
+fn read_glass_alpha(file: &Path) -> f64 {
+    paths::migrate_file(file);
+    let Ok(raw) = fs::read_to_string(file) else {
+        return GLASS_DEFAULT_ALPHA;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return GLASS_DEFAULT_ALPHA;
+    };
+    let Some(num) = val.get("alpha").and_then(Value::as_f64) else {
+        return GLASS_DEFAULT_ALPHA;
+    };
+    if !num.is_finite() {
+        return GLASS_DEFAULT_ALPHA;
+    }
+    num.clamp(GLASS_MIN_ALPHA, GLASS_MAX_ALPHA)
+}
+
+pub fn glass_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+    let action = args.first().map(String::as_str).unwrap_or("get");
+    match action {
+        "get" => (
+            json!({
+                "ok": true,
+                "version": VERSION,
+                "alpha": read_glass_alpha(file),
+            })
+            .to_string(),
+            0,
+        ),
+        "set" if args.len() == 2 => {
+            let parsed = args[1].trim().parse::<f64>();
+            let Ok(num) = parsed else {
+                return (
+                    json!({"ok": false, "version": VERSION, "error": "Valor alpha inválido"})
+                        .to_string(),
+                    1,
+                );
+            };
+            if !num.is_finite() {
+                return (
+                    json!({"ok": false, "version": VERSION, "error": "Valor alpha inválido"})
+                        .to_string(),
+                    1,
+                );
+            }
+            let clamped = num.clamp(GLASS_MIN_ALPHA, GLASS_MAX_ALPHA);
+            let alpha = (clamped * 100.0).round() / 100.0;
+            let text = format!("{{\"version\":{VERSION},\"alpha\":{alpha}}}\n");
+            match paths::write_atomic_private(file, text.as_bytes()) {
+                Ok(()) => (
+                    json!({"ok": true, "version": VERSION, "alpha": alpha}).to_string(),
+                    0,
+                ),
+                Err(e) => (
+                    json!({"ok": false, "version": VERSION, "error": e.to_string()}).to_string(),
+                    1,
+                ),
+            }
+        }
+        _ => (
+            json!({"ok": false, "version": VERSION, "error": "Uso: glass-settings [get|set <alpha>]"})
+                .to_string(),
+            2,
+        ),
+    }
+}
+
+pub fn glass_settings_cli(args: &[String]) -> (String, i32) {
+    let target = paths::state_dir().join("glass.json");
+    glass_settings_at(&target, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lume_session_settings_{label}_{}_{}",
+            std::process::id(),
+            paths::now_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn bar_settings_roundtrip_and_clock_layout_normalization() {
+        let root = temp_dir("bar");
+        let file = root.join("bar.json");
+
+        let (out_def, rc) = bar_settings_at(&file, &["get".to_string()]);
+        assert_eq!(rc, 0);
+        let v: Value = serde_json::from_str(&out_def).unwrap();
+        assert_eq!(v["surface"], "islands");
+        assert_eq!(v["clock"]["dateFormat"], "dd/MM");
+
+        let (_, rc_bad) = bar_settings_at(&file, &["set".to_string(), "free".to_string()]);
+        assert_eq!(rc_bad, 1);
+
+        let (out_set, rc_ok) = bar_settings_at(&file, &["set".to_string(), "transparent".to_string()]);
+        assert_eq!(rc_ok, 0);
+        assert_eq!(serde_json::from_str::<Value>(&out_set).unwrap()["surface"], "transparent");
+
+        let (out_clk, rc_clk) = bar_settings_at(
+            &file,
+            &[
+                "set-clock".to_string(),
+                r#"{"format24h":false,"showSeconds":true,"dateFormat":"bad-fmt"}"#.to_string(),
+            ],
+        );
+        assert_eq!(rc_clk, 0);
+        let clk_v: Value = serde_json::from_str(&out_clk).unwrap();
+        assert_eq!(clk_v["clock"]["format24h"], false);
+        assert_eq!(clk_v["clock"]["showSeconds"], true);
+        assert_eq!(clk_v["clock"]["dateFormat"], "dd/MM");
+
+        let (out_rst, _) = bar_settings_at(&file, &["reset-clock".to_string()]);
+        assert_eq!(
+            serde_json::from_str::<Value>(&out_rst).unwrap()["clock"]["format24h"],
+            true
+        );
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_and_glass_settings_clamp_and_sanitize() {
+        let root = temp_dir("ws_glass");
+        let ws_file = root.join("workspaces.json");
+        let (ws_out, rc) = workspace_settings_at(
+            &ws_file,
+            &[
+                "set".to_string(),
+                r#"{"order":[3,1,3,99,0],"icons":{"1":" term ","11":"drop"},"numberMode":"invalid","workspaceCount":99,"occupiedOnly":false}"#.to_string(),
+            ],
+        );
+        assert_eq!(rc, 0);
+        let v: Value = serde_json::from_str(&ws_out).unwrap();
+        assert_eq!(v["order"], json!([3, 1, 2, 4, 5, 6, 7, 8, 9, 10]));
+        assert_eq!(v["icons"], json!({"1": "term"}));
+        assert_eq!(v["numberMode"], "auto");
+        assert_eq!(v["workspaceCount"], 10);
+        assert_eq!(v["occupiedOnly"], false);
+
+        let glass_file = root.join("glass.json");
+        let (g_set, g_rc) = glass_settings_at(&glass_file, &["set".to_string(), "0.99".to_string()]);
+        assert_eq!(g_rc, 0);
+        assert_eq!(serde_json::from_str::<Value>(&g_set).unwrap()["alpha"], 0.9);
+        let (g_nan, g_nan_rc) = glass_settings_at(&glass_file, &["set".to_string(), "NaN".to_string()]);
+        assert_eq!(g_nan_rc, 1);
+        assert_eq!(serde_json::from_str::<Value>(&g_nan).unwrap()["ok"], false);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn migrate_file_compat_creates_symlink_and_rewrites_sqlite_prefixes() {
+        let root = temp_dir("xdg_mig");
+        let old_dir = root.join("quickshell/notifications");
+        let new_dir = root.join("lume-shell/notifications");
+        fs::create_dir_all(old_dir.join("images")).unwrap();
+        let db_path = old_dir.join("notifications.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE notifications (id INTEGER PRIMARY KEY, image TEXT)",
+            [],
+        )
+        .unwrap();
+        let old_img = old_dir.join("images/foo.png");
+        conn.execute(
+            "INSERT INTO notifications (image) VALUES (?1)",
+            [old_img.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert!(paths::migrate_dir_tracked(&new_dir));
+        rewrite_notification_image_prefixes(&new_dir);
+
+        let conn2 = Connection::open(new_dir.join("notifications.db")).unwrap();
+        let updated: String = conn2
+            .query_row("SELECT image FROM notifications LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert!(updated.contains("lume-shell/notifications/images/foo.png"), "{updated}");
+        assert!(!old_dir.exists());
+
+        // Compat symlink test
+        let compat_old = root.join("st/quickshell/current_palette.json");
+        fs::create_dir_all(compat_old.parent().unwrap()).unwrap();
+        fs::write(&compat_old, "{}\n").unwrap();
+        let compat_new = root.join("st/lume-shell/current_palette.json");
+        let (did, sym) = paths::migrate_file_with_compat(&compat_new, true);
+        assert!(did);
+        assert!(compat_new.is_file());
+        assert_eq!(sym, Some(compat_old.clone()));
+        assert!(paths::is_symlink(&compat_old));
+
+        let _ = fs::remove_dir_all(root);
+    }
+}

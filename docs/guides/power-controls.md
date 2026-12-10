@@ -29,12 +29,11 @@ service. Battery health uses UPower when it reports `healthSupported`, and
 falls back to `lumeshell-session battery-health` (via `scripts/session-daemon.sh`)
 on hardware where it does not.
 Power profiles use Quickshell's `PowerProfiles` API when
-`energy-profile.py` identifies `power-profiles-daemon` as the active backend;
-the helper remains responsible for reporting and changing firmware
-`platform_profile` values used by other supported setups.
+`lumeshell-session energy-profile` identifies `power-profiles-daemon` as the active backend;
+the native Rust helper (`scripts/session-daemon.sh energy-profile`) remains responsible
+for reporting and changing firmware `platform_profile` values and `Ultra Eco` mode.
 
-`scripts/cpu-boost.py` exposes a versioned JSON status contract and a `set on|off`
-action. It reads Linux CPUFreq's system-wide `cpufreq/boost` attribute and
+`lumeshell-session cpu-boost` (via `scripts/session-daemon.sh cpu-boost`) exposes a versioned JSON status contract and a `set on|off` action. It reads Linux CPUFreq's system-wide `cpufreq/boost` attribute and
 Intel `intel_pstate/no_turbo` when that driver-specific interface is present;
 the helper normalizes both to an `enabled` boolean. The UI hides the switch
 when neither interface is exposed. Kernel state is refreshed while the popup is
@@ -151,7 +150,7 @@ enabled AC/battery automation sees a power source change.
 
 ### Ultra Eco (`extra-low-power`)
 
-`scripts/energy-profile.py` and `services/PowerProfileState.qml` add a fourth
+`lumeshell-session energy-profile` and `services/PowerProfileState.qml` add a fourth
 `Ultra Eco` (`extra-low-power`) profile below `Economia`. Selecting it sets the
 underlying `low-power` / `power-saver` profile, disables CPU boost, and caps
 `scaling_max_freq` at `1600000` kHz (`schedutil` when available) through the

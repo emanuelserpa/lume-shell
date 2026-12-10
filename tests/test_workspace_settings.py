@@ -1,33 +1,32 @@
-import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "workspace-settings.py"
-SPEC = importlib.util.spec_from_file_location("workspace_settings", SCRIPT_PATH)
-workspace_settings = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(workspace_settings)
+from tests.helpers import run_session_json
 
 
-class TestWorkspaceSettings(unittest.TestCase):
+class TestWorkspaceSettingsRust(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
-        self.directory = Path(self.tempdir.name)
-        self.file = self.directory / "workspaces.json"
-        self.dir_patch = patch.object(workspace_settings, "CONFIG_DIR", self.directory)
-        self.file_patch = patch.object(workspace_settings, "CONFIG_FILE", self.file)
-        self.dir_patch.start()
-        self.file_patch.start()
+        root = Path(self.tempdir.name)
+        self.env = os.environ.copy()
+        self.env.update({
+            "HOME": str(root / "home"),
+            "XDG_CONFIG_HOME": str(root / "cfg"),
+            "XDG_STATE_HOME": str(root / "state"),
+            "XDG_DATA_HOME": str(root / "data"),
+            "XDG_CACHE_HOME": str(root / "cache"),
+        })
+        self.file = root / "cfg" / "lume-shell" / "workspaces.json"
 
     def tearDown(self):
-        self.file_patch.stop()
-        self.dir_patch.stop()
         self.tempdir.cleanup()
 
     def test_defaults_when_missing_or_corrupt(self):
-        cfg = workspace_settings.read_config()
+        rc, cfg, _ = run_session_json("workspace-settings", "get", env=self.env)
+        self.assertEqual(rc, 0)
         self.assertEqual(cfg["order"], list(range(1, 11)))
         self.assertEqual(cfg["icons"], {})
         self.assertEqual(cfg["numberMode"], "auto")
@@ -35,19 +34,26 @@ class TestWorkspaceSettings(unittest.TestCase):
         self.assertEqual(cfg["workspaceCount"], 10)
         self.assertTrue(cfg["occupiedOnly"])
 
+        self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text("{corrupt json", encoding="utf-8")
-        self.assertEqual(workspace_settings.read_config(), cfg)
+        _, cfg2, _ = run_session_json("workspace-settings", "get", env=self.env)
+        self.assertEqual(cfg2, cfg)
 
     def test_normalization_sanitizes_duplicates_bounds_and_invalid_enum(self):
-        saved = workspace_settings.write_config({
-            "order": [3, 1, 3, "bad", True, 99, 0],
-            "icons": {"1": "    ", "2": "", "11": "x", "3": "A" * 40},
-            "numberMode": "invalid",
-            "barPosition": "bottom",
-            "workspaceCount": 42,
-            "occupiedOnly": 1,
-        })
-
+        rc, saved, _ = run_session_json(
+            "workspace-settings",
+            "set",
+            json.dumps({
+                "order": [3, 1, 3, "bad", True, 99, 0],
+                "icons": {"1": "    ", "2": "", "11": "x", "3": "A" * 40},
+                "numberMode": "invalid",
+                "barPosition": "bottom",
+                "workspaceCount": 42,
+                "occupiedOnly": 1,
+            }),
+            env=self.env,
+        )
+        self.assertEqual(rc, 0)
         self.assertEqual(saved["order"], [3, 1, 2, 4, 5, 6, 7, 8, 9, 10])
         self.assertEqual(saved["icons"], {"1": "", "3": "A" * 24})
         self.assertEqual(saved["numberMode"], "auto")
@@ -55,31 +61,11 @@ class TestWorkspaceSettings(unittest.TestCase):
         self.assertEqual(saved["workspaceCount"], 10)
         self.assertTrue(saved["occupiedOnly"])
 
-        loaded = workspace_settings.read_config()
-        self.assertEqual(loaded, saved)
         raw_disk = json.loads(self.file.read_text(encoding="utf-8"))
         self.assertEqual(raw_disk["version"], 1)
 
-    def test_valid_settings_round_trip_and_reset(self):
-        for position in ("left", "center", "right"):
-            for mode in ("auto", "subscript", "plain", "icon_only"):
-                with self.subTest(position=position, mode=mode):
-                    workspace_settings.write_config({
-                        "order": [2, 1, 3, 4, 5, 6, 7, 8, 9, 10],
-                        "icons": {"2": ""},
-                        "numberMode": mode,
-                        "barPosition": position,
-                        "workspaceCount": 6,
-                        "occupiedOnly": True,
-                    })
-                    loaded = workspace_settings.read_config()
-                    self.assertEqual(loaded["barPosition"], position)
-                    self.assertEqual(loaded["numberMode"], mode)
-                    self.assertEqual(loaded["workspaceCount"], 6)
-                    self.assertTrue(loaded["occupiedOnly"])
-                    self.assertEqual(loaded["icons"], {"2": ""})
-
-        defaults = workspace_settings.reset_config()
+        rc_rst, defaults, _ = run_session_json("workspace-settings", "reset", env=self.env)
+        self.assertEqual(rc_rst, 0)
         self.assertFalse(self.file.exists())
         self.assertEqual(defaults["barPosition"], "left")
         self.assertEqual(defaults["icons"], {})

@@ -251,7 +251,7 @@ pub fn active_sleep_mode(mem_sleep_contents: &str) -> Option<String> {
         .map(|token| token.trim_matches(['[', ']']).to_string())
 }
 
-fn run_bounded_status(
+pub(crate) fn run_bounded_status(
     program: &str,
     args: &[&str],
     timeout: Duration,
