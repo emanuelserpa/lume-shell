@@ -9,10 +9,18 @@ from pathlib import Path
 import re
 
 from theme_colors import brighten_hex, darken_hex, hex_to_rgb, rgb_to_hex
+from theme_system.ownership import atomic_write_text
 
 SCHEMA_VERSION = 1
 MAX_THEME_FILE_BYTES = 256 * 1024
+MAX_NORMALIZED_OUTPUT_BYTES = 256 * 1024
 MAX_VARIANTS_PER_PACKAGE = 8
+MAX_USER_PACKAGES = 128
+MAX_JSON_DEPTH = 16
+
+RESERVED_INTERNAL_IDS = {
+    "default", "system", "auto", "lume", "lume-shell", "original", "chameleon",
+}
 
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
 HEX_COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -221,14 +229,59 @@ def _validate_ansi(raw: object) -> dict | None:
     return out or None
 
 
+def _check_json_depth(node: object, depth: int = 0) -> None:
+    if depth > MAX_JSON_DEPTH:
+        raise ThemeValidationError(
+            f"Profundidade de JSON excede o limite seguro ({MAX_JSON_DEPTH})."
+        )
+    if isinstance(node, dict):
+        for val in node.values():
+            _check_json_depth(val, depth + 1)
+    elif isinstance(node, list):
+        for val in node:
+            _check_json_depth(val, depth + 1)
+
+
+def _check_reserved_collision(
+    identifier: str,
+    *,
+    scope: str,
+    reserved_official: set[str],
+    reserved_legacy: set[str],
+    reserved_deprecated: set[str],
+    reserved_families: set[str],
+) -> None:
+    low = identifier.lower()
+    if low in reserved_official:
+        raise ThemeValidationError(
+            f"ID de {scope} '{identifier}' conflita com tema oficial/dinâmico embutido."
+        )
+    if low in reserved_families or low in RESERVED_INTERNAL_IDS:
+        raise ThemeValidationError(
+            f"ID de {scope} '{identifier}' conflita com família oficial ou identificador reservado."
+        )
+    if low in reserved_legacy:
+        raise ThemeValidationError(
+            f"ID de {scope} '{identifier}' conflita com tema legado embutido."
+        )
+    if low in reserved_deprecated:
+        raise ThemeValidationError(
+            f"ID de {scope} '{identifier}' refere-se a tema depreciado/não redistribuível."
+        )
+
+
 def validate_theme_package(
     raw_package: object,
     *,
     reserved_official_ids: set[str] | None = None,
+    reserved_legacy_ids: set[str] | None = None,
+    reserved_deprecated_ids: set[str] | None = None,
+    reserved_family_ids: set[str] | None = None,
 ) -> dict:
     """Validate and normalize a schemaVersion=1 declarative theme package."""
     if not isinstance(raw_package, dict):
         raise ThemeValidationError("Pacote de tema inválido: raiz deve ser um objeto JSON.")
+    _check_json_depth(raw_package)
     _check_safe_keys(raw_package, PACKAGE_ALLOWED_KEYS, "package")
 
     ver = raw_package.get("schemaVersion")
@@ -237,12 +290,33 @@ def validate_theme_package(
             f"'schemaVersion' não suportado ({ver!r}); esperado {SCHEMA_VERSION}."
         )
 
+    reserved_official = {str(x).lower() for x in (reserved_official_ids or set())}
+    reserved_legacy = {str(x).lower() for x in (reserved_legacy_ids or set())}
+    reserved_deprecated = {str(x).lower() for x in (reserved_deprecated_ids or set())}
+    reserved_families = {str(x).lower() for x in (reserved_family_ids or set())}
+
     pkg_id = _validate_id(raw_package.get("id"), "id")
+    _check_reserved_collision(
+        pkg_id,
+        scope="pacote",
+        reserved_official=reserved_official,
+        reserved_legacy=reserved_legacy,
+        reserved_deprecated=reserved_deprecated,
+        reserved_families=reserved_families,
+    )
     pkg_name = _validate_str(raw_package.get("name"), "name", required=True, max_len=80)
     author = _validate_str(raw_package.get("author"), "author", max_len=100, default="Community")
     license_id = _validate_str(raw_package.get("license"), "license", required=True, max_len=64)
     description = _validate_str(raw_package.get("description"), "description", max_len=240, default="")
     family = _validate_id(raw_package.get("family", pkg_id), "family")
+    _check_reserved_collision(
+        family,
+        scope="família",
+        reserved_official=reserved_official,
+        reserved_legacy=reserved_legacy,
+        reserved_deprecated=reserved_deprecated,
+        reserved_families=reserved_families,
+    )
 
     raw_variants = raw_package.get("variants")
     if not isinstance(raw_variants, dict) or not raw_variants:
@@ -250,25 +324,34 @@ def validate_theme_package(
     if len(raw_variants) > MAX_VARIANTS_PER_PACKAGE:
         raise ThemeValidationError(f"Número de variantes excede o máximo permitido ({MAX_VARIANTS_PER_PACKAGE}).")
 
-    reserved = {str(x).lower() for x in (reserved_official_ids or set())}
     variants_out: dict[str, dict] = {}
     used_variant_ids: set[str] = set()
 
     for var_key, var_data in raw_variants.items():
-        clean_vkey = _validate_id(str(var_key), f"variants.{var_key}")
+        clean_vkey = _validate_id(var_key, f"variants.{var_key}")
         if not isinstance(var_data, dict):
             raise ThemeValidationError(f"Variante '{clean_vkey}' deve ser um objeto JSON.")
         _check_safe_keys(var_data, VARIANT_ALLOWED_KEYS, f"variants.{clean_vkey}")
 
         default_vid = pkg_id if (len(raw_variants) == 1 or (clean_vkey == "dark" and pkg_id not in used_variant_ids)) else f"{pkg_id}-{clean_vkey}"
         vid = _validate_id(var_data.get("id", default_vid), f"variants.{clean_vkey}.id")
-        if vid in reserved:
-            raise ThemeValidationError(
-                f"ID de tema '{vid}' conflita com tema oficial embutido."
-            )
+        _check_reserved_collision(
+            vid,
+            scope="variante",
+            reserved_official=reserved_official,
+            reserved_legacy=reserved_legacy,
+            reserved_deprecated=reserved_deprecated,
+            reserved_families=reserved_families,
+        )
         if vid in used_variant_ids:
             raise ThemeValidationError(f"ID de variante duplicado no pacote: '{vid}'.")
         used_variant_ids.add(vid)
+
+        variant_slug = (
+            _validate_id(var_data["variant"], f"variants.{clean_vkey}.variant")
+            if "variant" in var_data and var_data["variant"] is not None
+            else clean_vkey
+        )
 
         inferred_cat = "light" if clean_vkey == "light" else "dark"
         raw_cat = var_data.get("category", inferred_cat)
@@ -288,7 +371,7 @@ def validate_theme_package(
             "id": vid,
             "packageId": pkg_id,
             "family": family,
-            "variant": str(var_data.get("variant") or clean_vkey),
+            "variant": variant_slug,
             "license": license_id,
             "author": author,
             "origin": "user",
@@ -308,7 +391,7 @@ def validate_theme_package(
 
         variants_out[clean_vkey] = variant_entry
 
-    return {
+    normalized = {
         "schemaVersion": SCHEMA_VERSION,
         "id": pkg_id,
         "family": family,
@@ -318,31 +401,62 @@ def validate_theme_package(
         "description": description,
         "variants": variants_out,
     }
+    encoded_bytes = len(json.dumps(export_package_dict(normalized), ensure_ascii=False).encode("utf-8"))
+    if encoded_bytes > MAX_NORMALIZED_OUTPUT_BYTES:
+        raise ThemeValidationError(
+            f"Saída normalizada do pacote excede o limite de {MAX_NORMALIZED_OUTPUT_BYTES // 1024} KiB ({encoded_bytes} bytes)."
+        )
+    return normalized
 
 
 def _read_bounded_theme_json(path: Path, root_dir: Path | None = None) -> dict:
     if path.is_symlink():
         raise ThemeValidationError(f"Symlinks não são permitidos em pacotes de tema: {path.name}.")
+    if path.parent.is_symlink():
+        raise ThemeValidationError(f"Diretório pai symlink não permitido para pacote: {path.name}.")
     resolved = path.resolve()
     if root_dir is not None and not resolved.is_relative_to(root_dir.resolve()):
         raise ThemeValidationError(f"Caminho fora do diretório permitido de temas: {path}.")
     if not resolved.is_file():
         raise ThemeValidationError(f"Arquivo de tema não encontrado: {path}.")
-    size = resolved.stat().st_size
-    if size > MAX_THEME_FILE_BYTES:
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(os.fspath(path), flags)
+    except OSError as exc:
+        raise ThemeValidationError(f"Falha ao abrir arquivo de tema '{path.name}': {exc}.") from exc
+
+    try:
+        with os.fdopen(fd, "rb") as handle:
+            raw_bytes = handle.read(MAX_THEME_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ThemeValidationError(f"Falha ao ler arquivo de tema '{path.name}': {exc}.") from exc
+
+    if len(raw_bytes) > MAX_THEME_FILE_BYTES:
         raise ThemeValidationError(
-            f"Arquivo de tema '{path.name}' excede o limite de {MAX_THEME_FILE_BYTES // 1024} KiB ({size} bytes)."
+            f"Arquivo de tema '{path.name}' excede o limite de {MAX_THEME_FILE_BYTES // 1024} KiB."
         )
     try:
-        return json.loads(resolved.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ThemeValidationError(f"Codificação UTF-8 inválida em '{path.name}': {exc}.") from exc
+
+    try:
+        parsed = json.loads(raw_text)
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise ThemeValidationError(f"JSON inválido em '{path.name}': {exc}.") from exc
+    _check_json_depth(parsed)
+    return parsed
 
 
 def discover_user_themes(
     themes_dir: Path | None = None,
     *,
     reserved_official_ids: set[str] | None = None,
+    reserved_legacy_ids: set[str] | None = None,
+    reserved_deprecated_ids: set[str] | None = None,
+    reserved_family_ids: set[str] | None = None,
+    max_packages: int = MAX_USER_PACKAGES,
 ) -> tuple[dict[str, dict], list[dict], list[dict]]:
     """Discover, strictly validate, and deduplicate user themes deterministically."""
     root = Path(themes_dir) if themes_dir is not None else user_themes_dir()
@@ -360,25 +474,47 @@ def discover_user_themes(
                 continue
             if entry.is_file() and entry.suffix.lower() == ".json":
                 candidates.append(entry)
-            elif entry.is_dir() and (entry / "theme.json").exists():
-                candidates.append(entry / "theme.json")
+            elif entry.is_dir():
+                tj = entry / "theme.json"
+                if tj.is_symlink():
+                    errors_out.append({"file": f"{entry.name}/theme.json", "error": "Symlinks não são permitidos em temas de usuário."})
+                elif tj.exists():
+                    candidates.append(tj)
     except OSError as exc:
         errors_out.append({"file": str(root), "error": str(exc)})
         return themes_out, families_out, errors_out
 
+    if len(candidates) > max_packages:
+        errors_out.append({
+            "file": str(root),
+            "error": f"Número de pacotes de tema excede o limite ({max_packages}); pacotes excedentes foram ignorados.",
+        })
+        candidates = candidates[:max_packages]
+
     seen_pkg_ids: set[str] = set()
+    seen_families: set[str] = set()
     for cand in candidates:
         try:
             raw = _read_bounded_theme_json(cand, root_dir=root)
-            pkg = validate_theme_package(raw, reserved_official_ids=reserved_official_ids)
+            pkg = validate_theme_package(
+                raw,
+                reserved_official_ids=reserved_official_ids,
+                reserved_legacy_ids=reserved_legacy_ids,
+                reserved_deprecated_ids=reserved_deprecated_ids,
+                reserved_family_ids=reserved_family_ids,
+            )
             pkg_id = pkg["id"]
             if pkg_id in seen_pkg_ids:
                 raise ThemeValidationError(f"ID de pacote duplicado '{pkg_id}' em '{cand.name}'.")
             variant_entries = pkg["variants"]
             conflict = [v["id"] for v in variant_entries.values() if v["id"] in themes_out]
             if conflict:
-                raise ThemeValidationError(f"ID(s) duplicado(s) '{', '.join(conflict)}' em '{cand.name}'.")
+                raise ThemeValidationError(f"ID(s) de variante duplicado(s) '{', '.join(conflict)}' em '{cand.name}'.")
+            fam_id = pkg["family"]
+            if fam_id in seen_families:
+                raise ThemeValidationError(f"ID de família duplicado '{fam_id}' em '{cand.name}'.")
             seen_pkg_ids.add(pkg_id)
+            seen_families.add(fam_id)
 
             var_ids: list[str] = []
             var_labels: list[str] = []
@@ -410,6 +546,9 @@ def import_theme_package(
     themes_dir: Path | None = None,
     *,
     reserved_official_ids: set[str] | None = None,
+    reserved_legacy_ids: set[str] | None = None,
+    reserved_deprecated_ids: set[str] | None = None,
+    reserved_family_ids: set[str] | None = None,
     overwrite: bool = False,
 ) -> dict:
     """Validate an external theme JSON file and install it safely inside XDG user themes dir."""
@@ -417,21 +556,71 @@ def import_theme_package(
     if src.is_symlink():
         raise ThemeValidationError("Symlinks não podem ser importados como tema.")
     raw = _read_bounded_theme_json(src, root_dir=None)
-    pkg = validate_theme_package(raw, reserved_official_ids=reserved_official_ids)
+    pkg = validate_theme_package(
+        raw,
+        reserved_official_ids=reserved_official_ids,
+        reserved_legacy_ids=reserved_legacy_ids,
+        reserved_deprecated_ids=reserved_deprecated_ids,
+        reserved_family_ids=reserved_family_ids,
+    )
     root = Path(themes_dir) if themes_dir is not None else user_themes_dir()
     root.mkdir(parents=True, exist_ok=True)
+    root_resolved = root.resolve()
 
-    target = (root / f"{pkg['id']}.json").resolve()
-    if not target.is_relative_to(root.resolve()):
+    target = (root / f"{pkg['id']}.json")
+    if target.is_symlink():
+        raise ThemeValidationError(f"Destino de importação '{target.name}' é um symlink inseguro.")
+    target_resolved = target.resolve()
+    if not target_resolved.is_relative_to(root_resolved):
         raise ThemeValidationError("Caminho de destino inseguro.")
+
+    # Inspect already installed packages before mutating disk so collisions fail before install.
+    existing_themes, _, _ = discover_user_themes(
+        root,
+        reserved_official_ids=reserved_official_ids,
+        reserved_legacy_ids=reserved_legacy_ids,
+        reserved_deprecated_ids=reserved_deprecated_ids,
+        reserved_family_ids=reserved_family_ids,
+    )
+    previous_variant_ids: list[str] = []
+    for vid, vinfo in existing_themes.items():
+        same_pkg = vinfo.get("packageId") == pkg["id"]
+        src_path = Path(str(vinfo.get("sourcePath", "")))
+        if same_pkg:
+            previous_variant_ids.append(vid)
+            # An explicit --overwrite must ONLY replace its canonical target file, not shadow a different file.
+            if not overwrite:
+                raise ThemeValidationError(
+                    f"Tema '{pkg['id']}' já está instalado (use --overwrite para substituir)."
+                )
+            if src_path.resolve() != target_resolved:
+                raise ThemeValidationError(
+                    f"Pacote '{pkg['id']}' já existe em outro caminho ('{src_path.name}'); remoção manual necessária."
+                )
+            continue
+        if vid in {v["id"] for v in pkg["variants"].values()}:
+            raise ThemeValidationError(
+                f"Variante '{vid}' já existe no pacote comunitário '{vinfo.get('packageId', '?')}'."
+            )
+        if vinfo.get("family") == pkg["family"]:
+            raise ThemeValidationError(
+                f"Família '{pkg['family']}' já existe no pacote comunitário '{vinfo.get('packageId', '?')}'."
+            )
+
     if target.exists() and not overwrite:
         raise ThemeValidationError(f"Tema '{pkg['id']}' já está instalado (use --overwrite para substituir).")
 
     serializable = export_package_dict(pkg)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(serializable, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(target)
-    return {"package": serializable, "path": str(target)}
+    content = json.dumps(serializable, indent=2, ensure_ascii=False) + "\n"
+    atomic_write_text(target, content, reject_symlink=True)
+    new_variant_ids = [v["id"] for v in pkg["variants"].values()]
+    removed_variants = [vid for vid in previous_variant_ids if vid not in new_variant_ids]
+    return {
+        "package": serializable,
+        "path": str(target),
+        "removed_variant_ids": removed_variants,
+        "variant_ids": new_variant_ids,
+    }
 
 
 def export_package_dict(pkg_or_theme: dict) -> dict:
@@ -500,22 +689,36 @@ def remove_user_theme(identifier: str, themes_dir: Path | None = None) -> dict:
     target_files: set[Path] = set()
     pkg_file = root / f"{clean}.json"
     pkg_dir_file = root / clean / "theme.json"
-    if pkg_file.is_file() and not pkg_file.is_symlink():
+    if pkg_file.is_symlink() or pkg_dir_file.is_symlink():
+        raise ThemeValidationError(f"Arquivo de tema '{clean}' é um symlink e não pode ser removido automaticamente.")
+    if pkg_file.is_file():
         target_files.add(pkg_file)
-    elif pkg_dir_file.is_file() and not pkg_dir_file.is_symlink():
+    elif pkg_dir_file.is_file():
         target_files.add(pkg_dir_file)
     elif clean in user_themes and user_themes[clean].get("sourcePath"):
-        target_files.add(Path(str(user_themes[clean]["sourcePath"])))
+        cand = Path(str(user_themes[clean]["sourcePath"]))
+        if cand.is_symlink():
+            raise ThemeValidationError(f"Arquivo de tema '{cand.name}' é um symlink.")
+        target_files.add(cand)
+    else:
+        for info in user_themes.values():
+            if info.get("packageId") == clean or info.get("family") == clean:
+                cand = Path(str(info.get("sourcePath", "")))
+                if cand.is_file() and not cand.is_symlink():
+                    target_files.add(cand)
 
     if not target_files:
         raise ThemeValidationError(f"Tema instalado pelo usuário '{clean}' não encontrado.")
 
     removed_paths: list[str] = []
+    removed_variant_ids: set[str] = set()
     root_resolved = root.resolve()
+    resolved_targets: set[str] = set()
     for target in sorted(target_files):
         resolved = target.resolve()
         if not resolved.is_relative_to(root_resolved):
             raise ThemeValidationError(f"Caminho fora do diretório de temas do usuário: {target}")
+        resolved_targets.add(str(resolved))
         resolved.unlink()
         removed_paths.append(str(resolved))
         if resolved.name == "theme.json" and resolved.parent != root_resolved:
@@ -524,4 +727,10 @@ def remove_user_theme(identifier: str, themes_dir: Path | None = None) -> dict:
                     resolved.parent.rmdir()
             except OSError:
                 pass
-    return {"id": clean, "removed": removed_paths}
+    for vid, info in user_themes.items():
+        sp = info.get("sourcePath")
+        if sp and str(Path(str(sp)).resolve()) in resolved_targets:
+            removed_variant_ids.add(vid)
+    if clean in user_themes:
+        removed_variant_ids.add(clean)
+    return {"id": clean, "removed": removed_paths, "removed_variant_ids": sorted(removed_variant_ids)}

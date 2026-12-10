@@ -84,7 +84,7 @@ fi
 install -d -o "$target_user" -g greeter -m 2750 "$share_dir"
 runuser -u "$target_user" -- env HOME="$target_home" \
   XDG_STATE_HOME="$target_home/.local/state" \
-  python3 -B "$repo_dir/scripts/theme-manager.py" sync-regreet
+  python3 -B "$repo_dir/scripts/theme-manager.py" sync-regreet --authorize
 
 if [[ ! -s "$share_dir/background.jpg" || ! -s "$share_dir/regreet.css" ]]; then
   echo 'Não foi possível gerar o wallpaper e o tema do ReGreet; configuração não alterada.' >&2

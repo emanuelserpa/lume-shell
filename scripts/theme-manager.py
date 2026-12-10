@@ -60,6 +60,69 @@ from theme_schema import (
     user_themes_dir,
     validate_theme_package,
 )
+from theme_system.chameleon import (
+    compute_top_luminance,
+    get_chameleon_fallback as _chameleon_fallback_impl,
+    material_chameleon_variant,
+    material_tonal_spot_roles as _material_tonal_spot_roles_impl,
+    resolve_ansi_palette,
+    wallpaper_candidates as _wallpaper_candidates,
+    wallpaper_identity as _wallpaper_identity,
+)
+from theme_system.diagnostics import (
+    adapter_destination_and_ownership as _adapter_dest_ownership_impl,
+    build_diagnose_report as _build_diagnose_report_impl,
+    build_integrations_list as _build_integrations_list_impl,
+    detect_compositor_info as _detect_compositor_info,
+    format_diagnose_human,
+)
+from theme_system.palettes import (
+    OMARCHY_HEADER_PREFIX,
+    accent_color_name as _accent_color_name,
+    build_breeze_colors,
+    build_qt_scheme_text as _build_qt_scheme_text,
+    build_qtengine_colors,
+    chameleon_derived as _chameleon_derived,
+    chameleon_for_template_hex as _chameleon_for_template_hex,
+    flatten_kvantum_tabs as _flatten_kvantum_tabs,
+    kde_scheme_blocks as _kde_scheme_blocks,
+    libadwaita_recolor_css,
+    mix_hex as _mix_hex,
+    omarchy_semantic_colors as _omarchy_semantic_colors,
+    omarchy_theme_contents,
+    readable_contrast_on as _readable_contrast_on,
+    recolor_css_template as _recolor_css_template,
+    recolor_kvconfig_text as _recolor_kvconfig_text,
+    recolor_rgb_triplets as _recolor_rgb_triplets,
+    recolor_svg_text as _recolor_svg_text,
+    relative_luminance as _relative_luminance,
+    triplet as _triplet,
+)
+from theme_system.ownership import (
+    UnsafeDestinationError,
+    atomic_write_text,
+    check_safe_destination,
+    check_standalone_write_permission,
+    get_ownership_record,
+    has_explicit_lume_marker,
+    prune_managed_directory_safely,
+    read_ownership_store,
+    remove_managed_file_safely,
+    remove_ownership_record,
+    save_ownership_record,
+    sha256_file,
+    sha256_text,
+    update_ini_section_keys_preserving,
+)
+from theme_system.preferences import (
+    ADAPTER_CATALOG,
+    ADAPTER_CATALOG_MAP,
+    EXTERNAL_ADAPTER_IDS,
+    authorize_adapter_operation,
+    inspect_adapter_evidence,
+    load_adapter_preferences_report,
+    save_adapter_preferences_file,
+)
 
 STATE_DIR = state_dir()
 STATE_FILE = STATE_DIR / "theme.json"
@@ -70,24 +133,6 @@ ADAPTERS_FILE = STATE_DIR / "adapters.json"
 ADAPTER_PREFS_FILE = STATE_DIR / "adapter-preferences.json"
 _DEFAULT_STATE_DIR = STATE_DIR
 _DEFAULT_ADAPTER_PREFS_FILE = ADAPTER_PREFS_FILE
-ADAPTER_CATALOG = (
-    {"id": "gtk3", "name": "GTK 3", "category": "toolkits", "description": "Tema gerado e Preferências GTK 3", "restartRequired": True, "supportsRestore": True},
-    {"id": "gtk4", "name": "GTK 4", "category": "toolkits", "description": "Tema GTK 4 e color-scheme GSettings", "restartRequired": True, "supportsRestore": True},
-    {"id": "libadwaita", "name": "Libadwaita", "category": "toolkits", "description": "Bloco CSS gerenciado e accent GSettings", "restartRequired": True, "supportsRestore": True},
-    {"id": "qt", "name": "Qt 5 / Qt 6", "category": "toolkits", "description": "qt5ct, qt6ct, qtengine, Kvantum e KDE color-schemes", "restartRequired": True, "supportsRestore": True},
-    {"id": "kitty", "name": "Kitty", "category": "terminals", "description": "Paleta ANSI 16 cores e remote-control restrito por socket", "restartRequired": False, "supportsRestore": True},
-    {"id": "ghostty", "name": "Ghostty", "category": "terminals", "description": "Tema de terminal e broadcast OSC ao vivo", "restartRequired": False, "supportsRestore": True},
-    {"id": "hyprland", "name": "Hyprland", "category": "compositors", "description": "Bordas, grupos e realce em tempo real via theme.lua", "restartRequired": False, "supportsRestore": True},
-    {"id": "hyprlock", "name": "Hyprlock", "category": "compositors", "description": "Variáveis de cor para tela de bloqueio", "restartRequired": False, "supportsRestore": True},
-    {"id": "mango", "name": "MangoWC", "category": "compositors", "description": "Decoradores de abas/grupos em config.conf", "restartRequired": False, "supportsRestore": False},
-    {"id": "labwc", "name": "labwc", "category": "compositors", "description": "themerc-override e recarga segura de decorações", "restartRequired": False, "supportsRestore": True},
-    {"id": "regreet", "name": "ReGreet", "category": "system", "description": "Wallpaper e CSS compartilhados do greeter (sem reiniciar)", "restartRequired": False, "supportsRestore": False},
-    {"id": "btop", "name": "Btop", "category": "terminals", "description": "Gerador de chameleon.theme e seleção no btop.conf", "restartRequired": True, "supportsRestore": True},
-    {"id": "fastfetch", "name": "Fastfetch", "category": "terminals", "description": "Cores de logo, títulos e chaves no config.jsonc", "restartRequired": False, "supportsRestore": False},
-    {"id": "omarchy", "name": "Omarchy", "category": "system", "description": "colors.toml e qtengine.colors quando gerenciados pelo Lume", "restartRequired": False, "supportsRestore": True},
-)
-EXTERNAL_ADAPTER_IDS = tuple(item["id"] for item in ADAPTER_CATALOG)
-ADAPTER_CATALOG_MAP = {item["id"]: item for item in ADAPTER_CATALOG}
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
 DEFAULT_WALLPAPER_PATH = CACHE_DIR / "current_wallpaper"
 HYPR_CACHE_DIR = CACHE_DIR / "hypr"
@@ -113,7 +158,6 @@ KITTY_RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getui
 FASTFETCH_CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "fastfetch" / "config.jsonc"
 MANGO_CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mango" / "config.conf"
 OMARCHY_COLORS_PATH = state_home() / "omarchy" / "current" / "theme" / "colors.toml"
-OMARCHY_HEADER_PREFIX = "# Generated by Lume Shell Theme Manager"
 GTK_THEMES_DIR = Path.home() / ".themes"
 _DEFAULT_GTK_THEMES_DIR = GTK_THEMES_DIR
 GTK4_MANAGED_BEGIN = "/* BEGIN Lume Shell libadwaita integration */"
@@ -122,13 +166,15 @@ REGREET_SHARE_DIR = Path("/var/lib/lume-greeter")
 
 
 
+_readable_on = _readable_contrast_on
+
+
 def get_chameleon_fallback(variant: str = "chameleon"):
-    target = variant if variant in ("chameleon", "chameleon-light", "chameleon-oled") else "chameleon"
-    source = "#6750a4"
-    light = target == "chameleon-light"
-    roles = material_tonal_spot_roles(source, is_dark=not light)
-    semantics = generate_harmonized_semantics(280.0, 0.9 if light else 1.1)
-    return material_chameleon_variant(target, source, roles, "", 0, 0.85, semantics)
+    return _chameleon_fallback_impl(variant, vendor_dir=str(SCRIPT_DIR / "vendor"))
+
+
+def material_tonal_spot_roles(source_hex: str, is_dark: bool = True) -> dict:
+    return _material_tonal_spot_roles_impl(source_hex, is_dark=is_dark, vendor_dir=str(SCRIPT_DIR / "vendor"))
 
 
 def detect_current_wallpaper() -> str | None:
@@ -192,137 +238,6 @@ def detect_current_wallpaper() -> str | None:
         return str(DEFAULT_WALLPAPER_PATH)
 
     return None
-
-
-def compute_top_luminance(im) -> float:
-    """
-    Calcula a luminância perceptual média da faixa superior (15%) do wallpaper,
-    onde a barra do Quickshell se posiciona.
-    """
-    try:
-        top_strip = im.crop((0, 0, im.width, max(1, int(im.height * 0.15))))
-        thumb = top_strip.resize((60, 60))
-        colors = thumb.getcolors(3600) or []
-        if not colors:
-            return 0.5
-        total_lum = sum((0.2126 * r + 0.7152 * g + 0.0722 * b) * count for count, (r, g, b) in colors)
-        total_count = sum(count for count, _ in colors)
-        return total_lum / (total_count * 255.0)
-    except Exception:
-        return 0.5
-
-
-def material_tonal_spot_roles(source_hex: str, is_dark: bool = True) -> dict:
-    """Material Color Utilities Tonal Spot, 2021 specification."""
-    vendor_dir = str(Path(__file__).with_name("vendor"))
-    if vendor_dir not in sys.path:
-        sys.path.insert(0, vendor_dir)
-    from materialyoucolor.hct import Hct
-    from materialyoucolor.scheme.scheme_tonal_spot import SchemeTonalSpot
-    from materialyoucolor.dynamiccolor.material_dynamic_colors import MaterialDynamicColors
-
-    scheme = SchemeTonalSpot(Hct.from_int(int("ff" + source_hex[1:], 16)), is_dark, 0.0, spec_version="2021")
-    colors = MaterialDynamicColors(spec="2021")
-    roles = (
-        "background", "surface", "surfaceContainerLowest", "surfaceContainerLow",
-        "surfaceContainer", "surfaceContainerHigh", "surfaceContainerHighest",
-        "surfaceVariant", "onSurface", "onSurfaceVariant", "outline", "outlineVariant",
-        "primary", "onPrimary", "primaryContainer", "onPrimaryContainer",
-        "secondary", "secondaryContainer", "onSecondaryContainer", "tertiary",
-        "error", "errorContainer", "onErrorContainer",
-    )
-    return {role: getattr(colors, role).get_hex(scheme)[:7].lower() for role in roles}
-
-
-def material_chameleon_variant(variant_id, source_hex, roles, wallpaper, wallpaper_mtime,
-                               alpha, semantics):
-    is_light = variant_id == "chameleon-light"
-    is_oled = variant_id == "chameleon-oled"
-    names = {"chameleon": "Chameleon", "chameleon-light": "Chameleon Light",
-             "chameleon-oled": "Chameleon OLED"}
-    colors = {
-        "backgroundAlpha": 0.96 if is_oled else (0.94 if is_light else alpha),
-        "backgroundOpaque": "#000000" if is_oled else roles["background"],
-        "surface": "#000000" if is_oled else roles["surface"],
-        "surfaceContainerLowest": "#000000" if is_oled else roles["surfaceContainerLowest"],
-        "surfaceContainerLow": "#000000" if is_oled else roles["surfaceContainerLow"],
-        "surfaceContainer": roles["surfaceContainer"],
-        "surfaceElevated": roles["surfaceContainer"],
-        "surfaceHover": roles["surfaceContainerHigh"],
-        "surfaceContainerHigh": roles["surfaceContainerHigh"],
-        "surfaceContainerHighest": roles["surfaceContainerHighest"],
-        "surfaceSelected": roles["primaryContainer"],
-        "surfaceVariant": roles["surfaceVariant"],
-        "border": roles["outline"],
-        "borderSubtle": roles["outlineVariant"],
-        "outline": roles["outline"],
-        "outlineVariant": roles["outlineVariant"],
-        "foreground": roles["onSurface"],
-        "offWhite": roles["onSurfaceVariant"],
-        "grey": roles["outline"],
-        "textMuted": roles["onSurfaceVariant"],
-        "textDisabled": roles["outline"],
-        "accent": roles["primary"],
-        "accentMuted": roles["primaryContainer"],
-        "primary": roles["primary"],
-        "onPrimary": roles["onPrimary"],
-        "primaryContainer": roles["primaryContainer"],
-        "onPrimaryContainer": roles["onPrimaryContainer"],
-        "secondary": roles["secondary"],
-        "secondaryContainer": roles["secondaryContainer"],
-        "onSecondaryContainer": roles["onSecondaryContainer"],
-        "tertiary": roles["tertiary"],
-        "error": roles["error"],
-        "errorContainer": roles["errorContainer"],
-        "onErrorContainer": roles["onErrorContainer"],
-        "onSurface": roles["onSurface"],
-        "onSurfaceVariant": roles["onSurfaceVariant"],
-        **semantics,
-    }
-    return {
-        "id": variant_id, "name": names[variant_id],
-        "category": "light" if is_light else "dark",
-        "description": "Material Tonal Spot do papel de parede" + (" com fundo preto" if is_oled else ""),
-        "wallpaper": str(wallpaper), "wallpaper_mtime": wallpaper_mtime,
-        "sourceColor": source_hex, "accent": roles["primary"], "colors": colors,
-    }
-
-
-def _wallpaper_candidates(path):
-    from PIL import Image
-    img = Image.open(path).convert("RGB")
-    thumb = img.resize((160, 160))
-    quantized = thumb.quantize(colors=48, method=Image.Quantize.MEDIANCUT)
-    palette_raw = quantized.getpalette()[:48 * 3]
-    colors_freq = quantized.getcolors(160 * 160) or []
-    ranked = []
-    for count, idx in colors_freq:
-        rgb = tuple(palette_raw[idx * 3:idx * 3 + 3])
-        L, C, h = rgb_to_oklch(*rgb)
-        if C >= 0.02 and 0.10 <= L <= 0.90:
-            score = C * 3.0 + (1.0 - abs(L - 0.65) * 1.5) + math.log1p(count) * 0.15
-            ranked.append((score, L, C, h, count, rgb))
-    ranked.sort(key=lambda item: item[0], reverse=True)
-    selected = []
-    for item in ranked:
-        L, C, h = item[1:4]
-        rgb = item[5]
-        # A perceptual separation threshold prevents near-duplicate swatches.
-        if all(math.sqrt((L - other[0]) ** 2 + (C - other[1]) ** 2 +
-                         (min(abs(h - other[2]), 360 - abs(h - other[2])) / 180 * 0.25) ** 2) >= 0.12
-               for other in selected):
-            selected.append((L, C, h, rgb))
-            if len(selected) == 5:
-                break
-    return ["#{:02x}{:02x}{:02x}".format(*item[3]) for item in selected], img
-
-
-def _wallpaper_identity(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _wallpaper_color_preference(path):
@@ -494,63 +409,8 @@ def get_chameleon_palette(variant_id: str = "chameleon", wallpaper_path: object 
     return extract_chameleon_palette(target_variant=v)
 
 
-def resolve_ansi_palette(palette: dict | None) -> dict:
-    """Resolve 16-color ANSI and terminal chrome colors from explicit or semantic tokens."""
-    info = palette or {}
-    c = info.get("colors", {})
-    ansi_cfg = info.get("ansi", {})
-    bg = c.get("backgroundOpaque", "#1e1e2e")
-    fg = c.get("foreground", "#cdd6f4")
-    accent = c.get("accent", "#89b4fa")
-    surface = c.get("surface", bg)
-    surface_hover = c.get("surfaceHover", "#45475a")
-    surface_selected = c.get("surfaceSelected", surface_hover)
-    grey = c.get("grey", "#585b70")
-    off_white = c.get("offWhite", fg)
-
-    red = c.get("red", "#f38ba8")
-    green = c.get("green", "#a6e3a1")
-    yellow = c.get("yellow", "#f9e2af")
-    blue = c.get("blue", "#89b4fa")
-    pink = c.get("pink", "#f5c2e7")
-    cyan = c.get("cyan", "#94e2d5")
-
-    explicit = ansi_cfg.get("palette") if isinstance(ansi_cfg, dict) else None
-    if isinstance(explicit, list) and len(explicit) == 16:
-        slots = [str(item) for item in explicit]
-    else:
-        slots = [
-            surface, red, green, yellow, blue, pink, cyan, off_white,
-            grey,
-            brighten_hex(red, 0.08),
-            brighten_hex(green, 0.08),
-            brighten_hex(yellow, 0.08),
-            brighten_hex(blue, 0.08),
-            brighten_hex(pink, 0.08),
-            brighten_hex(cyan, 0.08),
-            fg,
-        ]
-
-    resolved = {
-        "palette": slots,
-        "background": bg,
-        "foreground": fg,
-        "cursor": str((ansi_cfg or {}).get("cursor") or accent),
-        "cursorText": str((ansi_cfg or {}).get("cursorText") or bg),
-        "selectionBackground": str((ansi_cfg or {}).get("selectionBackground") or surface_selected),
-        "selectionForeground": str((ansi_cfg or {}).get("selectionForeground") or fg),
-    }
-    for key in (
-        "border",
-        "activeTabBackground",
-        "activeTabForeground",
-        "inactiveTabBackground",
-        "inactiveTabForeground",
-    ):
-        val = (ansi_cfg or {}).get(key) if isinstance(ansi_cfg, dict) else None
-        if val:
-            resolved[key] = str(val)
-    return resolved
+def _unset_placeholder():
+    return None
 
 
 def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path | None = None) -> Path:
@@ -558,11 +418,17 @@ def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path
     Gera um arquivo de tema customizado para o Ghostty (~/.config/ghostty/themes/<theme_name>).
     """
     t_dir = themes_dir if themes_dir is not None else GHOSTTY_THEMES_DIR
-    t_dir.mkdir(parents=True, exist_ok=True)
     theme_file = t_dir / theme_name
+    allowed, orig_existed, reason = check_standalone_write_permission(
+        STATE_DIR, "ghostty", theme_file
+    )
+    if not allowed:
+        raise UnsafeDestinationError(reason or f"Arquivo Ghostty '{theme_file}' preservado.")
 
+    t_dir.mkdir(parents=True, exist_ok=True)
     term = resolve_ansi_palette(palette)
-    lines = [f"palette = {index}={value}" for index, value in enumerate(term["palette"])]
+    lines = [f"{OMARCHY_HEADER_PREFIX} — ghostty ({theme_name})."]
+    lines.extend(f"palette = {index}={value}" for index, value in enumerate(term["palette"]))
     lines.extend([
         f"background = {term['background']}",
         f"foreground = {term['foreground']}",
@@ -572,9 +438,15 @@ def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path
         f"selection-foreground = {term['selectionForeground']}",
     ])
     content = "\n".join(lines) + "\n"
-    temp_file = theme_file.with_suffix(".tmp")
-    temp_file.write_text(content, encoding="utf-8")
-    temp_file.replace(theme_file)
+    atomic_write_text(theme_file, content, reject_symlink=True)
+    save_ownership_record(
+        STATE_DIR,
+        "ghostty",
+        theme_file,
+        operation="create_file",
+        original_existed=orig_existed,
+        content_hash=sha256_text(content),
+    )
     return theme_file
 
 
@@ -587,10 +459,19 @@ def generate_ghostty_chameleon_theme(palette: dict | None = None, themes_dir: Pa
     return generate_ghostty_theme_file("chameleon", p, themes_dir=themes_dir)
 
 
+def _reserved_registry_kwargs() -> dict[str, set[str]]:
+    return {
+        "reserved_official_ids": set(OFFICIAL_THEMES.keys()),
+        "reserved_legacy_ids": set(LEGACY_THEMES.keys()),
+        "reserved_deprecated_ids": set(REMOVED_PROPRIETARY_THEMES.keys()),
+        "reserved_family_ids": {str(f["id"]).lower() for f in OFFICIAL_FAMILIES},
+    }
+
+
 def _runtime_themes_context() -> tuple[dict[str, dict], list[dict], list[dict]]:
     """Return merged (themes_map, user_families, user_errors) from built-ins + XDG user dir."""
     user_themes, user_families, user_errors = discover_user_themes(
-        reserved_official_ids=set(OFFICIAL_THEMES.keys())
+        **_reserved_registry_kwargs()
     )
     merged = dict(THEMES)
     merged.update(user_themes)
@@ -608,9 +489,10 @@ def read_theme_state_details():
     """Return (raw_id, resolved_id, origin, migration_notice) without modifying theme.json."""
     raw_id = ""
     try:
-        if STATE_FILE.is_file():
+        if STATE_FILE.is_file() and not STATE_FILE.is_symlink():
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            raw_id = str(data.get("theme", "")).strip().lower()
+            if isinstance(data, dict):
+                raw_id = str(data.get("theme", "")).strip().lower()
     except Exception:
         raw_id = ""
     all_themes, _, _ = _runtime_themes_context()
@@ -635,7 +517,7 @@ def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict
         THEMES[cid] = info
 
     user_themes, user_families, user_errors = discover_user_themes(
-        reserved_official_ids=set(OFFICIAL_THEMES.keys())
+        **_reserved_registry_kwargs()
     )
 
     pool = dict(OFFICIAL_THEMES)
@@ -722,11 +604,8 @@ def write_current_theme_id(theme_id):
     all_themes, _, _ = _runtime_themes_context()
     if theme_id not in all_themes:
         raise ValueError(f"Tema desconhecido: '{theme_id}'. Disponíveis: {', '.join(all_themes.keys())}")
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    temp_file = STATE_FILE.with_suffix(".tmp")
     data = {"theme": theme_id}
-    temp_file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    temp_file.replace(STATE_FILE)
+    atomic_write_text(STATE_FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n", reject_symlink=True)
     return theme_id
 
 
@@ -819,9 +698,11 @@ def record_adapter(
                 )
             )
         state[str(name)] = entry
-        temp_file = ADAPTERS_FILE.with_suffix(".tmp")
-        temp_file.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        temp_file.replace(ADAPTERS_FILE)
+        atomic_write_text(
+            ADAPTERS_FILE,
+            json.dumps(state, indent=2, ensure_ascii=False) + "\n",
+            reject_symlink=True,
+        )
     except Exception:
         pass
 
@@ -860,61 +741,26 @@ def adapter_details_snapshot(theme_id: str | None = None, theme_dict: dict | Non
 
 
 def _adapter_owned_on_upgrade(adapter_id: str, prior_state: dict) -> bool:
-    """Establish consent ONLY from prior Lume sync history or managed markers (never mere app presence)."""
-    if adapter_id in ("gtk3", "gtk4", "libadwaita"):
-        if isinstance(prior_state.get(adapter_id), dict) and prior_state[adapter_id].get("ok"):
-            return True
-        if isinstance(prior_state.get("gtk"), dict) and prior_state["gtk"].get("ok"):
-            return True
-    elif isinstance(prior_state.get(adapter_id), dict) and prior_state[adapter_id].get("ok"):
-        return True
-
-    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    if adapter_id == "kitty":
-        kitty_txt = _read_text_safe(KITTY_CONFIG_PATH)
-        return ("# BEGIN Lume Shell theme integration" in kitty_txt
-                or "# BEGIN Quickshell theme integration" in kitty_txt)
-    if adapter_id == "ghostty":
-        ghostty_txt = _read_text_safe(GHOSTTY_CONFIG_PATH)
-        return any(
-            marker in ghostty_txt
-            for marker in ("theme = chameleon", "theme = lume-original")
-        )
-    if adapter_id == "hyprland":
-        return "Generated by" in _read_text_safe(HYPR_THEME_LUA)
-    if adapter_id == "hyprlock":
-        return bool(_read_text_safe(HYPRLOCK_COLORS_CONF).strip())
-    if adapter_id == "labwc":
-        txt = _read_text_safe(cfg_home / "labwc" / "themerc-override")
-        return "Lume" in txt or "Quickshell" in txt
-    if adapter_id == "gtk3":
-        ini3 = _read_text_safe(cfg_home / "gtk-3.0" / "settings.ini")
-        return "chameleon" in ini3 or "lume-shell-" in ini3
-    if adapter_id == "gtk4":
-        ini4 = _read_text_safe(cfg_home / "gtk-4.0" / "settings.ini")
-        return "chameleon" in ini4 or "lume-shell-" in ini4
-    if adapter_id == "libadwaita":
-        adw_file = cfg_home / "gtk-4.0" / "lume-libadwaita.css"
-        gtk4_css = _read_text_safe(cfg_home / "gtk-4.0" / "gtk.css")
-        return adw_file.is_file() or "Quickshell Theme Manager: libadwaita" in gtk4_css
-    if adapter_id == "qt":
-        kde = _read_text_safe(cfg_home / "kdeglobals")
-        qt6 = _read_text_safe(cfg_home / "qt6ct" / "qt6ct.conf")
-        qt5 = _read_text_safe(cfg_home / "qt5ct" / "qt5ct.conf")
-        kv = _read_text_safe(cfg_home / "Kvantum" / "kvantum.kvconfig")
-        qte = _read_text_safe(cfg_home / "qtengine" / "config.json")
-        return (
-            "ColorScheme=Lume" in kde
-            or "Chameleon.colors" in qt6
-            or "Chameleon.colors" in qt5
-            or "theme=chameleon" in kv
-            or "lume.colors" in qte
-        )
-    if adapter_id == "btop":
-        return 'color_theme = "chameleon"' in _read_text_safe(cfg_home / "btop" / "btop.conf")
-    if adapter_id == "omarchy":
-        return OMARCHY_HEADER_PREFIX in _read_text_safe(OMARCHY_COLORS_PATH)
+    """Deprecated compatibility probe: upgrades NEVER infer explicit consent from prior sync or generic files."""
+    _ = (adapter_id, prior_state)
     return False
+
+
+def _adapter_evidence_for(adapter_id: str, prior_state: dict, cfg_home: Path) -> tuple[str, str]:
+    return inspect_adapter_evidence(
+        adapter_id,
+        prior_state=prior_state,
+        state_dir=STATE_DIR,
+        cfg_home=cfg_home,
+        kitty_config_path=KITTY_CONFIG_PATH,
+        ghostty_config_path=GHOSTTY_CONFIG_PATH,
+        hypr_theme_lua=HYPR_THEME_LUA,
+        hyprlock_colors_conf=HYPRLOCK_COLORS_CONF,
+        mango_config_path=MANGO_CONFIG_PATH,
+        fastfetch_config_path=FASTFETCH_CONFIG_PATH,
+        omarchy_colors_path=OMARCHY_COLORS_PATH,
+        regreet_share_dir=REGREET_SHARE_DIR,
+    )
 
 
 def _resolve_adapter_prefs_file(prefs_file: Path | None = None) -> Path:
@@ -927,254 +773,167 @@ def _resolve_adapter_prefs_file(prefs_file: Path | None = None) -> Path:
     return ADAPTER_PREFS_FILE
 
 
-def load_adapter_preferences(prefs_file: Path | None = None) -> dict[str, bool]:
-    """Read persisted per-adapter opt-in flags (defaulting ALL to False on fresh installs)."""
+def load_adapter_preferences_state(prefs_file: Path | None = None) -> dict:
+    """Return full opt-in preference state, consent classification, and validation errors."""
     target = _resolve_adapter_prefs_file(prefs_file)
-    defaults = {aid: False for aid in EXTERNAL_ADAPTER_IDS}
-    if target.is_file():
-        try:
-            raw = json.loads(target.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                raw_adapters = raw.get("adapters", raw)
-                if isinstance(raw_adapters, dict):
-                    for aid in EXTERNAL_ADAPTER_IDS:
-                        if aid in raw_adapters:
-                            defaults[aid] = bool(raw_adapters[aid])
-                    if "gtk" in raw_adapters and not any(k in raw_adapters for k in ("gtk3", "gtk4", "libadwaita")):
-                        val = bool(raw_adapters["gtk"])
-                        defaults["gtk3"] = defaults["gtk4"] = defaults["libadwaita"] = val
-                return defaults
-        except Exception:
-            pass
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     prior_state = read_adapter_state()
-    for aid in EXTERNAL_ADAPTER_IDS:
-        defaults[aid] = _adapter_owned_on_upgrade(aid, prior_state)
-    return defaults
+    leg_files = tuple(legacy_siblings(target)) if prefs_file is None and STATE_DIR == _DEFAULT_STATE_DIR else ()
+    return load_adapter_preferences_report(
+        target,
+        legacy_prefs_files=leg_files,
+        prior_state=prior_state,
+        evidence_fn=lambda aid: _adapter_evidence_for(aid, prior_state, cfg_home),
+    )
+
+
+def load_adapter_preferences(prefs_file: Path | None = None) -> dict[str, bool]:
+    """Read persisted per-adapter opt-in flags cleanly and conservatively."""
+    return dict(load_adapter_preferences_state(prefs_file)["prefs"])
 
 
 def save_adapter_preferences(prefs: dict[str, bool], prefs_file: Path | None = None) -> dict[str, bool]:
     """Atomically persist opt-in adapter preferences."""
     target = _resolve_adapter_prefs_file(prefs_file)
-    normalized = {aid: bool(prefs.get(aid, False)) for aid in EXTERNAL_ADAPTER_IDS}
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    payload = {"version": 1, "adapters": normalized}
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(target)
-    return normalized
-
-
-def _detect_compositor_info() -> dict:
-    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "")
-    desktop_parts = [p.strip().lower() for p in desktop.split(":") if p.strip()]
-    session_type = os.environ.get("XDG_SESSION_TYPE", "")
-    detected = "unknown"
-    if os.environ.get("LABWC_PID") or "labwc" in desktop_parts:
-        detected = "labwc"
-    elif os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or "hyprland" in desktop_parts:
-        detected = "hyprland"
-    elif os.environ.get("MANGO_INSTANCE_SIGNATURE") or "mango" in desktop_parts or "mangowc" in desktop_parts:
-        detected = "mango"
-    elif desktop_parts:
-        detected = desktop_parts[0]
-    return {
-        "detected": detected,
-        "sessionType": session_type or "unknown",
-        "xdgCurrentDesktop": desktop or None,
-    }
+    return save_adapter_preferences_file(prefs, target)
 
 
 def _adapter_destination_and_ownership(adapter_id: str, cfg_home: Path) -> tuple[str, str, bool, str, list[str], list[str]]:
-    """Return (destination, ownership, available, detected_summary, missing_deps, conflicts) read-only."""
-    missing: list[str] = []
-    conflicts: list[str] = []
-    if adapter_id == "gtk3":
-        ini = cfg_home / "gtk-3.0" / "settings.ini"
-        txt = _read_text_safe(ini)
-        m = re.search(r"^\s*gtk-theme-name\s*=\s*(.+?)\s*$", txt, flags=re.MULTILINE)
-        val = m.group(1).strip() if m else ""
-        own = "lume-managed" if _is_lume_generated_gtk_theme(val) else ("user" if val else "none")
-        avail = (cfg_home / "gtk-3.0").is_dir() or shutil.which("gtk-launch") is not None or (Path.home() / ".themes").is_dir()
-        return str(ini), own, bool(avail), val or "unconfigured", missing, conflicts
-    if adapter_id == "gtk4":
-        ini = cfg_home / "gtk-4.0" / "settings.ini"
-        txt = _read_text_safe(ini)
-        m = re.search(r"^\s*gtk-theme-name\s*=\s*(.+?)\s*$", txt, flags=re.MULTILINE)
-        val = m.group(1).strip() if m else ""
-        own = "lume-managed" if _is_lume_generated_gtk_theme(val) else ("user" if val else "none")
-        return str(ini), own, bool((cfg_home / "gtk-4.0").is_dir() or ini.is_file() or shutil.which("gsettings")), val or "unconfigured", missing, conflicts
-    if adapter_id == "libadwaita":
-        adw_css = cfg_home / "gtk-4.0" / "lume-libadwaita.css"
-        entry = cfg_home / "gtk-4.0" / "gtk.css"
-        entry_txt = _read_text_safe(entry)
-        has_block = GTK4_MANAGED_BEGIN in entry_txt
-        has_user = bool(_strip_gtk4_managed_block(entry_txt))
-        own = "mixed" if (has_block and has_user) else ("lume-managed" if (adw_css.is_file() or has_block) else ("user" if entry.is_file() else "none"))
-        if not shutil.which("gsettings"):
-            missing.append("gsettings")
-        return str(adw_css), own, bool(shutil.which("gsettings") or (cfg_home / "gtk-4.0").is_dir()), ("managed @import active" if has_block else "unconfigured"), missing, conflicts
-    if adapter_id == "qt":
-        env = detect_qt_environment(config_home=cfg_home)
-        missing.extend(env.get("missing_plugins", []))
-        backends = env.get("backends", [])
-        kde_txt = _read_text_safe(cfg_home / "kdeglobals")
-        own = "mixed" if ("ColorScheme=Lume" in kde_txt and "[KFileDialog" in kde_txt) else ("lume-managed" if "ColorScheme=Lume" in kde_txt or "qt6ct" in backends or "qt5ct" in backends or "qtengine" in backends else "none")
-        return str(cfg_home / "qt6ct" / "qt6ct.conf"), own, bool(backends or shutil.which("qt6ct") or shutil.which("qt5ct")), ", ".join(backends) or "unconfigured", missing, conflicts
-    if adapter_id == "kitty":
-        txt = _read_text_safe(KITTY_CONFIG_PATH)
-        has_block = "# BEGIN Lume Shell theme integration" in txt or "# BEGIN Quickshell theme integration" in txt
-        own = "mixed" if (has_block and KITTY_CONFIG_PATH.is_file()) else ("user" if KITTY_CONFIG_PATH.is_file() else "none")
-        if not shutil.which("kitty"):
-            missing.append("kitty")
-        return str(KITTY_CONFIG_PATH), own, KITTY_CONFIG_PATH.is_file(), ("Lume include present" if has_block else ("config exists without Lume include" if KITTY_CONFIG_PATH.is_file() else "missing config")), missing, conflicts
-    if adapter_id == "ghostty":
-        txt = _read_text_safe(GHOSTTY_CONFIG_PATH)
-        m = re.search(r"^\s*theme\s*=\s*(.+?)\s*$", txt, flags=re.MULTILINE)
-        val = m.group(1).strip() if m else ""
-        own = "mixed" if (val and GHOSTTY_CONFIG_PATH.is_file()) else "none"
-        if not shutil.which("ghostty"):
-            missing.append("ghostty")
-        return str(GHOSTTY_CONFIG_PATH), own, GHOSTTY_CONFIG_PATH.is_file(), val or "unconfigured", missing, conflicts
-    if adapter_id == "hyprland":
-        txt = _read_text_safe(HYPR_THEME_LUA)
-        own = "lume-managed" if txt else "none"
-        avail = is_hyprland_session() or HYPR_CACHE_DIR.is_dir() or shutil.which("Hyprland") is not None
-        return str(HYPR_THEME_LUA), own, bool(avail), ("theme.lua present" if txt else "missing"), missing, conflicts
-    if adapter_id == "hyprlock":
-        txt = _read_text_safe(HYPRLOCK_COLORS_CONF)
-        own = "lume-managed" if txt else "none"
-        avail = shutil.which("hyprlock") is not None or HYPRLOCK_COLORS_CONF.is_file() or HYPR_CACHE_DIR.is_dir()
-        return str(HYPRLOCK_COLORS_CONF), own, bool(avail), ("hyprlock_colors.conf present" if txt else "missing"), missing, conflicts
-    if adapter_id == "mango":
-        txt = _read_text_safe(MANGO_CONFIG_PATH)
-        own = "mixed" if "group_bar_decorate_focus_bg_color" in txt else ("user" if MANGO_CONFIG_PATH.is_file() else "none")
-        return str(MANGO_CONFIG_PATH), own, MANGO_CONFIG_PATH.is_file(), ("decorate keys present" if "group_bar_decorate_focus_bg_color" in txt else "unconfigured"), missing, conflicts
-    if adapter_id == "labwc":
-        p = cfg_home / "labwc" / "themerc-override"
-        txt = _read_text_safe(p)
-        own = "lume-managed" if txt else "none"
-        avail = (cfg_home / "labwc").is_dir() or shutil.which("labwc") is not None
-        return str(p), own, bool(avail), ("themerc-override present" if txt else "missing"), missing, conflicts
-    if adapter_id == "regreet":
-        writable = REGREET_SHARE_DIR.is_dir() and os.access(REGREET_SHARE_DIR, os.W_OK | os.X_OK)
-        has_css = (REGREET_SHARE_DIR / "regreet.css").is_file()
-        own = "lume-managed" if has_css else "none"
-        if REGREET_SHARE_DIR.is_dir() and not writable:
-            conflicts.append("Diretório ReGreet sem permissão de escrita para o usuário atual.")
-        return str(REGREET_SHARE_DIR), own, bool(writable), ("provisioned & writable" if writable else "not provisioned / read-only"), missing, conflicts
-    if adapter_id == "btop":
-        bconf = cfg_home / "btop" / "btop.conf"
-        txt = _read_text_safe(bconf)
-        m = re.search(r'^\s*color_theme\s*=\s*"?([^"\n]+)"?', txt, flags=re.MULTILINE)
-        val = m.group(1).strip() if m else ""
-        own = "mixed" if val == "chameleon" else ("user" if bconf.is_file() else "none")
-        if not shutil.which("btop"):
-            missing.append("btop")
-        return str(bconf), own, bconf.is_file(), val or "unconfigured", missing, conflicts
-    if adapter_id == "fastfetch":
-        txt = _read_text_safe(FASTFETCH_CONFIG_PATH)
-        own = "mixed" if FASTFETCH_CONFIG_PATH.is_file() else "none"
-        if not shutil.which("fastfetch"):
-            missing.append("fastfetch")
-        return str(FASTFETCH_CONFIG_PATH), own, FASTFETCH_CONFIG_PATH.is_file(), ("config.jsonc present" if txt else "missing config"), missing, conflicts
-    if adapter_id == "omarchy":
-        txt = _read_text_safe(OMARCHY_COLORS_PATH)
-        ext = _is_external_omarchy_active(OMARCHY_COLORS_PATH, None)
-        own = "user" if ext else ("lume-managed" if txt else "none")
-        if ext:
-            conflicts.append("Arquivo colors.toml gerenciado por Omarchy externo; Lume preserva sem sobrescrever.")
-        avail = (not ext) and OMARCHY_COLORS_PATH.parent.parent.parent.is_dir()
-        return str(OMARCHY_COLORS_PATH), own, bool(avail), ("external Omarchy" if ext else ("lume-managed" if txt else "unconfigured")), missing, conflicts
-    return "", "none", False, "unknown", missing, conflicts
+    return _adapter_dest_ownership_impl(
+        adapter_id,
+        cfg_home,
+        state_dir=STATE_DIR,
+        kitty_config_path=KITTY_CONFIG_PATH,
+        kitty_theme_file=KITTY_THEME_FILE,
+        ghostty_config_path=GHOSTTY_CONFIG_PATH,
+        hypr_cache_dir=HYPR_CACHE_DIR,
+        hypr_theme_lua=HYPR_THEME_LUA,
+        hyprlock_colors_conf=HYPRLOCK_COLORS_CONF,
+        mango_config_path=MANGO_CONFIG_PATH,
+        fastfetch_config_path=FASTFETCH_CONFIG_PATH,
+        omarchy_colors_path=OMARCHY_COLORS_PATH,
+        regreet_share_dir=REGREET_SHARE_DIR,
+        is_lume_gtk_theme_fn=_is_lume_generated_gtk_theme,
+        strip_gtk4_block_fn=_strip_gtk4_managed_block,
+        gtk4_managed_begin=GTK4_MANAGED_BEGIN,
+        detect_qt_env_fn=detect_qt_environment,
+        is_hyprland_session_fn=is_hyprland_session,
+        is_external_omarchy_fn=_is_external_omarchy_active,
+    )
 
 
-def inspect_integrations(theme_id: str, theme_dict: dict, prefs: dict[str, bool] | None = None) -> list[dict]:
+def inspect_integrations(
+    theme_id: str,
+    theme_dict: dict,
+    prefs: dict[str, bool] | None = None,
+    *,
+    prefs_state: dict | None = None,
+) -> list[dict]:
     """Build unified per-adapter status + diagnostics list cleanly (100% read-only)."""
     cfg_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    enabled_map = prefs if prefs is not None else load_adapter_preferences()
-    state = read_adapter_state()
-    expected_hash = palette_hash(theme_dict)
-    items: list[dict] = []
+    pstate = prefs_state if prefs_state is not None else load_adapter_preferences_state()
+    enabled_map = prefs if prefs is not None else pstate["prefs"]
+    return _build_integrations_list_impl(
+        theme_id,
+        theme_dict,
+        pstate=pstate,
+        enabled_map=enabled_map,
+        adapter_state=read_adapter_state(),
+        expected_hash=palette_hash(theme_dict),
+        dest_fn=lambda aid: _adapter_destination_and_ownership(aid, cfg_home),
+        in_sync_fn=adapter_in_sync,
+    )
 
-    for meta in ADAPTER_CATALOG:
-        aid = meta["id"]
-        dest, ownership, available, detected, missing, conflicts = _adapter_destination_and_ownership(
-            aid, cfg_home
+
+def _read_ini_key_raw(content: str, section: str, key: str) -> str | None:
+    in_section = False
+    target = f"[{section}]"
+    for line in content.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            in_section = (s == target)
+            continue
+        if in_section and s and not s.startswith("#") and not s.startswith(";") and "=" in line:
+            k, v = line.split("=", 1)
+            if k.strip() == key:
+                return v.strip()
+    return None
+
+
+def _restore_single_key_line(
+    target: Path,
+    state_dir: Path,
+    adapter_id: str,
+    key: str,
+    line_regex: str,
+    format_line_fn,
+    legacy_match_fn,
+    restored: list[str],
+    preserved: list[str],
+    conflicts: list[str],
+    errors: list[str],
+) -> None:
+    if target.is_symlink():
+        conflicts.append(f"Destino '{target}' é um symlink e não foi modificado.")
+        return
+    if not target.exists():
+        return
+    if not target.is_file():
+        conflicts.append(f"Destino '{target}' não é um arquivo regular.")
+        return
+
+    rec = get_ownership_record(state_dir, adapter_id, target)
+    try:
+        txt = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"Falha ao ler '{target}': {exc}")
+        return
+
+    m = re.search(line_regex, txt, flags=re.MULTILINE)
+    if not m:
+        return
+    cur_val = m.group(1).strip().strip('"')
+    applied_val = str((rec or {}).get("appliedValues", {}).get(key, "")).strip().strip('"')
+    matches_lume = (cur_val == applied_val) if applied_val else legacy_match_fn(cur_val)
+    if not matches_lume:
+        preserved.append(f"Alteração externa preservada em '{target}' ({key}={cur_val}).")
+        return
+
+    orig_values = (rec or {}).get("originalValues", {})
+    if key in orig_values and orig_values[key] is not None:
+        orig_val = str(orig_values[key])
+        replacement = format_line_fn(orig_val)
+        new_txt, cnt = re.subn(line_regex, replacement, txt, flags=re.MULTILINE, count=1)
+        desc = f"{target} ({key} -> {orig_val})"
+    else:
+        new_txt, cnt = re.subn(
+            line_regex.rstrip() + r"[ \t]*\n?",
+            "",
+            txt,
+            flags=re.MULTILINE,
+            count=1,
         )
-        enabled = bool(enabled_map.get(aid, False))
-        raw = state.get(aid, {}) if isinstance(state.get(aid), dict) else {}
-        in_sync = adapter_in_sync(aid, theme_id, theme_dict) if enabled else False
-        recorded_status = str(raw.get("status", "")).strip()
+        desc = f"{target} (removido {key})"
 
-        if not enabled:
-            status = "disabled"
-        elif conflicts:
-            status = "conflict"
-        elif recorded_status in ("failed", "partial", "dependency_missing", "restart_required", "configured", "reload_requested", "unverified") and raw.get("theme") == theme_id and (not expected_hash or raw.get("hash") == expected_hash):
-            status = recorded_status
-        elif missing and not available:
-            status = "dependency_missing"
-        elif not available:
-            status = "available_unconfigured" if raw.get("theme") else "unsupported"
-        elif in_sync:
-            status = "restart_required" if meta["restartRequired"] else "configured"
-        elif raw.get("ok") is False and raw.get("theme") == theme_id:
-            status = "failed"
-        else:
-            status = "available_unconfigured"
-
-        warnings = list(raw.get("warnings") or [])
-        if missing and not warnings:
-            warnings.append("Dependências ausentes: " + ", ".join(missing))
-        if conflicts:
-            warnings.extend(conflicts)
-
-        actions: list[str] = []
-        if enabled and status in ("available_unconfigured", "partial", "failed"):
-            actions.append("Execute Retry / Reaplicar para sincronizar o destino.")
-        if conflicts:
-            actions.append("Verifique o conflito antes de habilitar a escrita automática.")
-        if enabled and meta["restartRequired"] and status in ("configured", "restart_required"):
-            actions.append("Reabra aplicativos afetados para aplicar as novas cores em execução.")
-
-        items.append({
-            "id": aid,
-            "name": meta["name"],
-            "category": meta["category"],
-            "description": meta["description"],
-            "enabled": enabled,
-            "available": bool(available),
-            "inSync": bool(in_sync),
-            "status": status,
-            "steps": raw.get("steps") or {
-                "generate": "skipped" if not enabled else ("success" if in_sync else "pending"),
-                "configure": "skipped" if not enabled else ("success" if in_sync else "pending"),
-                "verify": "skipped" if not enabled else ("success" if in_sync else "unverified"),
-                "reload": "skipped" if not enabled else ("restart_required" if meta["restartRequired"] else "unverified"),
-            },
-            "warnings": warnings,
-            "error": raw.get("error"),
-            "destination": dest,
-            "ownership": ownership,
-            "expectedTheme": theme_id,
-            "detectedState": detected,
-            "missingDependencies": missing,
-            "conflicts": conflicts,
-            "restartRequired": bool(meta["restartRequired"]),
-            "supportsRestore": bool(meta["supportsRestore"]),
-            "recommendedActions": actions,
-        })
-    return items
+    if cnt:
+        try:
+            atomic_write_text(target, new_txt, reject_symlink=True)
+            restored.append(desc)
+            preserved.append(str(target))
+            remove_ownership_record(state_dir, adapter_id, target)
+        except OSError as exc:
+            errors.append(f"Falha ao gravar '{target}': {exc}")
 
 
 def restore_adapter_config(
     adapter_id: str,
     config_home: Path | None = None,
+    themes_dir: Path | None = None,
 ) -> dict:
-    """Restore ONLY Lume-owned configuration blocks/entries for one adapter without erasing user files."""
+    """Restore ONLY verified Lume-owned config blocks/files/values without harming user edits."""
     aid = str(adapter_id or "").strip().lower()
     if aid not in ADAPTER_CATALOG_MAP:
-        return {"ok": False, "adapter": aid, "error": f"Adaptador desconhecido: '{aid}'"}
+        return {"ok": False, "status": "failed", "adapter": aid, "error": f"Adaptador desconhecido: '{aid}'"}
 
     cfg_home = Path(config_home) if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
@@ -1182,172 +941,314 @@ def restore_adapter_config(
     restored: list[str] = []
     preserved: list[str] = []
     warnings: list[str] = []
+    conflicts: list[str] = []
+    errors: list[str] = []
+
+    def _record_file_removal(target: Path, rec_aid: str, *, legacy_fn=has_explicit_lume_marker) -> None:
+        outcome, detail = remove_managed_file_safely(STATE_DIR, rec_aid, target, legacy_marker_check=legacy_fn)
+        if outcome == "removed":
+            restored.append(detail)
+        elif outcome == "conflict":
+            conflicts.append(detail)
+            preserved.append(str(target))
+        elif outcome == "failed":
+            errors.append(detail)
 
     if aid in ("gtk3", "gtk4", "libadwaita"):
-        sub_version = "gtk-3.0" if aid == "gtk3" else ("gtk-4.0" if aid == "gtk4" else None)
-        if aid == "libadwaita":
-            managed_css = cfg_home / "gtk-4.0" / "lume-libadwaita.css"
-            entry_css = cfg_home / "gtk-4.0" / "gtk.css"
-            if managed_css.is_file():
-                managed_css.unlink()
-                restored.append(str(managed_css))
-            if entry_css.is_file():
-                existing = _read_text_safe(entry_css)
-                stripped = _strip_gtk4_managed_block(existing)
-                if stripped != existing.strip():
-                    if stripped:
-                        tmp = entry_css.with_suffix(".css.tmp")
-                        tmp.write_text(stripped + "\n", encoding="utf-8")
-                        tmp.replace(entry_css)
-                        preserved.append(str(entry_css))
-                    else:
-                        entry_css.unlink()
-                    restored.append(f"{entry_css} (managed block)")
-        if sub_version:
-            ini = cfg_home / sub_version / "settings.ini"
-            if ini.is_file():
-                cfg = configparser.ConfigParser()
-                cfg.read(ini, encoding="utf-8")
-                if cfg.has_section("Settings"):
-                    cur_theme = cfg.get("Settings", "gtk-theme-name", fallback="").strip()
-                    if _is_lume_generated_gtk_theme(cur_theme):
-                        cfg.remove_option("Settings", "gtk-theme-name")
-                        cfg.remove_option("Settings", "gtk-application-prefer-dark-theme")
-                        tmp = ini.with_suffix(".tmp")
-                        with tmp.open("w", encoding="utf-8") as f:
-                            cfg.write(f)
-                        tmp.replace(ini)
-                        restored.append(str(ini))
-                        preserved.append("Preferências de fonte, ícones e demais seções preservadas.")
+        gtk_res = restore_gtk_managed_config(
+            config_home=cfg_home,
+            themes_dir=themes_dir,
+            targets={aid},
+        )
+        restored.extend(gtk_res.get("restored", []))
+        preserved.extend(gtk_res.get("preserved", []))
+        conflicts.extend(gtk_res.get("conflicts", []))
+        errors.extend(gtk_res.get("errors", []))
     elif aid == "kitty":
         start = "# BEGIN Lume Shell theme integration"
         end = "# END Lume Shell theme integration"
         legacy_start = "# BEGIN Quickshell theme integration"
         legacy_end = "# END Quickshell theme integration"
-        if KITTY_CONFIG_PATH.is_file():
-            content = _read_text_safe(KITTY_CONFIG_PATH)
-            pattern = re.compile(
-                r"\n*(?:" + re.escape(start) + r".*?" + re.escape(end)
-                + r"|" + re.escape(legacy_start) + r".*?" + re.escape(legacy_end) + r")\n*",
-                re.DOTALL,
-            )
-            cleaned = pattern.sub("\n", content).strip()
-            if cleaned != content.strip():
-                tmp = KITTY_CONFIG_PATH.with_suffix(".tmp")
-                tmp.write_text((cleaned + "\n") if cleaned else "", encoding="utf-8")
-                tmp.replace(KITTY_CONFIG_PATH)
-                restored.append(f"{KITTY_CONFIG_PATH} (managed block)")
-                preserved.append(str(KITTY_CONFIG_PATH))
-        if KITTY_THEME_FILE.is_file():
-            KITTY_THEME_FILE.unlink()
-            restored.append(str(KITTY_THEME_FILE))
+        if KITTY_CONFIG_PATH.is_symlink():
+            conflicts.append(f"'{KITTY_CONFIG_PATH}' é um symlink inesperado.")
+        elif KITTY_CONFIG_PATH.is_file():
+            try:
+                content = KITTY_CONFIG_PATH.read_text(encoding="utf-8")
+                pattern = re.compile(
+                    r"\n*(?:" + re.escape(start) + r".*?" + re.escape(end)
+                    + r"|" + re.escape(legacy_start) + r".*?" + re.escape(legacy_end) + r")\n*",
+                    re.DOTALL,
+                )
+                cleaned = pattern.sub("\n", content).strip()
+                if cleaned != content.strip():
+                    atomic_write_text(
+                        KITTY_CONFIG_PATH,
+                        (cleaned + "\n") if cleaned else "",
+                        reject_symlink=True,
+                    )
+                    restored.append(f"{KITTY_CONFIG_PATH} (managed block)")
+                    preserved.append(str(KITTY_CONFIG_PATH))
+                    remove_ownership_record(STATE_DIR, "kitty", KITTY_CONFIG_PATH)
+            except OSError as exc:
+                errors.append(f"Falha ao restaurar '{KITTY_CONFIG_PATH}': {exc}")
+        _record_file_removal(
+            KITTY_THEME_FILE,
+            "kitty",
+            legacy_fn=lambda t: has_explicit_lume_marker(t) or (
+                KITTY_THEME_FILE == STATE_DIR / "kitty-theme.conf" and "selection_foreground " in t and "color15 " in t
+            ),
+        )
     elif aid == "ghostty":
-        if GHOSTTY_CONFIG_PATH.is_file():
-            txt = _read_text_safe(GHOSTTY_CONFIG_PATH)
-            cleaned, cnt = re.subn(
-                r"^\s*theme\s*=\s*(?:chameleon|lume-original(?:-(?:light|oled))?)\s*\n?",
-                "",
-                txt,
-                flags=re.MULTILINE,
-            )
-            if cnt:
-                tmp = GHOSTTY_CONFIG_PATH.with_suffix(".tmp")
-                tmp.write_text(cleaned, encoding="utf-8")
-                tmp.replace(GHOSTTY_CONFIG_PATH)
-                restored.append(f"{GHOSTTY_CONFIG_PATH} (theme line)")
-                preserved.append(str(GHOSTTY_CONFIG_PATH))
-            else:
-                preserved.append("Tema atual no Ghostty não é gerenciado pelo Lume; mantido intacto.")
+        _restore_single_key_line(
+            GHOSTTY_CONFIG_PATH,
+            STATE_DIR,
+            "ghostty",
+            "theme",
+            r"^[ \t]*theme[ \t]*=[ \t]*(.+?)[ \t]*$",
+            lambda v: f"theme = {v}",
+            lambda v: v == "chameleon" or v.startswith("lume-original") or v.startswith("lume-user-"),
+            restored,
+            preserved,
+            conflicts,
+            errors,
+        )
+        # Only inspect themes recorded by ownership store OR Lume theme names with verified Lume markers/hashes.
+        candidate_files: set[Path] = set()
+        store = read_ownership_store(STATE_DIR)
+        for rec in store["records"].values():
+            if rec.get("adapter") == "ghostty":
+                dest_p = Path(str(rec.get("destination", "")))
+                if dest_p != GHOSTTY_CONFIG_PATH:
+                    candidate_files.add(dest_p)
         for tname in ("chameleon", "lume-original", "lume-original-light", "lume-original-oled"):
-            tf = GHOSTTY_THEMES_DIR / tname
-            if tf.is_file():
-                tf.unlink()
-                restored.append(str(tf))
+            candidate_files.add(GHOSTTY_THEMES_DIR / tname)
+        if GHOSTTY_THEMES_DIR.is_dir() and not GHOSTTY_THEMES_DIR.is_symlink():
+            for child in sorted(GHOSTTY_THEMES_DIR.iterdir()):
+                if child.name.startswith("lume-user-"):
+                    candidate_files.add(child)
+        for tf in sorted(candidate_files):
+            _record_file_removal(tf, "ghostty")
     elif aid == "hyprland":
-        if HYPR_THEME_LUA.is_file() and "Generated by" in _read_text_safe(HYPR_THEME_LUA):
-            HYPR_THEME_LUA.unlink()
-            restored.append(str(HYPR_THEME_LUA))
+        _record_file_removal(HYPR_THEME_LUA, "hyprland")
     elif aid == "hyprlock":
-        if HYPRLOCK_COLORS_CONF.is_file():
-            HYPRLOCK_COLORS_CONF.unlink()
-            restored.append(str(HYPRLOCK_COLORS_CONF))
+        _record_file_removal(HYPRLOCK_COLORS_CONF, "hyprlock")
     elif aid == "labwc":
-        p = cfg_home / "labwc" / "themerc-override"
-        txt = _read_text_safe(p)
-        if p.is_file() and ("Generated by" in txt or "Lume" in txt or "Quickshell" in txt):
-            p.unlink()
-            restored.append(str(p))
-        elif p.is_file():
-            warnings.append("themerc-override foi modificado externamente e não foi removido.")
+        _record_file_removal(cfg_home / "labwc" / "themerc-override", "labwc")
     elif aid == "btop":
-        chameleon_theme = cfg_home / "btop" / "themes" / "chameleon.theme"
-        if chameleon_theme.is_file():
-            chameleon_theme.unlink()
-            restored.append(str(chameleon_theme))
-        bconf = cfg_home / "btop" / "btop.conf"
-        if bconf.is_file():
-            txt = _read_text_safe(bconf)
-            cleaned, cnt = re.subn(r'^\s*color_theme\s*=\s*"chameleon"\s*\n?', "", txt, flags=re.MULTILINE)
-            if cnt:
-                tmp = bconf.with_suffix(".tmp")
-                tmp.write_text(cleaned, encoding="utf-8")
-                tmp.replace(bconf)
-                restored.append(f"{bconf} (color_theme=chameleon)")
-                preserved.append(str(bconf))
+        _record_file_removal(cfg_home / "btop" / "themes" / "chameleon.theme", "btop")
+        _restore_single_key_line(
+            cfg_home / "btop" / "btop.conf",
+            STATE_DIR,
+            "btop",
+            "color_theme",
+            r'^[ \t]*color_theme[ \t]*=[ \t]*"?([^"\n]+?)"?[ \t]*$',
+            lambda v: f'color_theme = "{v}"',
+            lambda v: v == "chameleon",
+            restored,
+            preserved,
+            conflicts,
+            errors,
+        )
+    elif aid == "mango":
+        m_rec = get_ownership_record(STATE_DIR, "mango", MANGO_CONFIG_PATH)
+        if MANGO_CONFIG_PATH.is_symlink():
+            conflicts.append(f"'{MANGO_CONFIG_PATH}' é um symlink inesperado.")
+        elif MANGO_CONFIG_PATH.is_file() and m_rec and m_rec.get("originalValues"):
+            try:
+                content = MANGO_CONFIG_PATH.read_text(encoding="utf-8")
+                applied = m_rec.get("appliedValues") or {}
+                orig = m_rec.get("originalValues") or {}
+                changed_any = False
+                for key, old_val in orig.items():
+                    if old_val is None:
+                        continue
+                    pat = re.compile(r"^[ \t]*" + re.escape(key) + r"[ \t]*=[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+                    m = pat.search(content)
+                    if m and m.group(1).strip().lower() == str(applied.get(key, "")).strip().lower():
+                        content = pat.sub(f"{key}={old_val}", content, count=1)
+                        changed_any = True
+                if changed_any:
+                    atomic_write_text(MANGO_CONFIG_PATH, content, reject_symlink=True)
+                    restored.append(f"{MANGO_CONFIG_PATH} (decoradores)")
+                    preserved.append(str(MANGO_CONFIG_PATH))
+                    remove_ownership_record(STATE_DIR, "mango", MANGO_CONFIG_PATH)
+            except OSError as exc:
+                errors.append(f"Falha ao restaurar '{MANGO_CONFIG_PATH}': {exc}")
+    elif aid == "fastfetch":
+        ff_rec = get_ownership_record(STATE_DIR, "fastfetch", FASTFETCH_CONFIG_PATH)
+        if FASTFETCH_CONFIG_PATH.is_symlink():
+            conflicts.append(f"'{FASTFETCH_CONFIG_PATH}' é um symlink inesperado.")
+        elif FASTFETCH_CONFIG_PATH.is_file() and ff_rec and ff_rec.get("originalValues"):
+            try:
+                txt = FASTFETCH_CONFIG_PATH.read_text(encoding="utf-8")
+                orig = ff_rec.get("originalValues") or {}
+                if all(isinstance(orig.get(k), str) for k in ("logo.1", "logo.2", "display.keys", "display.title")):
+                    l_s, l_e = _jsonc_object_span(txt, "logo")
+                    lc_s, lc_e = _jsonc_object_span(txt, "color", l_s, l_e)
+                    txt = _set_jsonc_object_values(txt, lc_s, lc_e, {"1": orig["logo.1"], "2": orig["logo.2"]})
+                    d_s, d_e = _jsonc_object_span(txt, "display")
+                    dc_s, dc_e = _jsonc_object_span(txt, "color", d_s, d_e)
+                    txt = _set_jsonc_object_values(txt, dc_s, dc_e, {"keys": orig["display.keys"], "title": orig["display.title"]})
+                    atomic_write_text(FASTFETCH_CONFIG_PATH, txt, reject_symlink=True)
+                    restored.append(f"{FASTFETCH_CONFIG_PATH} (cores restauradas)")
+                    preserved.append(str(FASTFETCH_CONFIG_PATH))
+                    remove_ownership_record(STATE_DIR, "fastfetch", FASTFETCH_CONFIG_PATH)
+            except (OSError, ValueError) as exc:
+                errors.append(f"Falha ao restaurar '{FASTFETCH_CONFIG_PATH}': {exc}")
     elif aid == "qt":
         for ver in ("qt6ct", "qt5ct"):
             ch = cfg_home / ver / "colors" / "Chameleon.colors"
-            if ch.is_file():
-                ch.unlink()
-                restored.append(str(ch))
+            _record_file_removal(ch, "qt")
             conf = cfg_home / ver / f"{ver}.conf"
-            if conf.is_file():
-                txt = _read_text_safe(conf)
-                cleaned = re.sub(rf"^color_scheme_path=.*{ver}/colors/Chameleon\.colors\s*\n?", "", txt, flags=re.MULTILINE)
-                if cleaned != txt:
-                    tmp = conf.with_suffix(".tmp")
-                    tmp.write_text(cleaned, encoding="utf-8")
-                    tmp.replace(conf)
-                    restored.append(f"{conf} (color_scheme_path)")
-        qte_scheme = cfg_home / "qtengine" / "lume.colors"
-        if qte_scheme.is_file():
-            qte_scheme.unlink()
-            restored.append(str(qte_scheme))
-        cs_lume = data_home / "color-schemes" / "Lume.colors"
-        if cs_lume.is_file():
-            cs_lume.unlink()
-            restored.append(str(cs_lume))
-        kv_conf = cfg_home / "Kvantum" / "kvantum.kvconfig"
-        if kv_conf.is_file():
-            txt = _read_text_safe(kv_conf)
-            cleaned, cnt = re.subn(r"^theme=chameleon\s*\n?", "", txt, flags=re.MULTILINE)
-            if cnt:
-                tmp = kv_conf.with_suffix(".tmp")
-                tmp.write_text(cleaned, encoding="utf-8")
-                tmp.replace(kv_conf)
-                restored.append(f"{kv_conf} (theme=chameleon)")
+            if conf.is_symlink():
+                conflicts.append(f"'{conf}' é um symlink inesperado.")
+            elif conf.is_file():
+                rec_conf = get_ownership_record(STATE_DIR, "qt", conf)
+                try:
+                    txt = conf.read_text(encoding="utf-8")
+                    orig = (rec_conf or {}).get("originalValues", {})
+                    applied_csp = str((rec_conf or {}).get("appliedValues", {}).get("color_scheme_path", ""))
+                    m_csp = re.search(r"^[ \t]*color_scheme_path=(.+)$", txt, flags=re.MULTILINE)
+                    cur_csp = m_csp.group(1).strip() if m_csp else ""
+                    if cur_csp and ((applied_csp and cur_csp == applied_csp) or (not applied_csp and cur_csp.endswith(f"{ver}/colors/Chameleon.colors"))):
+                        if "color_scheme_path" in orig and orig["color_scheme_path"] is not None:
+                            cleaned = re.sub(r"^[ \t]*color_scheme_path=.*$", f"color_scheme_path={orig['color_scheme_path']}", txt, flags=re.MULTILINE, count=1)
+                        else:
+                            cleaned = re.sub(r"^[ \t]*color_scheme_path=.*\n?", "", txt, flags=re.MULTILINE, count=1)
+                        if "custom_palette" in orig:
+                            if orig["custom_palette"] is not None:
+                                cleaned = re.sub(r"^[ \t]*custom_palette=.*$", f"custom_palette={orig['custom_palette']}", cleaned, flags=re.MULTILINE, count=1)
+                            else:
+                                cleaned = re.sub(r"^[ \t]*custom_palette=.*\n?", "", cleaned, flags=re.MULTILINE, count=1)
+                        atomic_write_text(conf, cleaned, reject_symlink=True)
+                        restored.append(f"{conf} (color_scheme_path)")
+                        remove_ownership_record(STATE_DIR, "qt", conf)
+                except OSError as exc:
+                    errors.append(f"Falha ao restaurar '{conf}': {exc}")
+
+        _record_file_removal(cfg_home / "qtengine" / "lume.colors", "qt")
+        _record_file_removal(data_home / "color-schemes" / "Lume.colors", "qt")
+
+        qte_conf = cfg_home / "qtengine" / "config.json"
+        qte_rec = get_ownership_record(STATE_DIR, "qt", qte_conf)
+        if qte_conf.is_symlink():
+            conflicts.append(f"'{qte_conf}' é um symlink inesperado.")
+        elif qte_conf.is_file() and qte_rec:
+            try:
+                raw = json.loads(qte_conf.read_text(encoding="utf-8"))
+                theme_cfg = raw.get("theme") if isinstance(raw, dict) else None
+                applied = qte_rec.get("appliedValues") or {}
+                orig = qte_rec.get("originalValues") or {}
+                if isinstance(theme_cfg, dict) and str(theme_cfg.get("colorScheme", "")) == str(applied.get("colorScheme", "")):
+                    for k in ("colorScheme", "style", "quickStyle", "iconTheme"):
+                        if k in orig:
+                            if orig[k] is None:
+                                theme_cfg.pop(k, None)
+                            else:
+                                theme_cfg[k] = orig[k]
+                    atomic_write_text(qte_conf, json.dumps(raw, indent=2) + "\n", reject_symlink=True)
+                    restored.append(f"{qte_conf} (theme)")
+                    remove_ownership_record(STATE_DIR, "qt", qte_conf)
+            except (OSError, json.JSONDecodeError) as exc:
+                errors.append(f"Falha ao restaurar '{qte_conf}': {exc}")
+
+        kde_path = cfg_home / "kdeglobals"
+        kde_rec = get_ownership_record(STATE_DIR, "qt", kde_path)
+        if kde_path.is_symlink():
+            conflicts.append(f"'{kde_path}' é um symlink inesperado.")
+        elif kde_path.is_file() and kde_rec:
+            try:
+                kde_txt = kde_path.read_text(encoding="utf-8")
+                orig = kde_rec.get("originalValues") or {}
+                if _read_ini_key_raw(kde_txt, "General", "ColorScheme") == "Lume":
+                    updated_kde = update_ini_section_keys_preserving(
+                        kde_txt,
+                        "General",
+                        {"ColorScheme": orig.get("General.ColorScheme")},
+                    )
+                    if "Icons.Theme" in orig:
+                        updated_kde = update_ini_section_keys_preserving(
+                            updated_kde,
+                            "Icons",
+                            {"Theme": orig.get("Icons.Theme")},
+                        )
+                    atomic_write_text(kde_path, updated_kde, reject_symlink=True)
+                    restored.append(f"{kde_path} (ColorScheme)")
+                    remove_ownership_record(STATE_DIR, "qt", kde_path)
+            except OSError as exc:
+                errors.append(f"Falha ao restaurar '{kde_path}': {exc}")
+
+        _restore_single_key_line(
+            cfg_home / "Kvantum" / "kvantum.kvconfig",
+            STATE_DIR,
+            "qt",
+            "theme",
+            r"^[ \t]*theme[ \t]*=[ \t]*(.+?)[ \t]*$",
+            lambda v: f"theme={v}",
+            lambda v: v == "chameleon",
+            restored,
+            preserved,
+            conflicts,
+            errors,
+        )
         kv_ch = cfg_home / "Kvantum" / "chameleon"
-        if kv_ch.is_dir():
-            shutil.rmtree(kv_ch, ignore_errors=True)
-            restored.append(str(kv_ch))
+        outcome, kv_removed, kv_preserved, kv_conflicts = prune_managed_directory_safely(
+            STATE_DIR,
+            "qt",
+            kv_ch,
+            legacy_marker_files=("chameleon.kvconfig",),
+        )
+        restored.extend(kv_removed)
+        preserved.extend(kv_preserved)
+        if outcome == "failed":
+            errors.extend(kv_conflicts)
+        else:
+            conflicts.extend(kv_conflicts)
         preserved.append("Estilos Qt escolhidos pelo usuário (style=/widgetStyle=) preservados.")
     elif aid == "omarchy":
         for path in (OMARCHY_COLORS_PATH, OMARCHY_COLORS_PATH.with_name("qtengine.colors")):
-            if path.is_file() and OMARCHY_HEADER_PREFIX in _read_text_safe(path):
-                path.unlink()
-                restored.append(str(path))
-            elif path.is_file():
-                warnings.append(f"{path} não possui assinatura do Lume; preservado intacto.")
+            _record_file_removal(path, "omarchy", legacy_fn=lambda t: OMARCHY_HEADER_PREFIX in t)
     else:
         warnings.append(f"'{aid}' não possui restauração automática segura; edite manualmente se desejar.")
+        return {
+            "ok": False,
+            "status": "unsupported",
+            "adapter": aid,
+            "restored": restored,
+            "preserved": preserved,
+            "conflicts": conflicts,
+            "warnings": warnings,
+            "error": warnings[0],
+        }
+
+    warnings.extend(conflicts)
+    warnings.extend(errors)
+    if errors:
+        status = "failed"
+        ok = False
+        error_msg = "; ".join(errors)
+    elif conflicts:
+        status = "partial" if restored else "conflict"
+        ok = False
+        error_msg = "; ".join(conflicts)
+    elif restored:
+        status = "restored"
+        ok = True
+        error_msg = None
+    else:
+        status = "noop"
+        ok = True
+        error_msg = None
 
     return {
-        "ok": True,
+        "ok": ok,
+        "status": status,
         "adapter": aid,
         "restored": restored,
         "preserved": preserved,
+        "conflicts": conflicts,
         "warnings": warnings,
-        "error": None,
+        "error": error_msg,
     }
 
 
@@ -1420,6 +1321,20 @@ def _set_jsonc_object_values(text: str, object_start: int, object_end: int, valu
     return text[:object_start + 1] + body + text[object_end:]
 
 
+def _extract_jsonc_object_values(text: str, object_start: int, object_end: int, keys: tuple[str, ...]) -> dict[str, str]:
+    body = text[object_start + 1:object_end]
+    found: dict[str, str] = {}
+    for key in keys:
+        pattern = re.compile(r'"' + re.escape(key) + r'"\s*:\s*"((?:\\.|[^"\\])*)"')
+        m = pattern.search(body)
+        if m:
+            try:
+                found[key] = json.loads('"' + m.group(1) + '"')
+            except Exception:
+                found[key] = m.group(1)
+    return found
+
+
 def sync_fastfetch_theme(theme_id: str, theme_dict: dict, config_path: Path | None = None) -> bool:
     """Keep Fastfetch logo and labels aligned with the active desktop palette."""
     path = config_path or FASTFETCH_CONFIG_PATH
@@ -1433,12 +1348,18 @@ def sync_fastfetch_theme(theme_id: str, theme_dict: dict, config_path: Path | No
     keys_color = str(functional.get("clock") or accent).lower() if functional else accent
     title_color = str(functional.get("notifications") or pink).lower() if functional else pink
     if not accent or not re.fullmatch(r"#[0-9a-f]{6}", accent):
-        record_adapter("fastfetch", False, theme_id, theme_dict)
+        record_adapter("fastfetch", False, theme_id, theme_dict, details=make_adapter_status("fastfetch", available=path.is_file(), status="failed", error="Cor accent inválida para Fastfetch."))
+        return False
+    safe, sym_err = check_safe_destination(path, allow_missing=False)
+    if not safe:
+        status = "conflict" if path.is_symlink() else "available_unconfigured"
+        record_adapter("fastfetch", False, theme_id, details=make_adapter_status("fastfetch", available=False, status=status, error=sym_err))
         return False
     try:
         text = path.read_text(encoding="utf-8")
         logo_start, logo_end = _jsonc_object_span(text, "logo")
         logo_color_start, logo_color_end = _jsonc_object_span(text, "color", logo_start, logo_end)
+        orig_logo = _extract_jsonc_object_values(text, logo_color_start, logo_color_end, ("1", "2"))
         text = _set_jsonc_object_values(
             text,
             logo_color_start,
@@ -1447,20 +1368,42 @@ def sync_fastfetch_theme(theme_id: str, theme_dict: dict, config_path: Path | No
         )
         display_start, display_end = _jsonc_object_span(text, "display")
         display_color_start, display_color_end = _jsonc_object_span(text, "color", display_start, display_end)
+        orig_disp = _extract_jsonc_object_values(text, display_color_start, display_color_end, ("keys", "title"))
         text = _set_jsonc_object_values(
             text,
             display_color_start,
             display_color_end,
             {"keys": keys_color, "title": title_color},
         )
-        temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(text, encoding="utf-8")
-        temp.replace(path)
-        ok = True
-    except (OSError, ValueError):
-        ok = False
-    record_adapter("fastfetch", ok, theme_id, theme_dict)
-    return ok
+        atomic_write_text(path, text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "fastfetch",
+            path,
+            operation="modify_keys",
+            original_existed=True,
+            original_values={
+                "logo.1": orig_logo.get("1"),
+                "logo.2": orig_logo.get("2"),
+                "display.keys": orig_disp.get("keys"),
+                "display.title": orig_disp.get("title"),
+            },
+            applied_values={
+                "logo.1": logo_primary,
+                "logo.2": logo_secondary,
+                "display.keys": keys_color,
+                "display.title": title_color,
+            },
+            managed_keys=["logo.color.1", "logo.color.2", "display.color.keys", "display.color.title"],
+        )
+        record_adapter("fastfetch", True, theme_id, theme_dict, details=make_adapter_status(
+            "fastfetch", available=True, status="configured",
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},
+        ))
+        return True
+    except (OSError, ValueError) as exc:
+        record_adapter("fastfetch", False, theme_id, details=make_adapter_status("fastfetch", available=path.is_file(), status="failed", error=f"Falha ao atualizar Fastfetch: {exc}"))
+        return False
 
 
 def verify_adapter(
@@ -1771,36 +1714,56 @@ def cmd_get(theme_id=None):
 
 
 def cmd_sync_hyprlock():
-    """Gera a paleta do lock no cache convencional, inclusive no primeiro login."""
-    current = read_current_theme_id()
-    if current.startswith("chameleon"):
-        THEMES[current] = get_chameleon_palette(current)
-    theme_info = THEMES.get(current, THEMES.get(DEFAULT_THEME))
+    """Synchronize Hyprlock variables strictly when explicitly opted in."""
+    prefs = load_adapter_preferences()
+    allowed, deny_reason = authorize_adapter_operation("hyprlock", prefs=prefs, action="command")
+    current, theme_info = _active_theme_for_control()
+    if not allowed:
+        return {
+            "ok": False,
+            "skipped": True,
+            "error": deny_reason,
+            "current": current,
+            "adapter": "hyprlock",
+        }
     if not theme_info:
         return {"ok": False, "error": "Não foi possível carregar o tema atual"}
     ok = sync_hyprlock_theme(palette=theme_info)
+    snap = adapter_details_snapshot(current, theme_info).get("hyprlock", {})
     return {
         "ok": ok,
-        "error": None if ok else "Falha ao gerar as cores do Hyprlock",
+        "error": None if ok else (snap.get("error") or "Falha ao gerar as cores do Hyprlock"),
         "current": current,
         "adapter": "hyprlock",
+        "adapter_results": {"hyprlock": snap} if snap else {},
     }
 
 
-def cmd_sync_regreet():
-    """Refresh the shared ReGreet assets without touching the other adapters."""
-    current = read_current_theme_id()
-    if current.startswith("chameleon"):
-        THEMES[current] = get_chameleon_palette(current)
-    theme_info = THEMES.get(current, THEMES.get(DEFAULT_THEME))
+def cmd_sync_regreet(authorize: bool = False):
+    """Refresh the shared ReGreet assets when opted in or explicitly authorized during setup."""
+    prefs = load_adapter_preferences()
+    allowed, deny_reason = authorize_adapter_operation(
+        "regreet", prefs=prefs, action="sync-regreet", explicit_authorize=authorize
+    )
+    current, theme_info = _active_theme_for_control()
+    if not allowed:
+        return {
+            "ok": False,
+            "skipped": True,
+            "error": deny_reason,
+            "current": current,
+            "adapter": "regreet",
+        }
     if not theme_info:
         return {"ok": False, "error": "Não foi possível carregar o tema atual"}
     ok = sync_regreet_theme(current, theme_info, detect_current_wallpaper())
+    snap = adapter_details_snapshot(current, theme_info).get("regreet", {})
     return {
         "ok": ok,
-        "error": None if ok else "Falha ao atualizar os arquivos compartilhados do ReGreet",
+        "error": None if ok else (snap.get("error") or "Falha ao atualizar os arquivos compartilhados do ReGreet"),
         "current": current,
         "adapter": "regreet",
+        "adapter_results": {"regreet": snap} if snap else {},
     }
 
 
@@ -1915,27 +1878,60 @@ def sync_kitty_theme(theme_id: str, config_path: Path | None = None,
     target = theme_file if theme_file is not None else KITTY_THEME_FILE
     active_palette = palette or THEMES.get(theme_id)
     if not config.is_file() or not active_palette:
-        record_adapter("kitty", False, theme_id)
+        record_adapter("kitty", False, theme_id, details=make_adapter_status(
+            "kitty", available=config.is_file(), status="available_unconfigured" if not config.is_file() else "failed",
+            error="kitty.conf não encontrado ou paleta ausente.",
+        ))
+        return False
+    safe_cfg, cfg_err = check_safe_destination(config, allow_missing=False)
+    if not safe_cfg:
+        record_adapter("kitty", False, theme_id, details=make_adapter_status("kitty", available=False, status="conflict", error=cfg_err))
+        return False
+    allowed, orig_existed, perm_err = check_standalone_write_permission(
+        STATE_DIR,
+        "kitty",
+        target,
+        legacy_marker_check=lambda t: has_explicit_lume_marker(t) or (
+            target == STATE_DIR / "kitty-theme.conf" and "selection_foreground " in t and "color15 " in t
+        ),
+    )
+    if not allowed:
+        record_adapter("kitty", False, theme_id, details=make_adapter_status("kitty", available=True, status="conflict", error=perm_err))
         return False
 
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
         content = kitty_theme_contents(active_palette)
-        temp_file = target.with_suffix(target.suffix + ".tmp")
-        temp_file.write_text(content, encoding="utf-8")
-        temp_file.replace(target)
+        atomic_write_text(target, content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "kitty",
+            target,
+            operation="create_file",
+            original_existed=orig_existed,
+            content_hash=sha256_text(content),
+        )
 
         new_config = _kitty_managed_config(config, target)
         if new_config != config.read_text(encoding="utf-8"):
-            temp_config = config.with_suffix(config.suffix + ".tmp")
-            temp_config.write_text(new_config, encoding="utf-8")
-            temp_config.replace(config)
+            atomic_write_text(config, new_config, reject_symlink=True)
+            save_ownership_record(
+                STATE_DIR,
+                "kitty",
+                config,
+                operation="managed_block",
+                original_existed=True,
+                managed_block={
+                    "begin": "# BEGIN Lume Shell theme integration",
+                    "end": "# END Lume Shell theme integration",
+                },
+            )
 
         sockets = sorted({
             *KITTY_RUNTIME_DIR.glob("lume-shell-kitty-*"),
             *KITTY_RUNTIME_DIR.glob("quickshell-kitty-*"),
         })
         updated_live_windows = False
+        warnings: list[str] = []
         if sockets:
             executable = shutil.which("kitten") or shutil.which("kitty")
             if executable:
@@ -1944,17 +1940,29 @@ def sync_kitty_theme(theme_id: str, config_path: Path | None = None,
                      "--all", "--configured", str(target)],
                     capture_output=True, text=True, timeout=3,
                 ) for socket in sockets]
-                updated_live_windows = all(result.returncode == 0 for result in results)
+                updated_live_windows = bool(results) and all(result.returncode == 0 for result in results)
 
         # The SIGUSR1 fallback also works in already-open Kitty processes that
         # predate the remote-control socket setting.
+        sig_ok = False
         if not updated_live_windows:
-            reload_kitty_config()
+            sig_ok = reload_kitty_config()
+            if sockets and not sig_ok:
+                warnings.append("Sockets Kitty detectados mas recarga ao vivo não confirmada.")
 
-        record_adapter("kitty", True, theme_id, active_palette)
+        reload_step = "reload_requested" if (updated_live_windows or sig_ok) else "unverified"
+        record_adapter("kitty", True, theme_id, active_palette, details=make_adapter_status(
+            "kitty",
+            available=True,
+            status="reload_requested" if (updated_live_windows or sig_ok) else "configured",
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": reload_step},
+            warnings=warnings,
+        ))
         return True
-    except (OSError, subprocess.SubprocessError, ValueError):
-        record_adapter("kitty", False, theme_id)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        record_adapter("kitty", False, theme_id, details=make_adapter_status(
+            "kitty", available=True, status="failed", error=f"Falha ao sincronizar Kitty: {exc}",
+        ))
         return False
 
 
@@ -2044,7 +2052,13 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
     """
     path = config_path if config_path is not None else GHOSTTY_CONFIG_PATH
     if not path.is_file():
-        record_adapter("ghostty", False, theme_id)
+        record_adapter("ghostty", False, theme_id, details=make_adapter_status(
+            "ghostty", available=False, status="available_unconfigured", error="ghostty/config não encontrado.",
+        ))
+        return False
+    safe_cfg, cfg_err = check_safe_destination(path, allow_missing=False)
+    if not safe_cfg:
+        record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=False, status="conflict", error=cfg_err))
         return False
 
     all_themes, _, _ = _runtime_themes_context()
@@ -2053,38 +2067,63 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
     if not ghostty_theme and active_palette and active_palette.get("origin") == "user":
         ghostty_theme = f"lume-user-{theme_id}"
     if not ghostty_theme:
-        record_adapter("ghostty", False, theme_id)
+        record_adapter("ghostty", False, theme_id, details=make_adapter_status(
+            "ghostty", available=True, status="unsupported", error=f"Tema '{theme_id}' não possui mapeamento Ghostty.",
+        ))
         return False
 
     if theme_id.startswith("chameleon"):
         try:
             generate_ghostty_chameleon_theme(palette=palette, themes_dir=themes_dir)
-        except Exception:
-            pass
+        except UnsafeDestinationError as exc:
+            record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=True, status="conflict", error=str(exc)))
+            return False
+        except OSError as exc:
+            record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=True, status="failed", error=str(exc)))
+            return False
     elif (theme_id.startswith("lume-original") or (active_palette and active_palette.get("origin") == "user")) and active_palette:
         try:
             generate_ghostty_theme_file(ghostty_theme, active_palette, themes_dir=themes_dir)
-        except Exception:
-            pass
+        except UnsafeDestinationError as exc:
+            record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=True, status="conflict", error=str(exc)))
+            return False
+        except OSError as exc:
+            record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=True, status="failed", error=str(exc)))
+            return False
 
     try:
         content = path.read_text(encoding="utf-8")
-        if re.search(r"^\s*theme\s*=.*$", content, flags=re.MULTILINE):
+        m_prev = re.search(r"^\s*theme\s*=\s*(.+?)\s*$", content, flags=re.MULTILINE)
+        prev_val = m_prev.group(1).strip() if m_prev else None
+        if m_prev:
             new_content = re.sub(r"^\s*theme\s*=.*$", f"theme = {ghostty_theme}", content, flags=re.MULTILINE, count=1)
         else:
             new_content = content.rstrip() + f"\ntheme = {ghostty_theme}\n"
 
-        temp_file = path.with_suffix(".tmp")
-        temp_file.write_text(new_content, encoding="utf-8")
-        temp_file.replace(path)
+        atomic_write_text(path, new_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "ghostty",
+            path,
+            operation="modify_keys",
+            original_existed=True,
+            original_values={"theme": prev_val},
+            applied_values={"theme": ghostty_theme},
+            managed_keys=["theme"],
+        )
 
         if active_palette:
             broadcast_osc_palette(active_palette)
-        reload_ghostty()
-        record_adapter("ghostty", True, theme_id, active_palette)
+        sig_ok = reload_ghostty()
+        record_adapter("ghostty", True, theme_id, active_palette, details=make_adapter_status(
+            "ghostty",
+            available=True,
+            status="reload_requested" if sig_ok else "configured",
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": "reload_requested" if sig_ok else "unverified"},
+        ))
         return True
-    except Exception:
-        record_adapter("ghostty", False, theme_id)
+    except Exception as exc:
+        record_adapter("ghostty", False, theme_id, details=make_adapter_status("ghostty", available=True, status="failed", error=f"Falha ao sincronizar Ghostty: {exc}"))
         return False
 
 
@@ -2148,12 +2187,19 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
     """
     Gera ~/.cache/hypr/theme.lua e aplica as cores de borda no Hyprland ao vivo via hyprctl eval.
     """
+    tid = str((palette or {}).get("id", ""))
     if not palette or "colors" not in palette:
+        record_adapter("hyprland", False, tid, details=make_adapter_status("hyprland", status="failed", error="Paleta inválida para Hyprland."))
         return False
     try:
         target_dir = cache_dir if cache_dir is not None else HYPR_CACHE_DIR
-        target_dir.mkdir(parents=True, exist_ok=True)
         target_file = target_dir / "theme.lua"
+        allowed, orig_existed, perm_err = check_standalone_write_permission(
+            STATE_DIR, "hyprland", target_file
+        )
+        if not allowed:
+            record_adapter("hyprland", False, tid, details=make_adapter_status("hyprland", available=True, status="conflict", error=perm_err))
+            return False
 
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
@@ -2171,7 +2217,7 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
         groupbar_text_inactive = to_hyprland_hex_rgba(foreground, "ff")
 
         lua_content = (
-            "-- Generated by Quickshell Theme Manager\n"
+            "-- Generated by Lume Shell Theme Manager\n"
             "return {\n"
             f'    id = "{palette.get("id", "")}",\n'
             f'    active_border = "{active_border}",\n'
@@ -2185,11 +2231,18 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
             "}\n"
         )
 
-        tmp = target_file.with_suffix(".tmp")
-        tmp.write_text(lua_content, encoding="utf-8")
-        tmp.replace(target_file)
+        atomic_write_text(target_file, lua_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "hyprland",
+            target_file,
+            operation="create_file",
+            original_existed=orig_existed,
+            content_hash=sha256_text(lua_content),
+        )
 
-        # Se hyprctl estiver presente, atualiza o compositor ao vivo
+        warnings: list[str] = []
+        reload_step = "unverified"
         if is_hyprland_session() and shutil.which("hyprctl"):
             eval_cmd = (
                 f'hl.config({{ general = {{ col = {{ '
@@ -2210,18 +2263,30 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
                 f'}} }} }} }})'
             )
             try:
-                subprocess.run(
+                res = subprocess.run(
                     ["hyprctl", "eval", eval_cmd],
                     capture_output=True,
                     text=True,
                     timeout=1,
                 )
-            except Exception:
-                pass
-        record_adapter("hyprland", True, str((palette or {}).get("id", "")), palette)
+                if res.returncode == 0:
+                    reload_step = "reload_requested"
+                else:
+                    warnings.append("hyprctl eval retornou erro ao atualizar sessão ao vivo.")
+            except Exception as exc:
+                warnings.append(f"Falha ao executar hyprctl eval: {exc}")
+
+        status = "reload_requested" if reload_step == "reload_requested" else ("partial" if warnings else "configured")
+        record_adapter("hyprland", True, tid, palette, details=make_adapter_status(
+            "hyprland", available=True, status=status,
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": reload_step},
+            warnings=warnings,
+        ))
         return True
-    except Exception:
-        record_adapter("hyprland", False, str((palette or {}).get("id", "")))
+    except Exception as exc:
+        record_adapter("hyprland", False, tid, details=make_adapter_status(
+            "hyprland", available=True, status="failed", error=f"Falha ao sincronizar Hyprland: {exc}",
+        ))
         return False
 
 
@@ -2241,7 +2306,13 @@ def sync_mango_theme(palette: dict | None = None, config_path: Path | None = Non
     active_text = str(colors.get("onPrimary") or _readable_on(accent)).lower()
     path = config_path if config_path is not None else MANGO_CONFIG_PATH
     if not all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in (accent, surface, foreground, active_text)):
-        record_adapter("mango", False, tid, palette)
+        record_adapter("mango", False, tid, palette, details=make_adapter_status("mango", available=path.is_file(), status="failed", error="Paleta inválida para MangoWC."))
+        return False
+    safe, sym_err = check_safe_destination(path, allow_missing=False)
+    if not safe:
+        record_adapter("mango", False, tid, details=make_adapter_status(
+            "mango", available=False, status="conflict" if path.is_symlink() else "available_unconfigured", error=sym_err,
+        ))
         return False
 
     values = {
@@ -2253,26 +2324,49 @@ def sync_mango_theme(palette: dict | None = None, config_path: Path | None = Non
     }
     try:
         content = path.read_text(encoding="utf-8")
+        orig_values: dict[str, str] = {}
         for key, value in values.items():
-            pattern = re.compile(r"^[ \t]*" + re.escape(key) + r"[ \t]*=.*$", re.MULTILINE)
+            pattern = re.compile(r"^[ \t]*" + re.escape(key) + r"[ \t]*=[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+            m = pattern.search(content)
+            if not m:
+                raise ValueError(f"Mango setting not found: {key}")
+            orig_values[key] = m.group(1).strip()
             content, count = pattern.subn(f"{key}={value}", content, count=1)
             if count != 1:
                 raise ValueError(f"Mango setting not found: {key}")
-        temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(content, encoding="utf-8")
-        temp.replace(path)
+        atomic_write_text(path, content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "mango",
+            path,
+            operation="modify_keys",
+            original_existed=True,
+            original_values=orig_values,
+            applied_values=values,
+            managed_keys=list(values.keys()),
+        )
+        warnings: list[str] = []
+        reload_step = "unverified"
         if is_mango_session() and shutil.which("mmsg"):
             try:
-                subprocess.run(
+                res = subprocess.run(
                     ["mmsg", "dispatch", "reload_config"],
                     capture_output=True, text=True, timeout=3,
                 )
-            except Exception:
-                pass
-        record_adapter("mango", True, tid, palette)
+                if res.returncode == 0:
+                    reload_step = "reload_requested"
+                else:
+                    warnings.append("mmsg dispatch reload_config falhou.")
+            except Exception as exc:
+                warnings.append(f"Falha ao executar mmsg: {exc}")
+        record_adapter("mango", True, tid, palette, details=make_adapter_status(
+            "mango", available=True, status="reload_requested" if reload_step == "reload_requested" else ("partial" if warnings else "configured"),
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": reload_step},
+            warnings=warnings,
+        ))
         return True
-    except (OSError, ValueError):
-        record_adapter("mango", False, tid, palette)
+    except (OSError, ValueError) as exc:
+        record_adapter("mango", False, tid, palette, details=make_adapter_status("mango", available=path.is_file(), status="failed", error=f"Falha ao atualizar MangoWC: {exc}"))
         return False
 
 
@@ -2280,12 +2374,19 @@ def sync_hyprlock_theme(palette: dict | None = None, cache_dir: Path | None = No
     """
     Gera ~/.cache/hypr/hyprlock_colors.conf com variáveis de cor para o hyprlock.
     """
+    tid = str((palette or {}).get("id", ""))
     if not palette or "colors" not in palette:
+        record_adapter("hyprlock", False, tid, details=make_adapter_status("hyprlock", status="failed", error="Paleta inválida para Hyprlock."))
         return False
     try:
         target_dir = cache_dir if cache_dir is not None else HYPRLOCK_COLORS_CONF.parent
-        target_dir.mkdir(parents=True, exist_ok=True)
         target_file = target_dir / "hyprlock_colors.conf"
+        allowed, orig_existed, perm_err = check_standalone_write_permission(
+            STATE_DIR, "hyprlock", target_file
+        )
+        if not allowed:
+            record_adapter("hyprlock", False, tid, details=make_adapter_status("hyprlock", available=True, status="conflict", error=perm_err))
+            return False
 
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
@@ -2298,7 +2399,7 @@ def sync_hyprlock_theme(palette: dict | None = None, cache_dir: Path | None = No
         red = colors.get("red", "#f38ba8")
 
         conf_content = (
-            "# Generated by Quickshell Theme Manager\n"
+            "# Generated by Lume Shell Theme Manager\n"
             f"$accent = {to_hyprlang_rgba(accent, 0.60)}\n"
             f"$surface = {to_hyprlang_rgba(surface, 0.90)}\n"
             f"$lockSurface = {to_hyprlang_rgba(lock_surface, 0.68)}\n"
@@ -2309,13 +2410,22 @@ def sync_hyprlock_theme(palette: dict | None = None, cache_dir: Path | None = No
             f"$fail = {to_hyprlang_rgba(red, 1.00)}\n"
         )
 
-        tmp = target_file.with_suffix(".tmp")
-        tmp.write_text(conf_content, encoding="utf-8")
-        tmp.replace(target_file)
-        record_adapter("hyprlock", True, str((palette or {}).get("id", "")), palette)
+        atomic_write_text(target_file, conf_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "hyprlock",
+            target_file,
+            operation="create_file",
+            original_existed=orig_existed,
+            content_hash=sha256_text(conf_content),
+        )
+        record_adapter("hyprlock", True, tid, palette, details=make_adapter_status(
+            "hyprlock", available=True, status="configured",
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},
+        ))
         return True
-    except Exception:
-        record_adapter("hyprlock", False, str((palette or {}).get("id", "")))
+    except Exception as exc:
+        record_adapter("hyprlock", False, tid, details=make_adapter_status("hyprlock", available=True, status="failed", error=f"Falha ao sincronizar Hyprlock: {exc}"))
         return False
 
 
@@ -2342,14 +2452,18 @@ def sync_labwc_theme(palette: dict | None = None, config_home: Path | None = Non
     """
     tid = str((palette or {}).get("id", ""))
     if not palette or "colors" not in palette:
-        record_adapter("labwc", False, tid)
+        record_adapter("labwc", False, tid, details=make_adapter_status("labwc", status="failed", error="Paleta inválida para labwc."))
         return False
     try:
         base = config_home if config_home is not None else Path(
             os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        target_dir = base / "labwc"
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_file = target_dir / "themerc-override"
+        target_file = base / "labwc" / "themerc-override"
+        allowed, orig_existed, perm_err = check_standalone_write_permission(
+            STATE_DIR, "labwc", target_file
+        )
+        if not allowed:
+            record_adapter("labwc", False, tid, details=make_adapter_status("labwc", available=True, status="conflict", error=perm_err))
+            return False
 
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
@@ -2398,18 +2512,34 @@ def sync_labwc_theme(palette: dict | None = None, config_home: Path | None = Non
             f"snapping.overlay.edge.border.color: {accent}\n"
         )
 
-        tmp = target_file.with_suffix(".tmp")
-        tmp.write_text(override_content, encoding="utf-8")
-        tmp.replace(target_file)
-        # Melhor esforço: falha no reload ao vivo não invalida a escrita.
-        try:
-            reconfigure_labwc()
-        except Exception:
-            pass
-        record_adapter("labwc", True, tid, palette)
+        atomic_write_text(target_file, override_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "labwc",
+            target_file,
+            operation="create_file",
+            original_existed=orig_existed,
+            content_hash=sha256_text(override_content),
+        )
+        warnings: list[str] = []
+        reload_step = "unverified"
+        if os.environ.get("LABWC_PID"):
+            if reconfigure_labwc():
+                reload_step = "reload_requested"
+            else:
+                warnings.append("labwc --reconfigure falhou; verifique a sessão ativa.")
+        record_adapter("labwc", True, tid, palette, details=make_adapter_status(
+            "labwc",
+            available=True,
+            status="reload_requested" if reload_step == "reload_requested" else ("partial" if warnings else "configured"),
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": reload_step},
+            warnings=warnings,
+        ))
         return True
-    except Exception:
-        record_adapter("labwc", False, tid)
+    except Exception as exc:
+        record_adapter("labwc", False, tid, details=make_adapter_status(
+            "labwc", available=True, status="failed", error=f"Falha ao sincronizar labwc: {exc}",
+        ))
         return False
 
 
@@ -2475,19 +2605,45 @@ def _write_gtk_version_settings_ini(version: str, gtk_theme: str, dark: bool,
     base = config_home if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     ini = base / version / "settings.ini"
+    aid = "gtk3" if version == "gtk-3.0" else "gtk4"
+    safe, _ = check_safe_destination(ini, allow_missing=True)
+    if not safe:
+        return False
     try:
-        ini.parent.mkdir(parents=True, exist_ok=True)
-        cfg = configparser.ConfigParser()
-        if ini.is_file():
-            cfg.read(ini, encoding="utf-8")
-        if not cfg.has_section("Settings"):
-            cfg.add_section("Settings")
-        cfg.set("Settings", "gtk-theme-name", gtk_theme)
-        cfg.set("Settings", "gtk-application-prefer-dark-theme", "1" if dark else "0")
-        tmp = ini.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            cfg.write(f)
-        tmp.replace(ini)
+        orig_existed = ini.is_file()
+        existing = ini.read_text(encoding="utf-8") if orig_existed else ""
+        if existing.strip():
+            # Reject syntactically broken INI files honestly instead of appending over corruption.
+            parser = configparser.ConfigParser()
+            parser.read_string(existing)
+        prev_theme = _read_ini_key_raw(existing, "Settings", "gtk-theme-name")
+        prev_dark = _read_ini_key_raw(existing, "Settings", "gtk-application-prefer-dark-theme")
+        dark_val = "1" if dark else "0"
+        updated = update_ini_section_keys_preserving(
+            existing,
+            "Settings",
+            {
+                "gtk-theme-name": gtk_theme,
+                "gtk-application-prefer-dark-theme": dark_val,
+            },
+        )
+        atomic_write_text(ini, updated, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            aid,
+            ini,
+            operation="modify_keys",
+            original_existed=orig_existed,
+            original_values={
+                "gtk-theme-name": prev_theme,
+                "gtk-application-prefer-dark-theme": prev_dark,
+            },
+            applied_values={
+                "gtk-theme-name": gtk_theme,
+                "gtk-application-prefer-dark-theme": dark_val,
+            },
+            managed_keys=["gtk-theme-name", "gtk-application-prefer-dark-theme"],
+        )
         return True
     except Exception:
         return False
@@ -2521,120 +2677,6 @@ def _chameleon_gtk_css(c: dict) -> str:
     return stylesheet
 
 
-def _chameleon_derived(c: dict) -> dict:
-    bg = c.get("backgroundOpaque", "#1e1e2e")
-    surf = c.get("surface", "#313244")
-    hover = c.get("surfaceHover", "#45475a")
-    fg = c.get("foreground", "#cdd6f4")
-    dim = c.get("offWhite", "#bac2de")
-    grey = c.get("grey", "#585b70")
-    acc = c.get("accent", "#89b4fa")
-    red = c.get("red", "#f38ba8")
-    green = c.get("green", "#a6e3a1")
-    yellow = c.get("yellow", "#f9e2af")
-    blue = c.get("blue", "#89b4fa")
-    pink = c.get("pink", "#f5c2e7")
-    cyan = c.get("cyan", "#94e2d5")
-    orange = c.get("orange", "#fab387")
-    return {
-        "bg": bg, "mantle": darken_hex(bg, 0.035), "crust": darken_hex(bg, 0.07),
-        "surface": surf, "surface_hover": hover,
-        "surface_bright": brighten_hex(hover, 0.06),
-        "fg": fg, "dim": dim, "grey": grey,
-        "grey_light": brighten_hex(grey, 0.12),
-        "acc": acc, "red": red, "green": green, "yellow": yellow,
-        "blue": blue, "pink": pink, "cyan": cyan, "orange": orange,
-        "red_dark": darken_hex(red, 0.08), "green_dark": darken_hex(green, 0.08),
-        "yellow_dark": darken_hex(yellow, 0.08),
-        "blue_light": brighten_hex(blue, 0.08),
-    }
-
-
-def _chameleon_for_template_hex(hx: str, d: dict) -> str | None:
-    """Map a Catppuccin Mocha hex to the chameleon equivalent by role,
-    falling back to nearest-hue semantic for one-off shades."""
-    h = hx.lower()
-    explicit = {
-        "#1e1e2e": d["bg"], "#181825": d["mantle"], "#11111b": d["crust"],
-        "#14141f": d["mantle"], "#0b0b12": d["crust"], "#0a0a0f": d["crust"],
-        "#060609": "#000000",
-        "#313244": d["surface"], "#393947": d["surface_hover"],
-        "#45475a": d["surface_hover"], "#585b70": d["surface_bright"],
-        "#282938": d["surface"], "#242434": d["surface"],
-        "#292936": d["surface"], "#333342": d["surface_hover"],
-        "#34343f": d["surface_hover"], "#35353d": d["surface_hover"],
-        "#3d3e4c": d["surface_hover"], "#3e3e5f": d["surface_hover"],
-        "#444556": d["surface_hover"], "#4d4d54": d["surface_hover"],
-        "#5d5d6a": d["grey"],
-        "#cdd6f4": d["fg"], "#eff1f5": d["fg"],
-        "#bac2de": d["dim"], "#a6adc8": d["dim"], "#b0b2b9": d["grey"],
-        "#9399b2": d["grey_light"], "#7f849c": d["grey"],
-        "#6c7086": d["grey"], "#8c7189": d["grey"],
-        "#9f9792": d["grey"], "#7b736e": d["grey"], "#605955": d["grey"],
-        "#574f4a": d["grey"], "#474341": d["grey"], "#463e39": d["grey"],
-        "#403c3a": d["grey"], "#393634": d["grey"], "#342c27": d["grey"],
-        "#33302f": d["grey"], "#2b2928": d["grey"],
-        "#f5c2e7": d["acc"], "#cba6f7": d["acc"],
-        "#f38ba8": d["red"], "#ed547e": d["red_dark"],
-        "#fab387": d["orange"], "#f9e2af": d["yellow"],
-        "#f5cd76": d["yellow_dark"], "#a6e3a1": d["green"],
-        "#79d572": d["green_dark"], "#94e2d5": d["cyan"],
-        "#89dceb": d["cyan"], "#89b4fa": d["blue"],
-        "#74c7ec": d["blue"], "#b4befe": d["blue_light"],
-    }
-    if h in explicit:
-        return explicit[h]
-    try:
-        r, g, b = hex_to_rgb(h)
-        hh, _, ss = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-        if ss < 0.15:
-            return None
-        deg = hh * 360.0
-        if deg < 15 or deg >= 345:
-            return d["red"]
-        if deg < 45:
-            return d["orange"]
-        if deg < 70:
-            return d["yellow"]
-        if deg < 160:
-            return d["green"]
-        if deg < 195:
-            return d["cyan"]
-        if deg < 250:
-            return d["blue"]
-        return d["pink"]
-    except Exception:
-        return None
-
-
-def _recolor_css_template(css: str, d: dict) -> str:
-    def sub_hex(m):
-        mapped = _chameleon_for_template_hex(m.group(0), d)
-        return mapped if mapped else m.group(0)
-
-    css = re.sub(r"#[0-9a-fA-F]{6}\b", sub_hex, css)
-
-    rgb_map = {
-        (239, 241, 245): hex_to_rgb(d["fg"]),
-        (17, 17, 27): hex_to_rgb(d["crust"]),
-        (30, 30, 46): hex_to_rgb(d["bg"]),
-        (49, 50, 68): hex_to_rgb(d["surface"]),
-        (11, 11, 18): hex_to_rgb(d["crust"]),
-        (245, 194, 231): hex_to_rgb(d["acc"]),
-        (243, 139, 168): hex_to_rgb(d["red"]),
-    }
-
-    def sub_rgba(m):
-        key = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        alpha = m.group(4).strip()
-        if key in rgb_map:
-            r, g, b = rgb_map[key]
-            return f"rgba({r}, {g}, {b}, {alpha})"
-        return m.group(0)
-
-    return re.sub(r"rgba\((\d+),\s*(\d+),\s*(\d+),([^)]*)\)", sub_rgba, css)
-
-
 def _find_gtk_template(explicit_template: Path | None = None) -> Path | None:
     """Return an explicitly supplied non-generated GTK template, never arbitrary host themes."""
     if explicit_template is not None:
@@ -2649,23 +2691,28 @@ def _find_gtk_template(explicit_template: Path | None = None) -> Path | None:
     return None
 
 
-def _recolor_svg_text(text: str, d: dict) -> str:
-    def sub(m):
-        mapped = _chameleon_for_template_hex(m.group(0), d)
-        return mapped if mapped else m.group(0)
-
-    return re.sub(r"#[0-9a-fA-F]{6}\b", sub, text)
-
-
 def generate_gtk_chameleon_theme(palette: dict | None = None,
                                  themes_dir: Path | None = None,
                                  name: str = "chameleon",
                                  template_dir: Path | None = None) -> Path:
-    """Generate a GTK 3+4 theme deterministically from Lume's template or an explicit input."""
+    """Generate a GTK 3+4 theme deterministically without destroying unrelated user assets."""
     p = palette or get_chameleon_palette(read_current_theme_id())
     c = p.get("colors", {})
     t_dir = _resolve_gtk_themes_dir(themes_dir)
     theme_dir = t_dir / name
+    safe, sym_err = check_safe_destination(theme_dir, allow_missing=True)
+    if not safe:
+        raise UnsafeDestinationError(sym_err or f"Destino GTK '{theme_dir}' inseguro.")
+
+    prev_rec = get_ownership_record(STATE_DIR, "gtk", theme_dir)
+    orig_existed = theme_dir.exists()
+    if orig_existed and prev_rec is None:
+        idx_txt = _read_text_safe(theme_dir / "index.theme")
+        if not has_explicit_lume_marker(idx_txt):
+            raise UnsafeDestinationError(
+                f"Diretório de tema GTK existente '{theme_dir}' não pertence ao Lume e foi preservado."
+            )
+
     template = _find_gtk_template(template_dir)
     if template is not None and (
         _is_lume_generated_gtk_theme(template.name)
@@ -2673,9 +2720,13 @@ def generate_gtk_chameleon_theme(palette: dict | None = None,
     ):
         template = None
 
+    managed_files: dict[str, str] = {}
+    prev_files: dict[str, str] = dict((prev_rec or {}).get("managedFiles") or {})
+
     for version in ("gtk-3.0", "gtk-4.0"):
         vdir = theme_dir / version
         vdir.mkdir(parents=True, exist_ok=True)
+        desired_svgs: set[str] = set()
         if template is not None:
             src = template / version / "gtk.css"
             try:
@@ -2686,27 +2737,40 @@ def generate_gtk_chameleon_theme(palette: dict | None = None,
             asrc = template / version / "assets"
             adst = vdir / "assets"
             if asrc.is_dir():
-                if adst.is_dir():
-                    shutil.rmtree(adst, ignore_errors=True)
-                try:
-                    adst.mkdir(parents=True, exist_ok=True)
-                    for svg in sorted(asrc.glob("*.svg")):
-                        try:
-                            adst.joinpath(svg.name).write_text(
-                                _recolor_svg_text(
-                                    svg.read_text(encoding="utf-8"),
-                                    _chameleon_derived(c)),
-                                encoding="utf-8")
-                        except OSError:
-                            pass
-                except OSError:
-                    pass
+                adst.mkdir(parents=True, exist_ok=True)
+                for svg in sorted(asrc.glob("*.svg")):
+                    desired_svgs.add(svg.name)
+                    dst_svg = adst / svg.name
+                    if dst_svg.is_symlink():
+                        continue
+                    rel_svg = f"{version}/assets/{svg.name}"
+                    if dst_svg.exists():
+                        prev_h = prev_files.get(rel_svg)
+                        if prev_h and sha256_file(dst_svg) != prev_h:
+                            continue
+                    svg_txt = _recolor_svg_text(
+                        svg.read_text(encoding="utf-8"),
+                        _chameleon_derived(c),
+                    )
+                    atomic_write_text(dst_svg, svg_txt, reject_symlink=True)
+                    managed_files[rel_svg] = sha256_text(svg_txt)
+                # Remove only stale SVGs previously generated by Lume if unmodified.
+                for old_rel, old_hash in prev_files.items():
+                    prefix = f"{version}/assets/"
+                    if old_rel.startswith(prefix):
+                        old_name = old_rel[len(prefix):]
+                        if old_name not in desired_svgs:
+                            old_p = theme_dir / old_rel
+                            if old_p.is_file() and not old_p.is_symlink() and sha256_file(old_p) == old_hash:
+                                old_p.unlink()
         else:
             css = _chameleon_gtk_css(c)
+
         for css_filename in ("gtk.css", "gtk-dark.css"):
-            tmp = vdir / (css_filename + ".tmp")
-            tmp.write_text(css, encoding="utf-8")
-            tmp.replace(vdir / css_filename)
+            dst_css = vdir / css_filename
+            atomic_write_text(dst_css, css, reject_symlink=True)
+            managed_files[f"{version}/{css_filename}"] = sha256_text(css)
+
     index = (
         "[Desktop Entry]\n"
         "Type=X-GNOME-Metatheme\n"
@@ -2717,103 +2781,17 @@ def generate_gtk_chameleon_theme(palette: dict | None = None,
         "[X-GNOME-Metatheme]\n"
         f"GtkTheme={name}\n"
     )
-    tmp = theme_dir / "index.theme.tmp"
-    tmp.write_text(index, encoding="utf-8")
-    tmp.replace(theme_dir / "index.theme")
+    atomic_write_text(theme_dir / "index.theme", index, reject_symlink=True)
+    managed_files["index.theme"] = sha256_text(index)
+    save_ownership_record(
+        STATE_DIR,
+        "gtk",
+        theme_dir,
+        operation="manage_dir",
+        original_existed=False if prev_rec is None else bool(prev_rec.get("originalExisted", False)),
+        managed_files=managed_files,
+    )
     return theme_dir
-
-
-def _relative_luminance(hex_str: str) -> float:
-    r, g, b = hex_to_rgb(hex_str)
-    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
-
-
-def _accent_color_name(hex_str: str) -> str:
-    """Closest org.gnome.desktop.interface accent-color for a hex accent."""
-    try:
-        r, g, b = hex_to_rgb(hex_str)
-        h, _, s = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-        if s < 0.18:
-            return "slate"
-        deg = h * 360.0
-        if deg < 15 or deg >= 340:
-            return "red"
-        if deg < 45:
-            return "orange"
-        if deg < 70:
-            return "yellow"
-        if deg < 160:
-            return "green"
-        if deg < 190:
-            return "teal"
-        if deg < 250:
-            return "blue"
-        if deg < 290:
-            return "purple"
-        return "pink"
-    except Exception:
-        return "blue"
-
-
-def _readable_contrast_on(hex_str: str) -> str:
-    return "#1e1e2e" if _relative_luminance(hex_str) > 0.55 else "#ffffff"
-
-
-def libadwaita_recolor_css(theme_dict: dict | None) -> str:
-    """Dedicated libadwaita CSS palette file contents without clobbering user gtk.css."""
-    c = (theme_dict or {}).get("colors", {})
-    bg = c.get("backgroundOpaque", "#1e1e2e")
-    fg = c.get("foreground", "#cdd6f4")
-    surf = c.get("surface", "#313244")
-    hover = c.get("surfaceHover", "#45475a")
-    mantle = darken_hex(bg, 0.035)
-    # Large flat libadwaita areas desaturated toward neutral (bar-like);
-    # accent and semantic colors keep full saturation.
-    surf_n = desaturate_hex(surf)
-    hover_n = desaturate_hex(hover)
-    mantle_n = desaturate_hex(mantle)
-    dim = c.get("offWhite", "#bac2de")
-    acc = c.get("accent", "#89b4fa")
-    red = c.get("red", "#f38ba8")
-    green = c.get("green", "#a6e3a1")
-    yellow = c.get("yellow", "#f9e2af")
-    acc_fg = _readable_contrast_on(acc)
-    err_fg = _readable_contrast_on(red)
-    suc_fg = _readable_contrast_on(green)
-    wrn_fg = _readable_contrast_on(yellow)
-    return f"""/* Generated by Lume Shell Theme Manager: libadwaita recoloring. */
-@define-color window_bg_color {bg};
-@define-color window_fg_color {fg};
-@define-color view_bg_color {surf_n};
-@define-color view_fg_color {fg};
-@define-color headerbar_bg_color {mantle_n};
-@define-color headerbar_fg_color {fg};
-@define-color headerbar_border_color {hover_n};
-@define-color headerbar_backdrop_color {bg};
-@define-color card_bg_color {surf_n};
-@define-color card_fg_color {fg};
-@define-color dialog_bg_color {surf_n};
-@define-color dialog_fg_color {fg};
-@define-color popover_bg_color {surf_n};
-@define-color popover_fg_color {fg};
-@define-color thumbnail_bg_color {hover_n};
-@define-color thumbnail_fg_color {dim};
-@define-color accent_bg_color {acc};
-@define-color accent_fg_color {acc_fg};
-@define-color accent_color {acc};
-@define-color destructive_bg_color {red};
-@define-color destructive_fg_color {err_fg};
-@define-color destructive_color {red};
-@define-color success_bg_color {green};
-@define-color success_fg_color {suc_fg};
-@define-color success_color {green};
-@define-color warning_bg_color {yellow};
-@define-color warning_fg_color {wrn_fg};
-@define-color warning_color {yellow};
-@define-color error_bg_color {red};
-@define-color error_fg_color {err_fg};
-@define-color error_color {red};
-"""
 
 
 def _strip_gtk4_managed_block(content: str) -> str:
@@ -2838,16 +2816,29 @@ def _write_libadwaita_css(theme_dict: dict | None,
         '@import url("lume-libadwaita.css");',
         GTK4_MANAGED_END,
     ))
+    allowed, orig_managed_existed, _ = check_standalone_write_permission(
+        STATE_DIR, "libadwaita", managed_css
+    )
+    if not allowed:
+        return False
+    safe_entry, _ = check_safe_destination(entry_css, allow_missing=True)
+    if not safe_entry:
+        return False
     try:
-        gtk4_dir.mkdir(parents=True, exist_ok=True)
-        tmp_managed = managed_css.with_suffix(".css.tmp")
-        tmp_managed.write_text(libadwaita_recolor_css(theme_dict), encoding="utf-8")
-        tmp_managed.replace(managed_css)
+        css_content = libadwaita_recolor_css(theme_dict)
+        atomic_write_text(managed_css, css_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "libadwaita",
+            managed_css,
+            operation="create_file",
+            original_existed=orig_managed_existed,
+            content_hash=sha256_text(css_content),
+        )
 
+        orig_entry_existed = entry_css.is_file()
         existing = _read_text_safe(entry_css)
         if existing and "Generated by Quickshell Theme Manager: libadwaita recoloring." in existing:
-            # Migrate old wholesale Quickshell libadwaita file into the clean managed block
-            # while keeping any trailing user overrides if added.
             existing = re.sub(
                 r"/\* Generated by Quickshell Theme Manager: libadwaita recoloring\. \*/(?:\s*@define-color\s+\S+\s+[^;]+;\s*)*",
                 "",
@@ -2858,67 +2849,147 @@ def _write_libadwaita_css(theme_dict: dict | None,
         remainder = _strip_gtk4_managed_block(existing)
         new_entry = (remainder + "\n\n" + managed_block + "\n") if remainder else (managed_block + "\n")
         if new_entry != existing:
-            tmp_entry = entry_css.with_suffix(".css.tmp")
-            tmp_entry.write_text(new_entry, encoding="utf-8")
-            tmp_entry.replace(entry_css)
+            atomic_write_text(entry_css, new_entry, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "libadwaita",
+            entry_css,
+            operation="managed_block",
+            original_existed=orig_entry_existed,
+            managed_block={"begin": GTK4_MANAGED_BEGIN, "end": GTK4_MANAGED_END},
+        )
         return True
     except Exception:
         return False
 
 
-def restore_gtk_managed_config(config_home: Path | None = None) -> dict:
-    """Safely remove Lume-owned GTK4 import blocks and Lume-owned INI entries only."""
+def restore_gtk_managed_config(
+    config_home: Path | None = None,
+    themes_dir: Path | None = None,
+    targets: set[str] | None = None,
+) -> dict:
+    """Safely remove ONLY verified Lume-owned GTK4 blocks/files and restore Lume-owned INI entries."""
     base = config_home if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    selected = set(targets) if targets is not None else {"gtk3", "gtk4", "libadwaita"}
     removed_managed_css = False
     cleaned_gtk4_entry = False
     restored_ini: list[str] = []
+    restored: list[str] = []
+    preserved: list[str] = []
+    conflicts: list[str] = []
+    errors: list[str] = []
 
-    managed_css = base / "gtk-4.0" / "lume-libadwaita.css"
-    entry_css = base / "gtk-4.0" / "gtk.css"
-    try:
-        if managed_css.is_file():
-            managed_css.unlink()
+    if "libadwaita" in selected:
+        managed_css = base / "gtk-4.0" / "lume-libadwaita.css"
+        entry_css = base / "gtk-4.0" / "gtk.css"
+        outcome, detail = remove_managed_file_safely(STATE_DIR, "libadwaita", managed_css)
+        if outcome == "removed":
             removed_managed_css = True
-        if entry_css.is_file():
-            existing = _read_text_safe(entry_css)
-            stripped = _strip_gtk4_managed_block(existing)
-            if stripped != existing.strip():
-                if stripped:
-                    tmp = entry_css.with_suffix(".css.tmp")
-                    tmp.write_text(stripped + "\n", encoding="utf-8")
-                    tmp.replace(entry_css)
-                else:
-                    entry_css.unlink()
-                cleaned_gtk4_entry = True
-    except Exception:
-        pass
+            restored.append(detail)
+        elif outcome == "conflict":
+            conflicts.append(detail)
+            preserved.append(str(managed_css))
+        elif outcome == "failed":
+            errors.append(detail)
 
-    for version in ("gtk-3.0", "gtk-4.0"):
-        ini = base / version / "settings.ini"
-        if not ini.is_file():
+        if entry_css.is_symlink():
+            conflicts.append(f"'{entry_css}' é um symlink inesperado.")
+        elif entry_css.is_file():
+            entry_rec = get_ownership_record(STATE_DIR, "libadwaita", entry_css)
+            try:
+                existing = entry_css.read_text(encoding="utf-8")
+                stripped = _strip_gtk4_managed_block(existing)
+                if stripped != existing.strip():
+                    if stripped:
+                        atomic_write_text(entry_css, stripped + "\n", reject_symlink=True)
+                        preserved.append(str(entry_css))
+                    elif entry_rec is None or not entry_rec.get("originalExisted", False):
+                        entry_css.unlink()
+                    else:
+                        atomic_write_text(entry_css, "", reject_symlink=True)
+                    cleaned_gtk4_entry = True
+                    restored.append(f"{entry_css} (managed block)")
+                    remove_ownership_record(STATE_DIR, "libadwaita", entry_css)
+            except OSError as exc:
+                errors.append(f"Falha ao restaurar '{entry_css}': {exc}")
+
+    gtk_themes_to_check: set[str] = set()
+    for sub, aid in (("gtk-3.0", "gtk3"), ("gtk-4.0", "gtk4")):
+        if aid not in selected:
             continue
-        try:
-            cfg = configparser.ConfigParser()
-            cfg.read(ini, encoding="utf-8")
-            if cfg.has_section("Settings"):
-                cur_theme = cfg.get("Settings", "gtk-theme-name", fallback="").strip()
-                if _is_lume_generated_gtk_theme(cur_theme):
-                    cfg.remove_option("Settings", "gtk-theme-name")
-                    cfg.remove_option("Settings", "gtk-application-prefer-dark-theme")
-                    tmp = ini.with_suffix(".tmp")
-                    with tmp.open("w", encoding="utf-8") as f:
-                        cfg.write(f)
-                    tmp.replace(ini)
-                    restored_ini.append(version)
-        except Exception:
-            pass
+        ini = base / sub / "settings.ini"
+        if ini.is_symlink():
+            conflicts.append(f"'{ini}' é um symlink inesperado.")
+            continue
+        if ini.is_file():
+            rec = get_ownership_record(STATE_DIR, aid, ini)
+            try:
+                content = ini.read_text(encoding="utf-8")
+                cur_theme = (_read_ini_key_raw(content, "Settings", "gtk-theme-name") or "").strip()
+                applied = (rec or {}).get("appliedValues") or {}
+                applied_theme = str(applied.get("gtk-theme-name", "")).strip()
+                matches_lume = (
+                    (bool(applied_theme) and cur_theme == applied_theme)
+                    or (not applied_theme and _is_lume_generated_gtk_theme(cur_theme))
+                )
+                if cur_theme and _is_lume_generated_gtk_theme(cur_theme):
+                    gtk_themes_to_check.add(cur_theme)
+                if applied_theme and _is_lume_generated_gtk_theme(applied_theme):
+                    gtk_themes_to_check.add(applied_theme)
+                if matches_lume:
+                    orig = (rec or {}).get("originalValues") or {}
+                    updated = update_ini_section_keys_preserving(
+                        content,
+                        "Settings",
+                        {
+                            "gtk-theme-name": orig.get("gtk-theme-name"),
+                            "gtk-application-prefer-dark-theme": orig.get("gtk-application-prefer-dark-theme"),
+                        },
+                    )
+                    atomic_write_text(ini, updated, reject_symlink=True)
+                    restored_ini.append(sub)
+                    restored.append(str(ini))
+                    preserved.append("Preferências de fonte, ícones e demais seções preservadas.")
+                    remove_ownership_record(STATE_DIR, aid, ini)
+                elif cur_theme:
+                    preserved.append(f"Tema GTK atual em '{ini}' ({cur_theme}) não pertence ao Lume; preservado.")
+            except OSError as exc:
+                errors.append(f"Falha ao restaurar '{ini}': {exc}")
 
+    # Prune verified generated GTK theme files cleanly ONLY for restored theme directories.
+    if selected & {"gtk3", "gtk4"}:
+        t_root = _resolve_gtk_themes_dir(themes_dir)
+        store = read_ownership_store(STATE_DIR)
+        candidate_dirs: set[Path] = set()
+        for rec in store["records"].values():
+            if rec.get("adapter") == "gtk":
+                candidate_dirs.add(Path(str(rec.get("destination", ""))))
+        for tname in gtk_themes_to_check:
+            candidate_dirs.add(t_root / tname)
+        for tdir in sorted(candidate_dirs):
+            if not tdir.exists() and not tdir.is_symlink():
+                continue
+            outcome, r_files, p_files, c_msgs = prune_managed_directory_safely(
+                STATE_DIR, "gtk", tdir, legacy_marker_files=("index.theme",)
+            )
+            restored.extend(r_files)
+            preserved.extend(p_files)
+            if outcome == "failed":
+                errors.extend(c_msgs)
+            elif outcome in ("conflict", "partial"):
+                conflicts.extend(c_msgs)
+
+    ok = (len(errors) == 0) and (len(conflicts) == 0)
     return {
-        "ok": True,
+        "ok": ok,
         "removed_libadwaita_css": removed_managed_css,
         "cleaned_gtk4_import": cleaned_gtk4_entry,
         "restored_ini": restored_ini,
+        "restored": restored,
+        "preserved": preserved,
+        "conflicts": conflicts,
+        "errors": errors,
     }
 
 
@@ -3027,11 +3098,15 @@ def generate_btop_chameleon_theme(palette: dict | None = None,
     base = Path(config_home) if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     tdir = base / "btop" / "themes"
+    theme_file = tdir / "chameleon.theme"
+    allowed, orig_existed, _ = check_standalone_write_permission(
+        STATE_DIR, "btop", theme_file
+    )
+    if not allowed:
+        return None
     try:
-        tdir.mkdir(parents=True, exist_ok=True)
-        grad = ("green", green, "yellow", yellow, "red", red)
         lines = [
-            "# Generated by Quickshell Theme Manager: chameleon palette.",
+            "# Generated by Lume Shell Theme Manager: chameleon palette.",
             f'theme_bg="{bg}"',
             f'theme_fg="{fg}"',
             f'title="{fg}"',
@@ -3052,10 +3127,16 @@ def generate_btop_chameleon_theme(palette: dict | None = None,
                     "used", "download", "upload"):
             lines += [f'{box}_start="{green}"', f'{box}_mid="{yellow}"',
                       f'{box}_end="{red}"']
-        theme_file = tdir / "chameleon.theme"
-        tmp = theme_file.with_suffix(".tmp")
-        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        tmp.replace(theme_file)
+        content = "\n".join(lines) + "\n"
+        atomic_write_text(theme_file, content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "btop",
+            theme_file,
+            operation="create_file",
+            original_existed=orig_existed,
+            content_hash=sha256_text(content),
+        )
         return theme_file
     except Exception:
         return None
@@ -3065,19 +3146,32 @@ def _set_btop_theme(theme_name: str, config_home: Path | None = None) -> bool:
     base = Path(config_home) if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     conf = base / "btop" / "btop.conf"
+    safe, _ = check_safe_destination(conf, allow_missing=False)
+    if not safe:
+        return False
     try:
         if not conf.is_file():
             return False
         text = conf.read_text(encoding="utf-8")
+        m_prev = re.search(r'^\s*color_theme\s*=\s*"?([^"\n]+)"?', text, flags=re.MULTILINE)
+        prev_val = m_prev.group(1).strip() if m_prev else None
         if re.search(r'^\s*color_theme\s*=', text, flags=re.MULTILINE):
             text = re.sub(r'^\s*color_theme\s*=.*$',
                           f'color_theme = "{theme_name}"',
                           text, flags=re.MULTILINE, count=1)
         else:
             text = text.rstrip() + f'\ncolor_theme = "{theme_name}"\n'
-        tmp = conf.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        tmp.replace(conf)
+        atomic_write_text(conf, text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "btop",
+            conf,
+            operation="modify_keys",
+            original_existed=True,
+            original_values={"color_theme": prev_val},
+            applied_values={"color_theme": theme_name},
+            managed_keys=["color_theme"],
+        )
         return True
     except Exception:
         return False
@@ -3207,161 +3301,56 @@ def _find_kvantum_template(
     return None
 
 
-def _recolor_kvconfig_text(text: str, d: dict) -> str:
-    def sub8(m):
-        mapped = _chameleon_for_template_hex("#" + m.group(1), d)
-        return (mapped + m.group(2)) if mapped else m.group(0)
-
-    text = re.sub(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})\b", sub8, text)
-
-    def sub6(m):
-        mapped = _chameleon_for_template_hex(m.group(0), d)
-        return mapped if mapped else m.group(0)
-
-    return re.sub(r"#[0-9a-fA-F]{6}\b", sub6, text)
-
-
-def _triplet(hex_str: str) -> str:
-    r, g, b = hex_to_rgb(hex_str)
-    return f"{r}, {g}, {b}"
-
-
-def _readable_on(hex_str: str) -> str:
-    return "#1e1e2e" if _relative_luminance(hex_str) > 0.55 else "#ffffff"
-
-
-def build_breeze_colors(theme_dict: dict | None) -> str:
-    """qt6ct color scheme built from Breeze role structure with
-    chameleon hues (replaces template recoloring)."""
-    c = (theme_dict or {}).get("colors", {})
-    bg = c.get("backgroundOpaque", "#1e1e2e")
-    surf = c.get("surface", "#313244")
-    hover = c.get("surfaceHover", "#45475a")
-    mantle = darken_hex(bg, 0.035)
-    fg = c.get("foreground", "#cdd6f4")
-    dim = c.get("offWhite", "#bac2de")
-    grey = c.get("grey", "#585b70")
-    acc = c.get("accent", "#89b4fa")
-    red = c.get("red", "#f38ba8")
-    green = c.get("green", "#a6e3a1")
-    yellow = c.get("yellow", "#f9e2af")
-    blue = c.get("blue", "#89b4fa")
-    pink = c.get("pink", "#f5c2e7")
-    acc_fg = _readable_on(acc)
-
-    # Mesma lição do libadwaita: grandes áreas planas dessaturadas.
-    surf_n = desaturate_hex(surf)
-    hover_n = desaturate_hex(hover)
-    mantle_n = desaturate_hex(mantle)
-
-    def section(bg_, alt, fg_, dim_, link, neg, neu, pos, dec_f, dec_h):
-        return {
-            "BackgroundAlternate": _triplet(alt),
-            "BackgroundNormal": _triplet(bg_),
-            "DecorationFocus": _triplet(dec_f),
-            "DecorationHover": _triplet(dec_h),
-            "ForegroundActive": _triplet(fg_),
-            "ForegroundInactive": _triplet(dim_),
-            "ForegroundLink": _triplet(link),
-            "ForegroundNegative": _triplet(neg),
-            "ForegroundNeutral": _triplet(neu),
-            "ForegroundNormal": _triplet(fg_),
-            "ForegroundPositive": _triplet(pos),
-            "ForegroundVisited": _triplet(pink),
-        }
-
-    sections = {
-        "Colors:Window": section(bg, surf, fg, dim, blue, red, yellow, green, acc, hover),
-        "Colors:View": section(surf_n, hover_n, fg, dim, blue, red, yellow, green, acc, hover),
-        "Colors:Button": section(surf_n, hover_n, fg, dim, blue, red, yellow, green, acc, hover),
-        "Colors:Selection": section(acc, acc, acc_fg, acc_fg, acc_fg, acc_fg,
-                                    acc_fg, acc_fg, acc, hover),
-        "Colors:Tooltip": section(hover_n, hover_n, fg, dim, blue, red, yellow, green, acc, hover),
-        "Colors:Complementary": section(hover_n, surf_n, fg, dim, blue, red, yellow, green, acc, hover),
-        "Colors:Header": section(mantle_n, mantle_n, fg, dim, blue, red, yellow, green, acc, hover),
-    }
-    out = ["# Generated by Quickshell Theme Manager: breeze roles, chameleon hues.", ""]
-    for name, keys in sections.items():
-        out.append(f"[{name}]")
-        for k, v in keys.items():
-            out.append(f"{k}={v}")
-        out.append("")
-    return "\n".join(out)
-
-
-def _recolor_rgb_triplets(text: str, d: dict) -> str:
-    def sub(m):
-        hx = "#{:02x}{:02x}{:02x}".format(
-            int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        mapped = _chameleon_for_template_hex(hx, d)
-        if not mapped:
-            return m.group(0)
-        r, g, b = hex_to_rgb(mapped)
-        return f"{r}, {g}, {b}"
-
-    return re.sub(r"(\d{1,3}), (\d{1,3}), (\d{1,3})", sub, text)
-
-
-def _flatten_kvantum_tabs(css: str) -> str:
-    """Flat tab style (text + indicator) instead of the inherited
-    raised button frame, closer to the bar pill language."""
-
-    def section(name: str, body: str) -> str:
-        lines = [l for l in body.splitlines() if not l.startswith("frame=")]
-        return f"[{name}]\n" + "\n".join(lines) + "\nframe=false\n"
-
-    def sub_tab(m):
-        return section("Tab", m.group(1))
-
-    return re.sub(r"\[Tab\]\n((?:[^\[]*\n)*?)(?=\[|\Z)", sub_tab, css, count=1)
-
-
-def _build_qt_scheme_text(palette: dict, tid: str = "") -> str:
-    """Build a complete Qt/KDE color scheme deterministically without personal system files."""
-    base_colors = build_breeze_colors(palette)
-    qtengine_full = build_qtengine_colors(palette, tid)
-    if qtengine_full:
-        extras = []
-        keep = False
-        for line in qtengine_full.splitlines(keepends=True):
-            if line.startswith("[ColorEffects:") or line.startswith("[General]") or line.startswith("[KDE]"):
-                keep = True
-            elif line.startswith("["):
-                keep = False
-            if keep:
-                extras.append(line)
-        if extras:
-            return base_colors + "\n" + "".join(extras)
-    return base_colors
-
-
 def _sync_qtct_conf(conf_path: Path, colors_file: Path, scheme_text: str) -> bool:
     """Write qt5ct/qt6ct palette file and select it without overwriting the user's style=."""
     if not conf_path.is_file():
         return False
+    safe_conf, _ = check_safe_destination(conf_path, allow_missing=False)
+    allowed_scheme, orig_scheme_existed, _ = check_standalone_write_permission(
+        STATE_DIR, "qt", colors_file
+    )
+    if not safe_conf or not allowed_scheme:
+        return False
     try:
-        colors_dir = colors_file.parent
-        colors_dir.mkdir(parents=True, exist_ok=True)
-        tmp = colors_file.with_suffix(".tmp")
-        tmp.write_text(scheme_text, encoding="utf-8")
-        tmp.replace(colors_file)
+        atomic_write_text(colors_file, scheme_text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            colors_file,
+            operation="create_file",
+            original_existed=orig_scheme_existed,
+            content_hash=sha256_text(scheme_text),
+        )
 
         text = conf_path.read_text(encoding="utf-8")
-        if re.search(r"^color_scheme_path=", text, flags=re.MULTILINE):
+        m_csp = re.search(r"^[ \t]*color_scheme_path=(.+)$", text, flags=re.MULTILINE)
+        m_cp = re.search(r"^[ \t]*custom_palette=(.+)$", text, flags=re.MULTILINE)
+        prev_csp = m_csp.group(1).strip() if m_csp else None
+        prev_cp = m_cp.group(1).strip() if m_cp else None
+
+        if m_csp:
             text = re.sub(
-                r"^color_scheme_path=.*$",
+                r"^[ \t]*color_scheme_path=.*$",
                 f"color_scheme_path={colors_file}",
                 text, flags=re.MULTILINE, count=1,
             )
         else:
             text = text.rstrip() + f"\ncolor_scheme_path={colors_file}\n"
-        if re.search(r"^custom_palette=", text, flags=re.MULTILINE):
-            text = re.sub(r"^custom_palette=.*$", "custom_palette=true", text, flags=re.MULTILINE, count=1)
+        if m_cp:
+            text = re.sub(r"^[ \t]*custom_palette=.*$", "custom_palette=true", text, flags=re.MULTILINE, count=1)
         else:
             text = text.rstrip() + "\ncustom_palette=true\n"
-        tmp_conf = conf_path.with_suffix(".tmp")
-        tmp_conf.write_text(text, encoding="utf-8")
-        tmp_conf.replace(conf_path)
+        atomic_write_text(conf_path, text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            conf_path,
+            operation="modify_keys",
+            original_existed=True,
+            original_values={"color_scheme_path": prev_csp, "custom_palette": prev_cp},
+            applied_values={"color_scheme_path": str(colors_file), "custom_palette": "true"},
+            managed_keys=["color_scheme_path", "custom_palette"],
+        )
         return True
     except OSError:
         return False
@@ -3383,21 +3372,48 @@ def generate_qt_chameleon_theme(palette: dict | None = None,
     src_cfg = next(template.glob("*.kvconfig"), None) if template else None
     out_dir = None
     if src_cfg is not None:
+        cand_out = kv_base / "chameleon"
+        safe_dir, sym_err = check_safe_destination(cand_out, allow_missing=True)
+        if not safe_dir:
+            raise UnsafeDestinationError(sym_err or f"Destino Kvantum '{cand_out}' inseguro.")
+        prev_rec = get_ownership_record(STATE_DIR, "qt", cand_out)
+        if cand_out.exists() and prev_rec is None:
+            existing_kv = _read_text_safe(cand_out / "chameleon.kvconfig")
+            if not has_explicit_lume_marker(existing_kv):
+                raise UnsafeDestinationError(
+                    f"Tema Kvantum existente '{cand_out}' não pertence ao Lume e foi preservado."
+                )
         try:
-            out_dir = kv_base / "chameleon"
-            out_dir.mkdir(parents=True, exist_ok=True)
+            cand_out.mkdir(parents=True, exist_ok=True)
             css = _recolor_kvconfig_text(src_cfg.read_text(encoding="utf-8"), d)
             css = _flatten_kvantum_tabs(css)
-            tmp = out_dir / "chameleon.kvconfig.tmp"
-            tmp.write_text(css, encoding="utf-8")
-            tmp.replace(out_dir / "chameleon.kvconfig")
-            for svg in template.glob("*.svg"):
-                dst = out_dir / svg.name
-                if not dst.is_file():
-                    try:
-                        shutil.copy2(svg, dst)
-                    except OSError:
-                        pass
+            if not has_explicit_lume_marker(css):
+                css = f"{OMARCHY_HEADER_PREFIX} — kvantum ({tid or 'chameleon'}).\n" + css
+            kv_file = cand_out / "chameleon.kvconfig"
+            atomic_write_text(kv_file, css, reject_symlink=True)
+            managed_files = {"chameleon.kvconfig": sha256_text(css)}
+            prev_files = dict((prev_rec or {}).get("managedFiles") or {})
+            for svg in sorted(template.glob("*.svg")):
+                dst = cand_out / svg.name
+                if dst.is_symlink():
+                    continue
+                if dst.exists():
+                    prev_h = prev_files.get(svg.name)
+                    if prev_h and sha256_file(dst) == prev_h:
+                        managed_files[svg.name] = prev_h
+                    continue
+                svg_bytes = svg.read_bytes()
+                dst.write_bytes(svg_bytes)
+                managed_files[svg.name] = hashlib.sha256(svg_bytes).hexdigest()
+            save_ownership_record(
+                STATE_DIR,
+                "qt",
+                cand_out,
+                operation="manage_dir",
+                original_existed=False if prev_rec is None else bool(prev_rec.get("originalExisted", False)),
+                managed_files=managed_files,
+            )
+            out_dir = cand_out
         except OSError:
             out_dir = None
 
@@ -3412,18 +3428,31 @@ def generate_qt_chameleon_theme(palette: dict | None = None,
 def _set_kvantum_theme(theme_name: str, kvantum_dir: Path | None = None) -> bool:
     base = kvantum_dir if kvantum_dir is not None else KVANTUM_DIR
     conf = base / "kvantum.kvconfig"
+    safe, _ = check_safe_destination(conf, allow_missing=False)
+    if not safe:
+        return False
     try:
         if not conf.is_file():
             return False
         text = conf.read_text(encoding="utf-8")
-        if re.search(r"^theme=", text, flags=re.MULTILINE):
-            text = re.sub(r"^theme=.*$", f"theme={theme_name}",
+        m_prev = re.search(r"^[ \t]*theme=(.+)$", text, flags=re.MULTILINE)
+        prev_val = m_prev.group(1).strip() if m_prev else None
+        if m_prev:
+            text = re.sub(r"^[ \t]*theme=.*$", f"theme={theme_name}",
                           text, flags=re.MULTILINE, count=1)
         else:
             text = text.rstrip() + f"\ntheme={theme_name}\n"
-        tmp = conf.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        tmp.replace(conf)
+        atomic_write_text(conf, text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            conf,
+            operation="modify_keys",
+            original_existed=True,
+            original_values={"theme": prev_val},
+            applied_values={"theme": theme_name},
+            managed_keys=["theme"],
+        )
         return True
     except Exception:
         return False
@@ -3463,18 +3492,29 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
         or qt5_conf.is_file()
     )
     kde_ok = False
+    warnings: list[str] = []
     if has_qt_target and active:
         kde_ok = _sync_kdeglobals(tid, active, kdeglobals_path)
         scheme_text = _build_qt_scheme_text(active, tid)
-        try:
-            cs_dir = _data / "color-schemes"
-            cs_dir.mkdir(parents=True, exist_ok=True)
-            cs_file = cs_dir / "Lume.colors"
-            tmp_cs = cs_file.with_suffix(".tmp")
-            tmp_cs.write_text(scheme_text, encoding="utf-8")
-            tmp_cs.replace(cs_file)
-        except OSError:
-            pass
+        cs_file = _data / "color-schemes" / "Lume.colors"
+        allowed_cs, orig_cs_existed, cs_err = check_standalone_write_permission(
+            STATE_DIR, "qt", cs_file
+        )
+        if allowed_cs:
+            try:
+                atomic_write_text(cs_file, scheme_text, reject_symlink=True)
+                save_ownership_record(
+                    STATE_DIR,
+                    "qt",
+                    cs_file,
+                    operation="create_file",
+                    original_existed=orig_cs_existed,
+                    content_hash=sha256_text(scheme_text),
+                )
+            except OSError as exc:
+                warnings.append(f"Falha ao escrever '{cs_file}': {exc}")
+        elif cs_err:
+            warnings.append(cs_err)
 
     if not qtengine_ok and not kde_ok and kv_template is None \
             and not (kv_base / "kvantum.kvconfig").is_file() \
@@ -3490,7 +3530,13 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
         record_adapter("qt", False, tid, details=empty_details)
         return False
 
-    out = generate_qt_chameleon_theme(palette=active, config_home=_base, kvantum_dir=kv_base)
+    kv_conflict_err: str | None = None
+    out = None
+    try:
+        out = generate_qt_chameleon_theme(palette=active, config_home=_base, kvantum_dir=kv_base)
+    except UnsafeDestinationError as exc:
+        kv_conflict_err = str(exc)
+        warnings.append(kv_conflict_err)
 
     qt6_present = qt6_conf.is_file()
     qt5_present = qt5_conf.is_file()
@@ -3499,10 +3545,9 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
 
     kv_present = (kv_base / "kvantum.kvconfig").is_file()
     kv_ok = False
-    if out is not None:
+    if out is not None and not kv_conflict_err:
         kv_ok = _set_kvantum_theme("chameleon", kvantum_dir=kv_base)
 
-    warnings: list[str] = []
     if env_info["missing_plugins"]:
         warnings.append("Plugins de estilo Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
     warnings.append("Aplicativos Qt já abertos podem exigir reinício para adotar o esquema atualizado.")
@@ -3513,10 +3558,13 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
         ("qtengine", qtengine_conf.is_file(), qtengine_ok),
         ("kvantum", kv_present, kv_ok),
     ):
-        sub_warnings = [w for w in warnings if (sub_name in w or "Qt" in w)]
-        sub_status = "available_unconfigured" if not present else (
-            "failed" if not sub_ok else ("dependency_missing" if any(sub_name in m for m in env_info["missing_plugins"]) else "restart_required")
-        )
+        sub_warnings = [w for w in warnings if (sub_name in w or "Qt" in w or (sub_name == "kvantum" and kv_conflict_err and kv_conflict_err in w))]
+        if sub_name == "kvantum" and kv_conflict_err:
+            sub_status = "conflict"
+        else:
+            sub_status = "available_unconfigured" if not present else (
+                "failed" if not sub_ok else ("dependency_missing" if any(sub_name in m for m in env_info["missing_plugins"]) else "restart_required")
+            )
         sub_details = make_adapter_status(
             sub_name,
             available=present,
@@ -3528,6 +3576,7 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                 "reload": "restart_required" if sub_ok else "unverified",
             },
             warnings=sub_warnings,
+            error=kv_conflict_err if (sub_name == "kvantum" and kv_conflict_err) else None,
         )
         record_adapter(sub_name, sub_ok, tid, active if sub_ok else None, details=sub_details)
 
@@ -3536,11 +3585,13 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
             (qtengine_conf.is_file(), qtengine_ok),
             (qt6_present, qt6_ok),
             (qt5_present, qt5_ok),
-            (kv_present and out is not None, kv_ok),
+            (kv_present and (out is not None or kv_conflict_err is not None), kv_ok),
         ) if present
     ]
     ok = bool(kde_ok or any(configured_checks))
-    if configured_checks and not all(configured_checks):
+    if kv_conflict_err and not any(configured_checks):
+        summary_status = "conflict"
+    elif configured_checks and not all(configured_checks):
         summary_status = "partial"
     elif ok:
         summary_status = "dependency_missing" if env_info["missing_plugins"] else "restart_required"
@@ -3558,14 +3609,14 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
             "reload": "restart_required" if ok else "unverified",
         },
         warnings=warnings,
-        error=None if ok else "Falha ao sincronizar backends Qt configurados.",
+        error=kv_conflict_err if (summary_status == "conflict") else (None if ok else "Falha ao sincronizar backends Qt configurados."),
         metadata={
             "environment": env_info,
             "targets": {
                 "qt6": "restart_required" if qt6_ok else ("available_unconfigured" if not qt6_present else "failed"),
                 "qt5": "restart_required" if qt5_ok else ("available_unconfigured" if not qt5_present else "failed"),
                 "qtengine": "restart_required" if qtengine_ok else ("available_unconfigured" if not qtengine_conf.is_file() else "failed"),
-                "kvantum": "restart_required" if kv_ok else ("available_unconfigured" if not kv_present else "failed"),
+                "kvantum": "conflict" if kv_conflict_err else ("restart_required" if kv_ok else ("available_unconfigured" if not kv_present else "failed")),
             },
         },
     )
@@ -3648,6 +3699,9 @@ def _sync_kdeglobals(tid: str, palette: dict, kdeglobals_path: Path) -> bool:
     blocks = _kde_scheme_blocks(palette, tid)
     if not blocks:
         return False
+    safe, _ = check_safe_destination(kdeglobals_path, allow_missing=True)
+    if not safe:
+        return False
     is_light = str(palette.get("category", "")).lower() == "light"
     icon_theme = "breeze" if is_light else "breeze-dark"
     updates: list[tuple[str, dict[str, str]]] = [
@@ -3658,12 +3712,24 @@ def _sync_kdeglobals(tid: str, palette: dict, kdeglobals_path: Path) -> bool:
     ]
     replace_sections = {sec for sec, _ in blocks}
     try:
-        kdeglobals_path.parent.mkdir(parents=True, exist_ok=True)
+        orig_existed = kdeglobals_path.is_file()
         existing = _read_text_safe(kdeglobals_path)
+        orig_values = {
+            "General.ColorScheme": _read_ini_key_raw(existing, "General", "ColorScheme"),
+            "Icons.Theme": _read_ini_key_raw(existing, "Icons", "Theme"),
+        }
         rendered = _merge_kdeglobals(existing, updates, replace_sections)
-        tmp = kdeglobals_path.with_name(kdeglobals_path.name + ".tmp")
-        tmp.write_text(rendered, encoding="utf-8")
-        tmp.replace(kdeglobals_path)
+        atomic_write_text(kdeglobals_path, rendered, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            kdeglobals_path,
+            operation="modify_keys",
+            original_existed=orig_existed,
+            original_values=orig_values,
+            applied_values={"General.ColorScheme": "Lume", "Icons.Theme": icon_theme},
+            managed_keys=["General.ColorScheme", "Icons.Theme", "KDE.contrast"],
+        )
         return True
     except Exception:
         return False
@@ -3675,11 +3741,22 @@ def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_c
         return False
     is_light = str(palette.get("category", "")).lower() == "light"
     target_scheme = config_home / "qtengine" / "lume.colors"
+    allowed, orig_scheme_existed, _ = check_standalone_write_permission(
+        STATE_DIR, "qt", target_scheme
+    )
+    safe_conf, _ = check_safe_destination(qtengine_conf, allow_missing=False)
+    if not allowed or not safe_conf:
+        return False
     try:
-        target_scheme.parent.mkdir(parents=True, exist_ok=True)
-        tmp_scheme = target_scheme.with_name(target_scheme.name + ".tmp")
-        tmp_scheme.write_text(scheme_text, encoding="utf-8")
-        tmp_scheme.replace(target_scheme)
+        atomic_write_text(target_scheme, scheme_text, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            target_scheme,
+            operation="create_file",
+            original_existed=orig_scheme_existed,
+            content_hash=sha256_text(scheme_text),
+        )
 
         raw = json.loads(_read_text_safe(qtengine_conf) or "{}")
         if not isinstance(raw, dict):
@@ -3688,14 +3765,25 @@ def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_c
         if not isinstance(theme_cfg, dict):
             theme_cfg = {}
             raw["theme"] = theme_cfg
+        orig_values = {
+            k: theme_cfg.get(k) for k in ("colorScheme", "style", "quickStyle", "iconTheme")
+        }
         theme_cfg["colorScheme"] = str(target_scheme)
         theme_cfg.setdefault("style", "Fusion")
         theme_cfg.setdefault("quickStyle", "Fusion")
         theme_cfg["iconTheme"] = "breeze" if is_light else "breeze-dark"
 
-        tmp_conf = qtengine_conf.with_name(qtengine_conf.name + ".tmp")
-        tmp_conf.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
-        tmp_conf.replace(qtengine_conf)
+        atomic_write_text(qtengine_conf, json.dumps(raw, indent=2) + "\n", reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR,
+            "qt",
+            qtengine_conf,
+            operation="modify_keys",
+            original_existed=True,
+            original_values=orig_values,
+            applied_values={"colorScheme": str(target_scheme)},
+            managed_keys=["theme.colorScheme", "theme.iconTheme"],
+        )
         return True
     except Exception:
         return False
@@ -3707,13 +3795,30 @@ def sync_btop_theme(theme_id: str, theme_dict: dict | None = None,
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
-    theme_file = generate_btop_chameleon_theme(palette=active,
-                                               config_home=config_home)
+    base = Path(config_home) if config_home is not None else Path(
+        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    btheme = base / "btop" / "themes" / "chameleon.theme"
+    allowed, _, reason = check_standalone_write_permission(STATE_DIR, "btop", btheme)
+    if not allowed:
+        record_adapter("btop", False, tid, details=make_adapter_status(
+            "btop", available=True, status="conflict", error=reason,
+        ))
+        return False
+    theme_file = generate_btop_chameleon_theme(palette=active, config_home=config_home)
     if theme_file is None:
-        record_adapter("btop", False, tid)
+        record_adapter("btop", False, tid, details=make_adapter_status(
+            "btop", available=True, status="failed", error="Falha ao gerar chameleon.theme do btop.",
+        ))
         return False
     ok = _set_btop_theme("chameleon", config_home=config_home)
-    record_adapter("btop", ok, tid, active if ok else None)
+    bconf = base / "btop" / "btop.conf"
+    record_adapter("btop", ok, tid, active if ok else None, details=make_adapter_status(
+        "btop",
+        available=bconf.is_file(),
+        status="restart_required" if ok else ("available_unconfigured" if not bconf.is_file() else "failed"),
+        steps={"generate": "success", "configure": "success" if ok else "failed", "verify": "success" if ok else "failed", "reload": "restart_required" if ok else "unverified"},
+        error=None if ok else "btop.conf ausente ou falhou ao atualizar color_theme.",
+    ))
     return ok
 
 
@@ -3771,6 +3876,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
     active = info if info.get("colors") else None
     theme_dir_ok = False
     theme_err: str | None = None
+    theme_conflict = False
     if "gtk3" in targets or "gtk4" in targets:
         try:
             generate_gtk_chameleon_theme(
@@ -3780,13 +3886,31 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
                 template_dir=template_dir,
             )
             theme_dir_ok = True
+        except UnsafeDestinationError as exc:
+            theme_conflict = True
+            theme_err = str(exc)
         except Exception as exc:
             theme_err = str(exc)
             gtk_theme = pick_gtk_theme("dark" if dark else "light")
 
-    ini3_ok = _write_gtk_version_settings_ini("gtk-3.0", gtk_theme, dark, config_home=config_home) if "gtk3" in targets else False
-    ini4_ok = _write_gtk_version_settings_ini("gtk-4.0", gtk_theme, dark, config_home=config_home) if "gtk4" in targets else False
-    adw_ok = _write_libadwaita_css(info, config_home=config_home) if "libadwaita" in targets else False
+    ini3_ok = _write_gtk_version_settings_ini("gtk-3.0", gtk_theme, dark, config_home=config_home) if ("gtk3" in targets and not theme_conflict) else False
+    ini4_ok = _write_gtk_version_settings_ini("gtk-4.0", gtk_theme, dark, config_home=config_home) if ("gtk4" in targets and not theme_conflict) else False
+    cfg_base_check = Path(config_home) if config_home is not None else Path(
+        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    adw_err: str | None = None
+    adw_conflict = False
+    if "libadwaita" in targets:
+        allowed_adw, _, adw_reason = check_standalone_write_permission(
+            STATE_DIR, "libadwaita", cfg_base_check / "gtk-4.0" / "lume-libadwaita.css"
+        )
+        if not allowed_adw:
+            adw_conflict = True
+            adw_err = adw_reason
+            adw_ok = False
+        else:
+            adw_ok = _write_libadwaita_css(info, config_home=config_home)
+    else:
+        adw_ok = False
 
     gs = _inspect_gsettings_interface() if targets else {"binary": False, "schema": False, "keys": set(), "mock_empty": False}
     warnings: list[str] = []
@@ -3849,7 +3973,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
             "gtk3",
             enabled=True,
             available=True,
-            status="partial" if gtk3_partial else ("configured" if gtk3_ok else "failed"),
+            status="conflict" if theme_conflict else ("partial" if gtk3_partial else ("configured" if gtk3_ok else "failed")),
             steps={
                 "generate": "success" if css3_ok else "failed",
                 "configure": "success" if ini3_ok else "failed",
@@ -3857,7 +3981,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
                 "reload": "reload_requested" if gtk_theme_gs_ok else "unverified",
             },
             warnings=[w for w in warnings if "gtk-theme" in w or "gsettings" in w or "Schema" in w],
-            error=theme_err if not gtk3_ok else None,
+            error=theme_err if (theme_conflict or not gtk3_ok) else None,
             metadata={"theme": gtk_theme},
         )
     else:
@@ -3872,7 +3996,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
             "gtk4",
             enabled=True,
             available=True,
-            status="partial" if gtk4_partial else ("configured" if gtk4_ok else "failed"),
+            status="conflict" if theme_conflict else ("partial" if gtk4_partial else ("configured" if gtk4_ok else "failed")),
             steps={
                 "generate": "success" if css4_ok else "failed",
                 "configure": "success" if ini4_ok else "failed",
@@ -3880,7 +4004,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
                 "reload": "reload_requested" if scheme_ok else "unverified",
             },
             warnings=[w for w in warnings if "color-scheme" in w or "gsettings" in w or "Schema" in w],
-            error=theme_err if not gtk4_ok else None,
+            error=theme_err if (theme_conflict or not gtk4_ok) else None,
             metadata={"theme": gtk_theme},
         )
     else:
@@ -3889,7 +4013,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
     record_adapter("gtk4", gtk4_ok, tid, info if gtk4_ok else None, details=gtk4_details)
 
     if "libadwaita" in targets:
-        adw_status = "failed"
+        adw_status = "conflict" if adw_conflict else "failed"
         if adw_verified:
             adw_status = "partial" if (not scheme_ok or accent_gs_ok is not True) else "configured"
         adw_details = make_adapter_status(
@@ -3904,7 +4028,7 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
                 "reload": "unverified",
             },
             warnings=list(warnings),
-            error=None if adw_verified else "Falha ao configurar overrides de libadwaita.",
+            error=adw_err if adw_conflict else (None if adw_verified else "Falha ao configurar overrides de libadwaita."),
         )
     else:
         adw_verified = False
@@ -3952,219 +4076,6 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
     return gtk_ok
 
 
-def _mix_hex(hex_a: str, hex_b: str, weight_b: float) -> str:
-    r1, g1, b1 = hex_to_rgb(hex_a)
-    r2, g2, b2 = hex_to_rgb(hex_b)
-    w = max(0.0, min(1.0, float(weight_b)))
-    return rgb_to_hex(
-        r1 * (1.0 - w) + r2 * w,
-        g1 * (1.0 - w) + g2 * w,
-        b1 * (1.0 - w) + b2 * w,
-    )
-
-
-def _omarchy_semantic_colors(palette: dict, theme_id: str = "") -> dict | None:
-    colors = (palette or {}).get("colors")
-    if not isinstance(colors, dict) or not colors:
-        return None
-
-    tid = str(theme_id or palette.get("id", "")).strip().lower()
-    is_light = str(palette.get("category", "")).lower() == "light"
-    mode = "light" if is_light else "dark"
-
-    background = str(colors.get("backgroundOpaque") or colors.get("background")
-                     or ("#eff1f5" if is_light else "#1e1e2e"))
-    foreground = str(colors.get("foreground") or ("#4c4f69" if is_light else "#cdd6f4"))
-    accent = str(colors.get("accent") or "#89b4fa")
-    selection = str(colors.get("surfaceSelected") or colors.get("surfaceHover")
-                    or colors.get("surface") or ("#dce0e8" if is_light else "#45475a"))
-    muted = str(colors.get("textMuted") or colors.get("grey") or "#6c7086")
-
-    if is_light:
-        dark_background = str(colors.get("surfaceContainerLow") or darken_hex(background, 0.04))
-        darker_background = str(colors.get("surfaceContainer") or darken_hex(background, 0.08))
-        lighter_background = str(colors.get("surfaceContainerLowest") or brighten_hex(background, 0.04))
-        dark_foreground = str(colors.get("grey") or brighten_hex(foreground, 0.25))
-        light_foreground = str(colors.get("offWhite") or darken_hex(foreground, 0.08))
-        bright_foreground = darken_hex(foreground, 0.14)
-    else:
-        dark_background = str(colors.get("surfaceContainerLow") or darken_hex(background, 0.16))
-        darker_background = str(colors.get("surfaceContainerLowest") or darken_hex(background, 0.30))
-        lighter_background = str(colors.get("surfaceHover") or colors.get("surface")
-                                 or brighten_hex(background, 0.08))
-        dark_foreground = str(colors.get("grey") or darken_hex(foreground, 0.35))
-        light_foreground = str(colors.get("offWhite") or foreground)
-        bright_foreground = brighten_hex(foreground, 0.12)
-
-    red = str(colors.get("red") or "#f38ba8")
-    yellow = str(colors.get("yellow") or "#f9e2af")
-    orange = str(colors.get("orange") or "#fab387")
-    green = str(colors.get("green") or "#a6e3a1")
-    cyan = str(colors.get("cyan") or "#94e2d5")
-    blue = str(colors.get("blue") or accent)
-    magenta = str(colors.get("pink") or colors.get("magenta") or "#f5c2e7")
-    brown = str(colors.get("brown") or darken_hex(orange, 0.42))
-    selection_fg = str(colors.get("onPrimary") or _readable_on(accent))
-
-    return {
-        "tid": tid,
-        "mode": mode,
-        "accent": accent,
-        "selection": selection,
-        "selection_fg": selection_fg,
-        "muted": muted,
-        "splash_accent": green,
-        "splash_foreground": bright_foreground,
-        "background": background,
-        "dark_background": dark_background,
-        "darker_background": darker_background,
-        "lighter_background": lighter_background,
-        "foreground": foreground,
-        "dark_foreground": dark_foreground,
-        "light_foreground": light_foreground,
-        "bright_foreground": bright_foreground,
-        "red": red,
-        "yellow": yellow,
-        "orange": orange,
-        "green": green,
-        "cyan": cyan,
-        "blue": blue,
-        "magenta": magenta,
-        "brown": brown,
-        "bright_red": brighten_hex(red, 0.08),
-        "bright_yellow": brighten_hex(yellow, 0.08),
-        "bright_green": brighten_hex(green, 0.08),
-        "bright_cyan": brighten_hex(cyan, 0.08),
-        "bright_blue": brighten_hex(blue, 0.08),
-        "bright_magenta": brighten_hex(magenta, 0.08),
-    }
-
-
-def omarchy_theme_contents(palette: dict, theme_id: str = "") -> str:
-    """Render the active palette in Omarchy's runtime colors.toml format."""
-    sem = _omarchy_semantic_colors(palette, theme_id)
-    if not sem:
-        return ""
-    tid = sem["tid"]
-    keys = (
-        "mode", "accent", "selection", "muted", "splash_accent", "splash_foreground",
-        "background", "dark_background", "darker_background", "lighter_background",
-        "foreground", "dark_foreground", "light_foreground", "bright_foreground",
-        "red", "yellow", "orange", "green", "cyan", "blue", "magenta", "brown",
-        "bright_red", "bright_yellow", "bright_green", "bright_cyan",
-        "bright_blue", "bright_magenta",
-    )
-    header = f"{OMARCHY_HEADER_PREFIX} — tema {tid}." if tid else f"{OMARCHY_HEADER_PREFIX}."
-    lines = [header, *[f'{key} = "{sem[key]}"' for key in keys]]
-    return "\n".join(lines) + "\n"
-
-
-def _kde_scheme_blocks(palette: dict, theme_id: str = "") -> list[tuple[str, dict[str, str]]] | None:
-    """Return ordered KDE KColorScheme sections (including Inactive subgroups)."""
-    sem = _omarchy_semantic_colors(palette, theme_id)
-    if not sem:
-        return None
-
-    bg = sem["background"]
-    dbg = sem["dark_background"]
-    fg = sem["foreground"]
-    acc = sem["accent"]
-    sel_fg = sem["selection_fg"]
-    blue = sem["blue"]
-    magenta = sem["magenta"]
-    red = sem["red"]
-    yellow = sem["yellow"]
-    green = sem["green"]
-
-    def group(bg_hex: str, alt_mix: float) -> dict[str, str]:
-        alt = _mix_hex(bg_hex, fg, alt_mix)
-        inactive_fg = _mix_hex(fg, bg_hex, 0.34)
-        return {
-            "BackgroundNormal": _triplet(bg_hex),
-            "BackgroundAlternate": _triplet(alt),
-            "ForegroundNormal": _triplet(fg),
-            "ForegroundInactive": _triplet(inactive_fg),
-            "ForegroundActive": _triplet(acc),
-            "ForegroundLink": _triplet(blue),
-            "ForegroundVisited": _triplet(magenta),
-            "ForegroundNegative": _triplet(red),
-            "ForegroundNeutral": _triplet(yellow),
-            "ForegroundPositive": _triplet(green),
-            "DecorationFocus": _triplet(acc),
-            "DecorationHover": _triplet(acc),
-        }
-
-    sel_alt = _mix_hex(acc, bg, 0.30)
-    sel_inact = _mix_hex(sel_fg, acc, 0.30)
-    selection_group = {
-        "BackgroundNormal": _triplet(acc),
-        "BackgroundAlternate": _triplet(sel_alt),
-        "ForegroundNormal": _triplet(sel_fg),
-        "ForegroundInactive": _triplet(sel_inact),
-        "ForegroundActive": _triplet(sel_fg),
-        "ForegroundLink": _triplet(sel_fg),
-        "ForegroundVisited": _triplet(sel_fg),
-        "ForegroundNegative": _triplet(sel_fg),
-        "ForegroundNeutral": _triplet(sel_fg),
-        "ForegroundPositive": _triplet(sel_fg),
-        "DecorationFocus": _triplet(acc),
-        "DecorationHover": _triplet(acc),
-    }
-
-    blocks: list[tuple[str, dict[str, str]]] = [
-        ("ColorEffects:Disabled", {
-            "Enable": "true",
-            "IntensityEffect": "0",
-            "ColorEffect": "0",
-            "ContrastEffect": "1",
-            "ContrastAmount": "0.55",
-        }),
-        ("ColorEffects:Inactive", {
-            "Enable": "false",
-            "ChangeSelectionColor": "false",
-        }),
-    ]
-    groups = [
-        ("Colors:Window", group(dbg, 0.05)),
-        ("Colors:View", group(bg, 0.04)),
-        ("Colors:Button", group(bg, 0.06)),
-        ("Colors:Selection", selection_group),
-        ("Colors:Tooltip", group(bg, 0.05)),
-        ("Colors:Header", group(dbg, 0.05)),
-        ("Colors:Complementary", group(dbg, 0.05)),
-    ]
-    for name, entries in groups:
-        blocks.append((name, dict(entries)))
-        blocks.append((f"{name}][Inactive", dict(entries)))
-    return blocks
-
-
-def build_qtengine_colors(palette: dict, theme_id: str = "") -> str:
-    """Render an explicit KColorScheme for qtengine with Inactive subgroups."""
-    blocks = _kde_scheme_blocks(palette, theme_id)
-    if not blocks:
-        return ""
-    tid = str(theme_id or palette.get("id", "")).strip().lower()
-    header = f"{OMARCHY_HEADER_PREFIX} — tema {tid}." if tid else f"{OMARCHY_HEADER_PREFIX}."
-    out = [
-        header,
-        "",
-        "[General]",
-        "ColorScheme=Lume",
-        "Name=Lume",
-        "",
-        "[KDE]",
-        "contrast=0",
-        "",
-    ]
-    for section, entries in blocks:
-        out.append(f"[{section}]")
-        for key, value in entries.items():
-            out.append(f"{key}={value}")
-        out.append("")
-    return "\n".join(out)
-
-
 def _is_external_omarchy_active(target: Path, explicit_path: Path | None) -> bool:
     if target.is_file() and OMARCHY_HEADER_PREFIX not in _read_text_safe(target):
         return True
@@ -4184,27 +4095,49 @@ def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
     content = omarchy_theme_contents(info, tid)
     qtengine_content = build_qtengine_colors(info, tid)
     if not content or not qtengine_content:
-        record_adapter("omarchy", False, tid)
+        record_adapter("omarchy", False, tid, details=make_adapter_status("omarchy", status="failed", error="Paleta inválida para Omarchy."))
         return False
 
     target = colors_path if colors_path is not None else OMARCHY_COLORS_PATH
     qtengine_target = target.with_name("qtengine.colors")
     if _is_external_omarchy_active(target, colors_path) or _is_external_omarchy_active(qtengine_target, colors_path):
-        record_adapter("omarchy", False, tid)
+        record_adapter("omarchy", False, tid, details=make_adapter_status(
+            "omarchy", available=False, status="conflict",
+            error="Omarchy externo detectado; arquivos preservados sem sobrescrever.",
+        ))
+        return False
+    allowed1, orig1, err1 = check_standalone_write_permission(
+        STATE_DIR, "omarchy", target, legacy_marker_check=lambda t: OMARCHY_HEADER_PREFIX in t
+    )
+    allowed2, orig2, err2 = check_standalone_write_permission(
+        STATE_DIR, "omarchy", qtengine_target, legacy_marker_check=lambda t: OMARCHY_HEADER_PREFIX in t
+    )
+    if not allowed1 or not allowed2:
+        record_adapter("omarchy", False, tid, details=make_adapter_status(
+            "omarchy", available=True, status="conflict", error=err1 or err2,
+        ))
         return False
 
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_text(content, encoding="utf-8")
-        tmp.replace(target)
-        tmp_qt = qtengine_target.with_name(qtengine_target.name + ".tmp")
-        tmp_qt.write_text(qtengine_content, encoding="utf-8")
-        tmp_qt.replace(qtengine_target)
-        record_adapter("omarchy", True, tid, info)
+        atomic_write_text(target, content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR, "omarchy", target,
+            operation="create_file", original_existed=orig1, content_hash=sha256_text(content),
+        )
+        atomic_write_text(qtengine_target, qtengine_content, reject_symlink=True)
+        save_ownership_record(
+            STATE_DIR, "omarchy", qtengine_target,
+            operation="create_file", original_existed=orig2, content_hash=sha256_text(qtengine_content),
+        )
+        record_adapter("omarchy", True, tid, info, details=make_adapter_status(
+            "omarchy", available=True, status="configured",
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},
+        ))
         return True
-    except Exception:
-        record_adapter("omarchy", False, tid)
+    except Exception as exc:
+        record_adapter("omarchy", False, tid, details=make_adapter_status(
+            "omarchy", available=True, status="failed", error=f"Falha ao sincronizar Omarchy: {exc}",
+        ))
         return False
 
 
@@ -4226,12 +4159,11 @@ def apply_all_adapters(
     omarchy_colors_path: Path | None = None,
     enabled_adapters: dict[str, bool] | None = None,
 ) -> dict[str, bool]:
-    """Apply active palette only to opted-in adapters (or all when called directly with enabled_adapters=None)."""
+    """Apply active palette strictly to opted-in external adapters."""
     export_canonical_palette(theme_dict)
+    eff_prefs = enabled_adapters if enabled_adapters is not None else load_adapter_preferences()
 
     def sync_ghostty() -> bool:
-        if theme_id.startswith("chameleon"):
-            generate_ghostty_chameleon_theme(palette=theme_dict, themes_dir=ghostty_themes_dir)
         return sync_ghostty_theme(
             theme_id,
             config_path=ghostty_config,
@@ -4247,11 +4179,7 @@ def apply_all_adapters(
             palette=theme_dict,
         )
 
-    gtk_targets = (
-        {name for name in ("gtk3", "gtk4", "libadwaita") if enabled_adapters.get(name, False)}
-        if enabled_adapters is not None
-        else None
-    )
+    gtk_targets = {name for name in ("gtk3", "gtk4", "libadwaita") if eff_prefs.get(name, False)}
 
     adapters = {
         "kitty": sync_kitty,
@@ -4278,19 +4206,18 @@ def apply_all_adapters(
 
     results: dict[str, bool] = {}
     for name, sync in adapters.items():
-        if enabled_adapters is not None:
+        if name == "gtk":
+            is_enabled = bool(gtk_targets)
+        else:
+            is_enabled, _ = authorize_adapter_operation(name, prefs=eff_prefs, action="sync")
+        if not is_enabled:
             if name == "gtk":
-                is_enabled = bool(gtk_targets)
+                for sub in ("gtk3", "gtk4", "libadwaita", "gtk"):
+                    record_adapter(sub, False, theme_id, None, details=make_adapter_status(sub, enabled=False, available=True, status="disabled"))
             else:
-                is_enabled = bool(enabled_adapters.get(name, False))
-            if not is_enabled:
-                if name == "gtk":
-                    for sub in ("gtk3", "gtk4", "libadwaita", "gtk"):
-                        record_adapter(sub, False, theme_id, None, details=make_adapter_status(sub, enabled=False, available=True, status="disabled"))
-                else:
-                    record_adapter(name, False, theme_id, None, details=make_adapter_status(name, enabled=False, available=True, status="disabled"))
-                results[name] = False
-                continue
+                record_adapter(name, False, theme_id, None, details=make_adapter_status(name, enabled=False, available=True, status="disabled"))
+            results[name] = False
+            continue
         results[name] = _run_adapter(sync)
     return {"lume-shell": True, **results}
 
@@ -4351,29 +4278,41 @@ def cmd_set(theme_id):
 
 
 def cmd_validate_theme(file_path: str) -> dict:
+    from theme_schema import _read_bounded_theme_json
     path = Path(file_path)
     try:
-        if path.is_symlink():
-            raise ThemeValidationError("Symlinks não são permitidos em pacotes de tema.")
-        if not path.is_file():
-            raise ThemeValidationError(f"Arquivo não encontrado: {file_path}")
-        if path.stat().st_size > 256 * 1024:
-            raise ThemeValidationError("Arquivo excede o limite de 256 KiB.")
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        pkg = validate_theme_package(raw, reserved_official_ids=set(OFFICIAL_THEMES.keys()))
+        raw = _read_bounded_theme_json(path, root_dir=None)
+        pkg = validate_theme_package(raw, **_reserved_registry_kwargs())
         return {"ok": True, "error": None, "package": export_package_dict(pkg)}
-    except (ThemeValidationError, OSError, json.JSONDecodeError) as exc:
+    except (ThemeValidationError, OSError) as exc:
         return {"ok": False, "error": str(exc)}
 
 
 def cmd_import_theme(file_path: str, overwrite: bool = False) -> dict:
     try:
+        current_before = read_current_theme_id()
         installed = import_theme_package(
             file_path,
-            reserved_official_ids=set(OFFICIAL_THEMES.keys()),
+            **_reserved_registry_kwargs(),
             overwrite=overwrite,
         )
-        current = read_current_theme_id()
+        removed_variants = set(installed.get("removed_variant_ids") or [])
+        all_themes, _, _ = _runtime_themes_context()
+        fallback_applied = False
+        if current_before in removed_variants and current_before not in all_themes:
+            write_current_theme_id(DEFAULT_THEME)
+            current = DEFAULT_THEME
+            fallback_applied = True
+        else:
+            current = read_current_theme_id()
+
+        prefs = load_adapter_preferences()
+        if current in set(installed.get("variant_ids") or []) or fallback_applied:
+            active_dict = all_themes.get(current, all_themes.get(DEFAULT_THEME, {}))
+            if current.startswith("chameleon"):
+                active_dict = get_chameleon_palette(current)
+            apply_all_adapters(current, active_dict, enabled_adapters=prefs)
+
         catalog = build_catalog_payload(current, include_legacy=False)
         merged_variants = dict(get_cached_variants() or {})
         merged_variants.update(catalog["user_palettes"])
@@ -4381,8 +4320,11 @@ def cmd_import_theme(file_path: str, overwrite: bool = False) -> dict:
             "ok": True,
             "error": None,
             "current": current,
+            "origin": all_themes.get(current, {}).get("origin", theme_origin(current)),
+            "theme": all_themes.get(current),
             "imported": installed["package"],
             "path": installed["path"],
+            "fallbackApplied": fallback_applied,
             "variants": merged_variants,
             "user_themes": catalog["user_themes"],
             "user_theme_errors": catalog["user_theme_errors"],
@@ -4390,6 +4332,8 @@ def cmd_import_theme(file_path: str, overwrite: bool = False) -> dict:
                 "themes": catalog["themes"],
                 "families": catalog["families"],
             },
+            "adapter_results": adapter_details_snapshot(current, all_themes.get(current)),
+            "integrations": inspect_integrations(current, all_themes.get(current, {}), prefs=prefs),
         }
     except (ThemeValidationError, OSError) as exc:
         return {"ok": False, "error": str(exc)}
@@ -4397,22 +4341,49 @@ def cmd_import_theme(file_path: str, overwrite: bool = False) -> dict:
 
 def cmd_remove_theme(identifier: str) -> dict:
     clean = str(identifier or "").strip().lower()
-    if clean in OFFICIAL_THEMES or clean in LEGACY_THEMES:
+    if clean in OFFICIAL_THEMES or clean in LEGACY_THEMES or clean in REMOVED_PROPRIETARY_THEMES:
         return {"ok": False, "error": f"Tema embutido '{clean}' não pode ser removido."}
     try:
+        current_before = read_current_theme_id()
         res = remove_user_theme(clean)
-        current = read_current_theme_id()
+        removed_variants = set(res.get("removed_variant_ids") or [])
+        for rvid in removed_variants:
+            remove_managed_file_safely(STATE_DIR, "ghostty", GHOSTTY_THEMES_DIR / f"lume-user-{rvid}")
+
+        all_themes, _, _ = _runtime_themes_context()
+        fallback_applied = False
+        if current_before in removed_variants or current_before not in all_themes:
+            write_current_theme_id(DEFAULT_THEME)
+            current = DEFAULT_THEME
+            fallback_applied = True
+        else:
+            current = read_current_theme_id()
+
+        prefs = load_adapter_preferences()
+        active_dict = all_themes.get(current, all_themes.get(DEFAULT_THEME, {}))
+        if current.startswith("chameleon"):
+            active_dict = get_chameleon_palette(current)
+        if fallback_applied:
+            adapters = apply_all_adapters(current, active_dict, enabled_adapters=prefs)
+        else:
+            adapters = {aid: False for aid in EXTERNAL_ADAPTER_IDS}
+            adapters["lume-shell"] = True
+
         catalog = build_catalog_payload(current, include_legacy=False)
         merged_variants = dict(get_cached_variants() or {})
         merged_variants.update(catalog["user_palettes"])
-        all_themes, _, _ = _runtime_themes_context()
         return {
             "ok": True,
             "error": None,
             "current": current,
             "origin": all_themes.get(current, {}).get("origin", theme_origin(current)),
-            "theme": all_themes.get(current),
+            "theme": active_dict,
             "removed": res["removed"],
+            "removedVariantIds": sorted(removed_variants),
+            "fallbackApplied": fallback_applied,
+            "adapters": adapters,
+            "adapter_results": adapter_details_snapshot(current, active_dict),
+            "integrations": inspect_integrations(current, active_dict, prefs=prefs),
             "variants": merged_variants,
             "user_themes": catalog["user_themes"],
             "user_theme_errors": catalog["user_theme_errors"],
@@ -4437,17 +4408,25 @@ def cmd_export_theme(theme_id: str, output_path: str | None = None) -> dict:
         validate_theme_package(pkg)
         if output_path:
             out = Path(output_path)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(out.suffix + ".tmp")
-            tmp.write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            tmp.replace(out)
+            atomic_write_text(out, json.dumps(pkg, indent=2, ensure_ascii=False) + "\n", reject_symlink=True)
         return {"ok": True, "error": None, "package": pkg, "output": output_path}
     except (ThemeValidationError, OSError) as exc:
         return {"ok": False, "error": str(exc)}
 
 
-def _sync_single_adapter(adapter_id: str, theme_id: str, theme_dict: dict) -> bool:
+def _sync_single_adapter(
+    adapter_id: str,
+    theme_id: str,
+    theme_dict: dict,
+    *,
+    prefs: dict[str, bool] | None = None,
+    authorize: bool = False,
+) -> bool:
     aid = str(adapter_id or "").strip().lower()
+    eff_prefs = prefs if prefs is not None else load_adapter_preferences()
+    allowed, _ = authorize_adapter_operation(aid, prefs=eff_prefs, action="sync", explicit_authorize=authorize)
+    if not allowed:
+        return False
     if aid in ("gtk3", "gtk4", "libadwaita"):
         return sync_gtk_theme(theme_id, theme_dict, enabled_targets={aid})
     if aid == "qt":
@@ -4489,24 +4468,55 @@ def cmd_set_adapter(adapter_id: str, enabled: bool) -> dict:
         return {"ok": False, "error": f"Adaptador desconhecido: '{aid}'"}
     prefs = load_adapter_preferences()
     prefs[aid] = bool(enabled)
-    saved = save_adapter_preferences(prefs)
+    try:
+        saved = save_adapter_preferences(prefs)
+    except OSError as exc:
+        return {
+            "ok": False,
+            "preferenceSaved": False,
+            "syncAttempted": False,
+            "adapter": aid,
+            "error": f"Falha ao salvar preferências: {exc}",
+        }
     current, theme_dict = _active_theme_for_control()
     if enabled:
         export_canonical_palette(theme_dict)
-        _sync_single_adapter(aid, current, theme_dict)
-    else:
-        record_adapter(
-            aid,
-            False,
-            current,
-            None,
-            details=make_adapter_status(aid, enabled=False, available=True, status="disabled"),
-        )
+        synced = _sync_single_adapter(aid, current, theme_dict, prefs=saved)
+        snaps = adapter_details_snapshot(current, theme_dict)
+        snap = snaps.get(aid, {})
+        snap_status = str(snap.get("status", "failed" if not synced else "configured"))
+        op_ok = bool(synced) and snap_status not in ("failed", "conflict", "dependency_missing", "unsupported")
+        err_msg = None if op_ok else (snap.get("error") or f"Preferência salva, porém a sincronização de '{aid}' falhou ({snap_status}).")
+        return {
+            "ok": op_ok,
+            "error": err_msg,
+            "preferenceSaved": True,
+            "syncAttempted": True,
+            "synced": bool(synced),
+            "adapter": aid,
+            "enabled": True,
+            "status": snap_status,
+            "current": current,
+            "integrations": inspect_integrations(current, theme_dict, prefs=saved),
+            "adapter_results": snaps,
+        }
+
+    record_adapter(
+        aid,
+        False,
+        current,
+        None,
+        details=make_adapter_status(aid, enabled=False, available=True, status="disabled"),
+    )
     return {
         "ok": True,
         "error": None,
+        "preferenceSaved": True,
+        "syncAttempted": False,
+        "synced": False,
         "adapter": aid,
-        "enabled": bool(enabled),
+        "enabled": False,
+        "status": "disabled",
         "current": current,
         "integrations": inspect_integrations(current, theme_dict, prefs=saved),
         "adapter_results": adapter_details_snapshot(current, theme_dict),
@@ -4518,20 +4528,34 @@ def cmd_retry_adapter(adapter_id: str) -> dict:
     if aid not in ADAPTER_CATALOG_MAP:
         return {"ok": False, "error": f"Adaptador desconhecido: '{aid}'"}
     prefs = load_adapter_preferences()
-    if not prefs.get(aid, False):
-        prefs[aid] = True
-        prefs = save_adapter_preferences(prefs)
+    allowed, deny_reason = authorize_adapter_operation(aid, prefs=prefs, action="retry")
     current, theme_dict = _active_theme_for_control()
+    if not allowed:
+        return {
+            "ok": False,
+            "error": deny_reason,
+            "adapter": aid,
+            "synced": False,
+            "current": current,
+            "integrations": inspect_integrations(current, theme_dict, prefs=prefs),
+            "adapter_results": adapter_details_snapshot(current, theme_dict),
+        }
     export_canonical_palette(theme_dict)
-    synced = _sync_single_adapter(aid, current, theme_dict)
+    synced = _sync_single_adapter(aid, current, theme_dict, prefs=prefs)
+    snaps = adapter_details_snapshot(current, theme_dict)
+    snap = snaps.get(aid, {})
+    snap_status = str(snap.get("status", "failed" if not synced else "configured"))
+    op_ok = bool(synced) and snap_status not in ("failed", "conflict", "dependency_missing", "unsupported")
+    err_msg = None if op_ok else (snap.get("error") or f"Falha ao reaplicar '{aid}' ({snap_status}).")
     return {
-        "ok": True,
-        "error": None,
+        "ok": op_ok,
+        "error": err_msg,
         "adapter": aid,
         "synced": bool(synced),
+        "status": snap_status,
         "current": current,
         "integrations": inspect_integrations(current, theme_dict, prefs=prefs),
-        "adapter_results": adapter_details_snapshot(current, theme_dict),
+        "adapter_results": snaps,
     }
 
 
@@ -4540,10 +4564,17 @@ def cmd_restore_adapter(adapter_id: str) -> dict:
     if aid not in ADAPTER_CATALOG_MAP:
         return {"ok": False, "error": f"Adaptador desconhecido: '{aid}'"}
     res = restore_adapter_config(aid)
+    r_status = str(res.get("status", "restored" if res.get("ok") else "failed"))
     prefs = load_adapter_preferences()
-    prefs[aid] = False
-    saved = save_adapter_preferences(prefs)
+    if r_status in ("restored", "noop", "partial"):
+        prefs[aid] = False
+        saved = save_adapter_preferences(prefs)
+        new_enabled = False
+    else:
+        saved = prefs
+        new_enabled = bool(saved.get(aid, False))
     current, theme_dict = _active_theme_for_control()
+    rec_status = "disabled" if not new_enabled else ("conflict" if r_status == "conflict" else "failed")
     record_adapter(
         aid,
         False,
@@ -4551,16 +4582,18 @@ def cmd_restore_adapter(adapter_id: str) -> dict:
         None,
         details=make_adapter_status(
             aid,
-            enabled=False,
+            enabled=new_enabled,
             available=True,
-            status="disabled",
+            status=rec_status,
             warnings=res.get("warnings", []),
+            error=res.get("error"),
         ),
     )
     return {
-        "ok": bool(res.get("ok", True)),
+        "ok": bool(res.get("ok", False)),
         "error": res.get("error"),
         "adapter": aid,
+        "status": r_status,
         "restore": res,
         "current": current,
         "integrations": inspect_integrations(current, theme_dict, prefs=saved),
@@ -4572,105 +4605,21 @@ def cmd_diagnose() -> dict:
     """Strictly read-only diagnostic report: creates no files/dirs/locks and restarts nothing."""
     all_themes, _, user_errors = _runtime_themes_context()
     raw_id, current, origin, migration_notice = read_theme_state_details()
-    resolved_from = raw_id if (raw_id and raw_id != current) else None
-
-    theme_dict = all_themes.get(current, {})
-    if current.startswith("chameleon"):
-        if CHAMELEON_PALETTE_FILE.is_file():
-            try:
-                cached = json.loads(CHAMELEON_PALETTE_FILE.read_text(encoding="utf-8"))
-                variants = cached.get("variants", {})
-                if isinstance(variants, dict) and current in variants:
-                    theme_dict = variants[current]
-                elif isinstance(cached.get("colors"), dict) and current == "chameleon":
-                    theme_dict = cached
-            except Exception:
-                theme_dict = get_chameleon_fallback(current)
-        else:
-            theme_dict = get_chameleon_fallback(current)
-
-    canonical_valid = False
-    canonical_id = ""
-    canonical_color_count = 0
-    if CANONICAL_PALETTE_FILE.is_file():
-        try:
-            cp = json.loads(CANONICAL_PALETTE_FILE.read_text(encoding="utf-8"))
-            if isinstance(cp, dict) and isinstance(cp.get("colors"), dict):
-                canonical_valid = True
-                canonical_id = str(cp.get("id", ""))
-                canonical_color_count = len(cp["colors"])
-        except Exception:
-            pass
-
-    cfg_home = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-    data_home = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))
-    cache_home = os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
-    state_home_eff = os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-
-    gs = _inspect_gsettings_interface()
-    qt_env = detect_qt_environment(config_home=Path(cfg_home))
-    prefs = load_adapter_preferences()
-    integrations = inspect_integrations(current, theme_dict, prefs=prefs)
-
-    return {
-        "ok": True,
-        "schemaVersion": 1,
-        "readOnly": True,
-        "activeTheme": current,
-        "activeVariant": theme_dict.get("variant", "dark"),
-        "themeOrigin": origin,
-        "resolvedFrom": resolved_from,
-        "migrationNotice": migration_notice,
-        "canonicalPalette": {
-            "path": str(CANONICAL_PALETTE_FILE),
-            "exists": CANONICAL_PALETTE_FILE.is_file(),
-            "valid": canonical_valid,
-            "id": canonical_id or None,
-            "colorCount": canonical_color_count,
-        },
-        "userThemesDir": str(user_themes_dir()),
-        "userThemeErrors": user_errors,
-        "xdg": {
-            "HOME": str(Path.home()),
-            "XDG_CONFIG_HOME": cfg_home,
-            "XDG_STATE_HOME": state_home_eff,
-            "XDG_DATA_HOME": data_home,
-            "XDG_CACHE_HOME": cache_home,
-            "XDG_RUNTIME_DIR": runtime_dir,
-        },
-        "compositor": _detect_compositor_info(),
-        "stylingEngines": {
-            "qt": qt_env,
-            "gsettings": {
-                "binary": gs["binary"],
-                "schema": gs["schema"],
-                "keys": sorted(gs["keys"]),
-            },
-        },
-        "integrations": integrations,
-    }
-
-
-def format_diagnose_human(report: dict) -> str:
-    lines = [
-        "Lume Shell — Diagnóstico de Temas (Somente Leitura)",
-        f"Tema ativo   : {report['activeTheme']} ({report['activeVariant']}) [origem: {report['themeOrigin']}]",
-        f"Compositor   : {report['compositor']['detected']} ({report['compositor']['sessionType']})",
-        f"Paleta JSON  : {report['canonicalPalette']['path']} ({'válida' if report['canonicalPalette']['valid'] else 'ausente'})",
-        f"Qt backends  : {', '.join(report['stylingEngines']['qt'].get('backends', [])) or 'nenhum'}",
-        f"GSettings    : schema={'ok' if report['stylingEngines']['gsettings']['schema'] else 'ausente'}",
-        "",
-        "Integrações:",
-    ]
-    for item in report.get("integrations", []):
-        en = "on " if item["enabled"] else "off"
-        lines.append(
-            f"  - {item['id']:11s} [{en}] status={item['status']:22s} orig={item['ownership']:12s} dest={item['destination']}"
-        )
-        for warn in item.get("warnings", []):
-            lines.append(f"      ! {warn}")
-    return "\n".join(lines)
+    return _build_diagnose_report_impl(
+        all_themes=all_themes,
+        user_errors=user_errors,
+        raw_id=raw_id,
+        current=current,
+        origin=origin,
+        migration_notice=migration_notice,
+        chameleon_palette_file=CHAMELEON_PALETTE_FILE,
+        canonical_palette_file=CANONICAL_PALETTE_FILE,
+        get_chameleon_fallback_fn=get_chameleon_fallback,
+        inspect_gsettings_fn=_inspect_gsettings_interface,
+        detect_qt_env_fn=detect_qt_environment,
+        load_prefs_state_fn=load_adapter_preferences_state,
+        inspect_integrations_fn=inspect_integrations,
+    )
 
 
 def cmd_next():
@@ -4687,6 +4636,7 @@ def cmd_next():
 def cmd_update_wallpaper(wallpaper_path=None):
     current = read_current_theme_id()
     target_var = current if current.startswith("chameleon") else "chameleon"
+    prefs = load_adapter_preferences()
     # Sem mudança real de wallpaper e com cache válido: não reextrai
     # (evita loop com o watcher de ~/.cache/current_wallpaper).
     active_wp = wallpaper_path or detect_current_wallpaper()
@@ -4700,7 +4650,16 @@ def cmd_update_wallpaper(wallpaper_path=None):
                 for cid in ["chameleon", "chameleon-light", "chameleon-oled"]:
                     THEMES[cid] = get_chameleon_palette(cid)
                 theme_info = THEMES.get(current, THEMES.get(DEFAULT_THEME))
-                regreet_synced = sync_regreet_theme(current, theme_info, active_wp)
+                mango_ok = adapter_in_sync("mango", current, theme_info)
+                if not mango_ok and prefs.get("mango", False):
+                    mango_ok = sync_mango_theme(theme_info)
+                ff_ok = adapter_in_sync("fastfetch", current, theme_info)
+                if not ff_ok and prefs.get("fastfetch", False):
+                    ff_ok = sync_fastfetch_theme(current, theme_info)
+                om_ok = adapter_in_sync("omarchy", current, theme_info)
+                if not om_ok and prefs.get("omarchy", False):
+                    om_ok = sync_omarchy_theme(current, theme_info)
+                regreet_synced = sync_regreet_theme(current, theme_info, active_wp) if prefs.get("regreet", False) else adapter_in_sync("regreet", current, theme_info)
                 return {
                     "ok": True,
                     "error": None,
@@ -4719,20 +4678,13 @@ def cmd_update_wallpaper(wallpaper_path=None):
                         "btop": adapter_in_sync("btop", current, theme_info),
                         "qt": adapter_in_sync("qt", current, theme_info),
                         "labwc": adapter_in_sync("labwc", current, theme_info),
-                        "mango": (
-                            adapter_in_sync("mango", current, theme_info)
-                            or sync_mango_theme(theme_info)
-                        ),
-                        "fastfetch": (
-                            adapter_in_sync("fastfetch", current, theme_info)
-                            or sync_fastfetch_theme(current, theme_info)
-                        ),
-                        "omarchy": (
-                            adapter_in_sync("omarchy", current, theme_info)
-                            or sync_omarchy_theme(current, theme_info)
-                        ),
+                        "mango": mango_ok,
+                        "fastfetch": ff_ok,
+                        "omarchy": om_ok,
                         "regreet": regreet_synced,
                     },
+                    "adapter_results": adapter_details_snapshot(current, theme_info),
+                    "integrations": inspect_integrations(current, theme_info, prefs=prefs),
                 }
         except Exception:
             pass
@@ -4740,7 +4692,6 @@ def cmd_update_wallpaper(wallpaper_path=None):
     for cid in ["chameleon", "chameleon-light", "chameleon-oled"]:
         THEMES[cid] = get_chameleon_palette(cid)
 
-    prefs = load_adapter_preferences()
     if current.startswith("chameleon"):
         write_current_theme_id(current)
         active_pal = THEMES.get(current, palette)
@@ -4860,6 +4811,7 @@ def main():
     parser.add_argument("--all", "--include-legacy", dest="include_legacy", action="store_true")
     parser.add_argument("--human", action="store_true", help="Saída legível para diagnose")
     parser.add_argument("--overwrite", action="store_true", help="Sobrescrever tema de usuário existente ao importar")
+    parser.add_argument("--authorize", action="store_true", help="Autorização explícita pontual para aprovisionamento ReGreet")
     args = parser.parse_args()
 
     try:
@@ -4903,7 +4855,7 @@ def main():
             elif args.action == "sync-hyprlock":
                 res = cmd_sync_hyprlock()
             elif args.action == "sync-regreet":
-                res = cmd_sync_regreet()
+                res = cmd_sync_regreet(authorize=args.authorize)
             elif args.action == "set-adapter":
                 if not args.theme or args.color is None:
                     res = {"ok": False, "error": "Uso: set-adapter <adapter> <on|off>"}
