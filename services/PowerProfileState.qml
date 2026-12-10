@@ -207,7 +207,7 @@ Item {
             return
         root.busy = true
         root.error = ""
-        const args = ["python3", "-B", Quickshell.shellDir + "/scripts/energy-profile.py", "set", profileId]
+        const args = [Quickshell.shellDir + "/scripts/session-daemon.sh", "energy-profile", "set", profileId]
         if (auto && profileId === "extra-low-power")
             args.push("--auto")
         setProc.command = args
@@ -293,7 +293,7 @@ Item {
 
     CommandJson {
         id: statusState
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/energy-profile.py", "status"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "energy-profile", "status"]
         interval: 0
         onResultChanged: root.applyStatus(statusState.result)
     }

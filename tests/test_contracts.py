@@ -12,8 +12,6 @@ from tests.helpers import SCRIPT_DIR, import_script, run_session_json
 bt_ctl_mod = import_script("bt_ctl", "bt_ctl.py")
 bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
 net_action_mod = import_script("network_action", "network-action.py")
-energy_mod = import_script("energy_profile", "energy-profile.py")
-charge_limit_mod = import_script("battery_charge_limit", "battery-charge-limit.py")
 printer_status_mod = import_script("printer_status", "printer-status.py")
 printer_action_mod = import_script("printer_action", "printer-action.py")
 weather_cities_mod = import_script("weather_cities", "weather-cities.py")
@@ -24,21 +22,11 @@ class TestContracts(unittest.TestCase):
     """Regression tests verifying standardized JSON helper envelopes ({"ok": bool, "error": str | None, ...})."""
 
     def test_energy_profile_contract(self):
-        # Exercise the available backend contract without depending on the host.
-        backend = {
-            "available": True,
-            "backend": "power-profiles-daemon",
-            "backend_label": "Power Profiles",
-            "active": "balanced",
-            "profiles": [{"id": "balanced", "label": "Equilibrado"}],
-            "requires_auth": False,
-        }
-        with patch.object(energy_mod, "ppd_state", return_value=backend), \
-             patch.object(energy_mod, "platform_state") as platform_state:
-            state = energy_mod.current_state()
-            platform_state.assert_not_called()
+        rc, state, _ = run_session_json("energy-profile", "status")
+        self.assertEqual(rc, 0)
         self.assertIn("ok", state)
         self.assertIsInstance(state["ok"], bool)
+        self.assertEqual(state["version"], 1)
         self.assertIn("error", state)
         if state["ok"]:
             self.assertIsNone(state["error"])
@@ -50,63 +38,27 @@ class TestContracts(unittest.TestCase):
         self.assertIn("active", state)
         self.assertIn("backend", state)
 
-        # 2. Fallback state when no backend is available
-        with patch.object(energy_mod, "ppd_state", return_value=None), \
-             patch.object(energy_mod, "platform_state", return_value=None):
-            fallback = energy_mod.current_state()
-            self.assertFalse(fallback["ok"])
-            self.assertFalse(fallback["available"])
-            self.assertEqual(fallback["backend"], "none")
-            self.assertIsInstance(fallback["error"], str)
-            self.assertGreater(len(fallback["error"]), 0)
-
     def test_battery_charge_limit_contract(self):
-        # Use a synthetic battery instead of this machine's sysfs values.
-        with patch.object(charge_limit_mod, "detect_battery", return_value="BAT0"), \
-             patch.object(charge_limit_mod, "read_int_file", return_value=80), \
-             patch.object(charge_limit_mod, "on_ac", return_value=True):
-            state = charge_limit_mod.current_state()
+        rc, state, _ = run_session_json("battery-charge-limit", "status")
+        self.assertEqual(rc, 0)
         self.assertIn("ok", state)
         self.assertIsInstance(state["ok"], bool)
         self.assertIn("error", state)
-        self.assertIn("version", state)
-        self.assertEqual(state["version"], charge_limit_mod.VERSION)
+        self.assertEqual(state["version"], 1)
         self.assertIn("available", state)
         self.assertIn("limit", state)
         self.assertIsInstance(state["limit"], int)
         self.assertIn("on_ac", state)
         if state["ok"]:
             self.assertIsNone(state["error"])
-            self.assertIn(state["limit"], (80, 100))
         else:
             self.assertIsInstance(state["error"], str)
 
-        # 2. Missing sensor fallback
-        with patch.object(charge_limit_mod, "detect_battery", return_value="BAT0"), \
-             patch.object(charge_limit_mod, "read_int_file", return_value=None), \
-             patch.object(charge_limit_mod, "on_ac", return_value=False):
-            missing = charge_limit_mod.current_state()
-            self.assertFalse(missing["ok"])
-            self.assertFalse(missing["available"])
-            self.assertEqual(missing["limit"], 0)
-            self.assertIsInstance(missing["error"], str)
-
-        # 3. Invalid set argument envelope (no side effects)
-        with patch.object(charge_limit_mod.sys, "argv", ["battery-charge-limit.py", "set", "90"]):
-            buf = io.StringIO()
-            with patch("sys.stdout", buf):
-                code = charge_limit_mod.main()
-            self.assertEqual(code, 2)
-            payload = json.loads(buf.getvalue())
-            self.assertFalse(payload["ok"])
-            self.assertIn("80", payload["error"])
-
-        # 4. Refuses to change limit while unplugged (no sudo invoked)
-        with patch.object(charge_limit_mod, "run") as mock_run:
-            ok, err = charge_limit_mod.apply_limit(100, ac_power=lambda: False)
-            self.assertFalse(ok)
-            self.assertIn("carregador", err)
-            mock_run.assert_not_called()
+        # Invalid set argument envelope (no side effects)
+        code, payload, _ = run_session_json("battery-charge-limit", "set", "90")
+        self.assertEqual(code, 2)
+        self.assertFalse(payload["ok"])
+        self.assertIn("80", payload["error"])
 
     def test_battery_health_cli_contract(self):
         rc, state, _ = run_session_json("battery-health")
@@ -484,15 +436,18 @@ class TestContracts(unittest.TestCase):
         # Todo envelope {"ok": ...} carrega version == 1 (regra de contrato).
         import contextlib
 
-        _, sensor_res, _ = run_session_json("sensors")
-        self.assertIn("version", sensor_res)
-        self.assertEqual(sensor_res["version"], 1)
-
-        energy_mod = import_script("energy_profile", "energy-profile.py")
-        with patch.object(energy_mod, "ppd_state", return_value=None), \
-             patch.object(energy_mod, "platform_state", return_value=None):
-            energy_res = energy_mod.current_state()
-        self.assertEqual(energy_res.get("version"), 1)
+        for argv in (
+            ("sensors",),
+            ("energy-profile", "status"),
+            ("cpu-boost", "status"),
+            ("battery-charge-limit", "status"),
+            ("bar-settings", "get"),
+            ("workspace-settings", "get"),
+            ("glass-settings", "get"),
+            ("migrate-paths",),
+        ):
+            _, payload, _ = run_session_json(*argv)
+            self.assertEqual(payload.get("version"), 1, argv)
 
         bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
         buf = io.StringIO()

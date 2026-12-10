@@ -13,6 +13,7 @@ QtObject {
             return [
                 { id: "restore", title: "Restaurar", icon: "󰔎", tablerIcon: "clipboard", hint: "Enter", primary: true, group: "Principal" },
                 { id: "open-image", title: "Abrir imagem", icon: "󰋩", tablerIcon: "photo", hint: "Ctrl+Enter", primary: false, group: "Ações" },
+                { id: "edit-image", title: "Editar no Swappy", icon: "󰏫", tablerIcon: "bar-tool", hint: "", primary: false, group: "Ações" },
                 { id: "delete", title: "Excluir", icon: "󰆴", tablerIcon: "dashboard-trash", hint: "Del", primary: false, group: "Gerenciar" }
             ]
         }

@@ -35,6 +35,7 @@ Item {
     signal deleteRequested()
     signal pasteRequested()
     signal openImageRequested()
+    signal editImageRequested()
 
     readonly property color launcherForeground: root.themeColors.surfaceForeground
     readonly property color launcherSecondary: root.themeColors.surfaceVariantForeground
@@ -147,6 +148,52 @@ Item {
                     color: root.themeColors.error
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightBodyFontSize
+                }
+
+                Rectangle {
+                    id: editImagePill
+                    visible: root.selectedImage
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 22
+                    width: editImageRow.implicitWidth + 14
+                    radius: root.themeColors.radiusSm
+                    color: editImageMouse.containsMouse
+                           ? root.themeColors.withAlpha(root.launcherPrimary, 0.14)
+                           : "transparent"
+
+                    MouseArea {
+                        id: editImageMouse
+                        anchors.fill: parent
+                        enabled: !root.store.imageOpenRunning
+                        hoverEnabled: true
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: root.editImageRequested()
+                    }
+
+                    Row {
+                        id: editImageRow
+                        anchors.centerIn: parent
+                        spacing: root.themeColors.spacingTokens.xs
+
+                        TablerIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 13
+                            height: 13
+                            iconName: "bar-tool"
+                            iconColor: editImageMouse.containsMouse ? root.launcherPrimary : root.launcherMuted
+                            opacity: editImageMouse.containsMouse ? 1.0 : 0.72
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.store.imageOpenRunning ? "Abrindo…" : "Editar"
+                            color: editImageMouse.containsMouse ? root.launcherPrimary : root.launcherMuted
+                            opacity: editImageMouse.containsMouse ? 1.0 : 0.72
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.spotlightLabelFontSize
+                            font.weight: Font.Medium
+                        }
+                    }
                 }
 
                 Rectangle {

@@ -52,6 +52,10 @@ class TestActionCatalog(unittest.TestCase):
                       capture_actions.group(1))
         self.assertIn('Quickshell.shellDir + "/scripts/scan-qr.sh"', capture_actions.group(1))
         self.assertIn('title: "Captura de área"', capture_actions.group(1))
+        self.assertIn('title: "Capturar área e editar"', capture_actions.group(1))
+        self.assertIn('Quickshell.shellDir + "/scripts/screenshot-edit.sh", "area"', capture_actions.group(1))
+        self.assertIn('title: "Editar último screenshot"', capture_actions.group(1))
+        self.assertIn('Quickshell.shellDir + "/scripts/screenshot-edit.sh", "last"', capture_actions.group(1))
         self.assertIn('title: "Gravar tela com áudio"', capture_actions.group(1))
 
         session_actions = re.search(

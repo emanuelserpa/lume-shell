@@ -3,7 +3,7 @@ Description=Restore saved Lume CPU boost preference
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B /usr/share/lume-shell/scripts/cpu-boost.py restore
+ExecStart=/usr/lib/lume-shell/lumeshell-session cpu-boost restore
 TimeoutStartSec=65
 ProtectHome=read-only
 

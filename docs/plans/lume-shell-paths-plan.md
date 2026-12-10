@@ -25,7 +25,7 @@ propriedade do Lume sob o identificador único `lume-shell`, preservando:
 ### 2. Runtime, processos auxiliares e adaptadores
 
 - **QML (`services/ShellPaths.qml`)**: expõe `appName: "lume-shell"`, `configDirectory`, `cacheDirectory`, `stateDirectory`, `dataDirectory` e os helpers `configFile()`, `cacheFile()`, `stateFile()`, `dataFile()`.
-- **Python (`scripts/lume_paths.py` e `scripts/migrate-paths.py`)**: centraliza resolução XDG dinâmica por `os.environ`, isolamento seguro em testes (quando `lume-shell` não compõe o path sobrescrito, `legacy_siblings()` retorna lista vazia), movimentação atômica e `migrate_all()`.
+- **Rust (`system/lumeshell-session/src/paths.rs` e `session_settings.rs`) & Python (`scripts/lume_paths.py`)**: centraliza resolução XDG dinâmica, isolamento seguro em testes, movimentação atômica e `migrate-paths` nativo no boot do shell.
 - **Locks e logs em `/tmp` / `XDG_RUNTIME_DIR`**: `lume-shell-bluetoothctl.lock`, `lume-shell-<uid>/wifi-qr.png`, `lume-shell-recording`, `lume-shell-update-<uid>.log`, `lume-shell-lock.lock`, prefixo `lume-shell-clipboard:` e serviço de usuário `system/systemd/user/micmute-led.service` (`/usr/share/lume-shell/scripts/micmute-led.sh`).
 - **Notificações e rede**: `appName ?? "Lume Shell"` em `NotificationState.qml`, `notify-send -a lume-shell` nos scripts de QR/screenshot, `User-Agent` `lume-shell Weather` / `lume-shell Weather City Manager`.
 - **Tema e adaptadores (`scripts/theme-manager.py`, `services/ThemeState.qml`, `controlcenter/SettingsWindow.qml`)**: chave `syncedAdapters["lume-shell"]`, temas GTK `lume-shell-<id>`, socket do Kitty `lume-shell-kitty-{kitty_pid}` com substituição automática do bloco legado `# BEGIN Quickshell theme integration` sem duplicação.

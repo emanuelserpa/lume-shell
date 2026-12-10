@@ -120,14 +120,16 @@ TestCase {
         }
         const actions = actionCatalog.actionsFor(item)
 
-        compare(actions.length, 3)
+        compare(actions.length, 4)
         compare(actions[0].id, "restore")
         compare(actions[0].primary, true)
         compare(actions[1].id, "open-image")
         compare(actions[1].title, "Abrir imagem")
         compare(actions[1].hint, "Ctrl+Enter")
-        compare(actions[2].id, "delete")
-        compare(actions[2].hint, "Del")
+        compare(actions[2].id, "edit-image")
+        compare(actions[2].title, "Editar no Swappy")
+        compare(actions[3].id, "delete")
+        compare(actions[3].hint, "Del")
 
         const primaryOperation = ActionLogic.resolveCatalogAction(
             actions[0].id, item, actions[0].primary, true, "/home/test")
@@ -137,8 +139,12 @@ TestCase {
             actions[1].id, item, actions[1].primary, true, "/home/test")
         compare(secondaryOperation.type, "open-clipboard-image")
 
-        const deleteOperation = ActionLogic.resolveCatalogAction(
+        const editOperation = ActionLogic.resolveCatalogAction(
             actions[2].id, item, actions[2].primary, true, "/home/test")
+        compare(editOperation.type, "edit-clipboard-image")
+
+        const deleteOperation = ActionLogic.resolveCatalogAction(
+            actions[3].id, item, actions[3].primary, true, "/home/test")
         compare(deleteOperation.type, "delete-clipboard")
     }
 

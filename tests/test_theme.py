@@ -1953,7 +1953,7 @@ class TestThemeManager(unittest.TestCase):
             Path(os.environ.get("XDG_STATE_HOME", home / ".local" / "state")),
             Path(os.environ["XDG_CACHE_HOME"]),
             tm.STATE_DIR,
-            tm.CACHE_DIR,
+            tm.HYPR_CACHE_DIR,
         ]
 
         def snapshot(dirs):

@@ -90,6 +90,9 @@ Item {
         case "open-clipboard-image":
             clipboardService.openImage(String(data.clipId ?? ""), String(data.clipSignature ?? ""))
             return true
+        case "edit-clipboard-image":
+            clipboardService.editImage(String(data.clipId ?? ""), String(data.clipSignature ?? ""))
+            return true
         case "copy-emoji":
             root.markEmojiUsed(operation.emoji)
             Quickshell.execDetached([

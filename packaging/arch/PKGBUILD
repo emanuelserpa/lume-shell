@@ -120,12 +120,12 @@ package() {
     "$share/greetd/regreet.css"
   install -Dm644 "$startdir/lume-shell.service" \
     "$pkgdir/usr/lib/systemd/user/lume-shell.service"
-  install -Dm755 "$root/system/cpu-boost-privileged" \
-    "$pkgdir/usr/lib/lumeshell/lumeshell-cpu-boost"
-  install -Dm755 "$root/system/power-profile-privileged" \
-    "$pkgdir/usr/lib/lumeshell/lumeshell-power-profile"
   install -Dm755 "$srcdir/lume-shell/system/lumeshell-session/target/release/lumeshell-session" \
     "$pkgdir/usr/lib/lumeshell/lumeshell-battery-charge-limit"
+  ln -f "$pkgdir/usr/lib/lumeshell/lumeshell-battery-charge-limit" \
+    "$pkgdir/usr/lib/lumeshell/lumeshell-cpu-boost"
+  ln -f "$pkgdir/usr/lib/lumeshell/lumeshell-battery-charge-limit" \
+    "$pkgdir/usr/lib/lumeshell/lumeshell-power-profile"
   install -Dm644 "$root/system/systemd/lumeshell-power-source-policy.service" \
     "$pkgdir/usr/lib/systemd/system/lumeshell-power-source-policy.service"
   install -Dm644 "$root/system/systemd/user/lumeshell-cpu-boost-restore.service" \

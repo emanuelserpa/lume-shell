@@ -21,9 +21,14 @@ fi
 target_gid="$(id -g "$target_uid")"
 target_home="$(getent passwd "$target_uid" | cut -d: -f6)"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+rust_helper="$repo_root/system/lumeshell-session/target/release/lumeshell-session"
+if [[ ! -x "$rust_helper" ]]; then
+    echo "Compiled lumeshell-session binary not found at $rust_helper; build it with cargo build --release --offline." >&2
+    exit 1
+fi
 
 install -D -o root -g root -m 0755 \
-    "$repo_root/system/cpu-boost-privileged" \
+    "$rust_helper" \
     /usr/lib/lumeshell/lumeshell-cpu-boost
 install -D -o root -g root -m 0644 \
     "$repo_root/system/polkit/50-lumeshell-cpu-boost.rules" \

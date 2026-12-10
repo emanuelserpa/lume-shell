@@ -23,7 +23,7 @@ extern "C" {
     fn getuid() -> u32;
 }
 
-fn is_writable(path: &Path) -> bool {
+pub(crate) fn is_writable(path: &Path) -> bool {
     let Ok(cpath) = CString::new(path.to_string_lossy().as_bytes()) else {
         return false;
     };
@@ -45,7 +45,7 @@ pub(crate) fn find_in_path(bin: &str) -> Option<PathBuf> {
     None
 }
 
-fn read_u64_file(path: &Path) -> Option<u64> {
+pub(crate) fn read_u64_file(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse::<u64>().ok()
 }
 
@@ -458,7 +458,7 @@ pub fn battery_health_json(power_supply_root: &Path) -> String {
     }
 }
 
-fn power_supply_on_ac(power_supply_root: &Path) -> bool {
+pub(crate) fn power_supply_on_ac(power_supply_root: &Path) -> bool {
     for name in sorted_dir_names(power_supply_root, Some("AC")) {
         if read_u64_file(&power_supply_root.join(name).join("online")) == Some(1) {
             return true;

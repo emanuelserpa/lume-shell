@@ -833,11 +833,12 @@ pub fn restore_item(
     Ok(())
 }
 
-pub fn open_image(
+/// Resolve and verify an image clipboard item's blob path before launching external tools.
+fn resolve_image_blob(
     cfg: &ClipboardPaths,
     item_id_str: &str,
     signature: Option<&str>,
-) -> Result<(), String> {
+) -> Result<PathBuf, String> {
     init_db(cfg)?;
     let item_id: i64 = item_id_str
         .trim()
@@ -883,9 +884,18 @@ pub fn open_image(
     if !image_path.is_file() {
         return Err("Arquivo de imagem ausente".to_string());
     }
+    Ok(image_path)
+}
 
-    let mut cmd = Command::new("xdg-open");
-    cmd.arg(&image_path)
+fn spawn_detached_image_cmd(
+    program: &str,
+    prefix_args: &[&str],
+    image_path: &Path,
+    err_msg: &str,
+) -> Result<(), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(prefix_args)
+        .arg(image_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -895,9 +905,40 @@ pub fn open_image(
             Ok(())
         });
     }
-    cmd.spawn()
-        .map_err(|_| "Não foi possível abrir o visualizador de imagens".to_string())?;
+    cmd.spawn().map_err(|_| err_msg.to_string())?;
     Ok(())
+}
+
+pub fn open_image(
+    cfg: &ClipboardPaths,
+    item_id_str: &str,
+    signature: Option<&str>,
+) -> Result<(), String> {
+    let image_path = resolve_image_blob(cfg, item_id_str, signature)?;
+    spawn_detached_image_cmd(
+        "xdg-open",
+        &[],
+        &image_path,
+        "Não foi possível abrir o visualizador de imagens",
+    )
+}
+
+/// Open a validated clipboard image blob in Swappy for non-destructive annotation/editing.
+pub fn edit_image(
+    cfg: &ClipboardPaths,
+    item_id_str: &str,
+    signature: Option<&str>,
+) -> Result<(), String> {
+    let image_path = resolve_image_blob(cfg, item_id_str, signature)?;
+    let swappy_bin = crate::paths::which("swappy")
+        .ok_or_else(|| "Swappy não encontrado; instale o pacote swappy para editar imagens".to_string())?;
+    let swappy_str = swappy_bin.to_string_lossy();
+    spawn_detached_image_cmd(
+        &swappy_str,
+        &["-f"],
+        &image_path,
+        "Não foi possível abrir a imagem no Swappy",
+    )
 }
 
 pub fn remove_item(
@@ -1398,6 +1439,40 @@ mod tests {
         assert!(restored_path.contains("/clipboard-thumbs/"));
         let decoded = ImageReader::open(restored_path).unwrap().with_guessed_format().unwrap();
         assert_eq!(decoded.format(), Some(ImageFormat::Jpeg));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolve_image_blob_validates_signature_type_and_edit_missing() {
+        let (root, cfg) = temp_cfg("resolve_edit_image");
+        ensure_dirs(&cfg).unwrap();
+        init_db(&cfg).unwrap();
+        let img = ImageBuffer::from_pixel(16, 16, Rgba([10u8, 20u8, 30u8, 255u8]));
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+            .unwrap();
+        let (blob, hash) = save_blob(&cfg, &png_bytes, ".png").unwrap();
+        let (row_num, _) = record_item(
+            &cfg,
+            "image",
+            Some("image/png"),
+            &["image/png".to_string()],
+            "img",
+            "",
+            0,
+            0,
+            Some(&blob),
+            &hash,
+        )
+        .unwrap();
+        let row_id = row_num.to_string();
+
+        let resolved = resolve_image_blob(&cfg, &row_id, Some(&hash)).unwrap();
+        assert!(resolved.is_file());
+        assert!(resolve_image_blob(&cfg, &row_id, Some("wrong-sig")).is_err());
+        assert!(edit_image(&cfg, "999999", None).is_err());
 
         let _ = fs::remove_dir_all(root);
     }

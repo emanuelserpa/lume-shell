@@ -1,9 +1,9 @@
 //! Native Spotlight data queries and actions (replaces launcher-data.py).
 
 use crate::clipboard_store::{
-    clipboard_capture_paused, ensure_cache_dirs, get_snapshot, get_thumbnails, open_image,
-    remove_item, restore_item, set_clipboard_capture_paused, write_private_cache_file,
-    ClipboardPaths,
+    clipboard_capture_paused, edit_image, ensure_cache_dirs, get_snapshot, get_thumbnails,
+    open_image, remove_item, restore_item, set_clipboard_capture_paused,
+    write_private_cache_file, ClipboardPaths,
 };
 use crate::paths;
 use serde::{Deserialize, Serialize};
@@ -409,16 +409,32 @@ pub fn clipboard_remove(cfg: &LauncherPaths, item_id: &str, signature: &str) -> 
     }
 }
 
-pub fn clipboard_open_image(cfg: &LauncherPaths, item_id: &str, signature: &str) -> Value {
+fn run_clipboard_image_action<F>(
+    cfg: &LauncherPaths,
+    item_id: &str,
+    signature: &str,
+    op: F,
+) -> Value
+where
+    F: FnOnce(&ClipboardPaths, &str, Option<&str>) -> Result<(), String>,
+{
     let clean_id = item_id.trim();
     if clean_id.is_empty() {
         return json!({ "ok": false, "error": "invalid item", "version": 1 });
     }
     let sig = (!signature.is_empty()).then_some(signature);
-    match open_image(&cfg.clipboard, clean_id, sig) {
+    match op(&cfg.clipboard, clean_id, sig) {
         Ok(()) => json!({ "ok": true, "version": 1 }),
         Err(err) => json!({ "ok": false, "error": err, "version": 1 }),
     }
+}
+
+pub fn clipboard_open_image(cfg: &LauncherPaths, item_id: &str, signature: &str) -> Value {
+    run_clipboard_image_action(cfg, item_id, signature, open_image)
+}
+
+pub fn clipboard_edit_image(cfg: &LauncherPaths, item_id: &str, signature: &str) -> Value {
+    run_clipboard_image_action(cfg, item_id, signature, edit_image)
 }
 
 pub fn clipboard_thumbnails(cfg: &LauncherPaths, request_json: &str) -> Value {
@@ -738,6 +754,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
         "clipboard-restore" => clipboard_restore(&cfg, arg1, arg2),
         "clipboard-remove" => clipboard_remove(&cfg, arg1, arg2),
         "clipboard-open-image" => clipboard_open_image(&cfg, arg1, arg2),
+        "clipboard-edit-image" => clipboard_edit_image(&cfg, arg1, arg2),
         "clipboard-thumbnails" => clipboard_thumbnails(&cfg, if arg1.is_empty() { "[]" } else { arg1 }),
         "emoji" => emoji(&cfg, arg1),
         "windows" => windows(),
