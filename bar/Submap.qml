@@ -45,7 +45,10 @@ Pill {
     }
 
     Connections {
+        // Quickshell.Hyprland singleton requires runtime plugin metadata in Qt 6.12+.
+        // qmllint disable unqualified
         target: Hyprland
+        // qmllint enable unqualified
         enabled: root.hyprlandActive
 
         function onRawEvent(event) {
