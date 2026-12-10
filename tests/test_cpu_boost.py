@@ -67,6 +67,24 @@ class CpuBoostRustTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("invalid boost state", proc.stderr)
 
+    def test_migrates_legacy_quickshell_cpu_boost_pref_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self._isolated_env(root)
+            legacy_pref = root / "cfg" / "quickshell" / "power" / "cpu-boost.json"
+            legacy_pref.parent.mkdir(parents=True, exist_ok=True)
+            legacy_pref.write_text(json.dumps({"version": 1, "enabled": True}), encoding="utf-8")
+
+            rc, res, _ = run_session_json("cpu-boost", "initialize-default", env=env)
+            self.assertEqual(rc, 0)
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["saved"])
+            self.assertTrue(res["enabled"])
+
+            new_pref = root / "cfg" / "lume-shell" / "power" / "cpu-boost.json"
+            self.assertTrue(new_pref.is_file())
+            self.assertEqual(json.loads(new_pref.read_text(encoding="utf-8"))["enabled"], True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -436,12 +436,18 @@ class TestContracts(unittest.TestCase):
         # Todo envelope {"ok": ...} carrega version == 1 (regra de contrato).
         import contextlib
 
-        _, sensor_res, _ = run_session_json("sensors")
-        self.assertIn("version", sensor_res)
-        self.assertEqual(sensor_res["version"], 1)
-
-        _, energy_res, _ = run_session_json("energy-profile", "status")
-        self.assertEqual(energy_res.get("version"), 1)
+        for argv in (
+            ("sensors",),
+            ("energy-profile", "status"),
+            ("cpu-boost", "status"),
+            ("battery-charge-limit", "status"),
+            ("bar-settings", "get"),
+            ("workspace-settings", "get"),
+            ("glass-settings", "get"),
+            ("migrate-paths",),
+        ):
+            _, payload, _ = run_session_json(*argv)
+            self.assertEqual(payload.get("version"), 1, argv)
 
         bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
         buf = io.StringIO()

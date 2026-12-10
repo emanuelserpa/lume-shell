@@ -97,13 +97,61 @@ fn read_hardware_boost(sys_root: &Path) -> Option<bool> {
     }
 }
 
-fn write_boost_sysfs(sys_root: &Path, enabled: bool) -> Result<(), String> {
+fn write_boost_sysfs_with(
+    sys_root: &Path,
+    enabled: bool,
+    undo: Option<&mut SysfsUndo>,
+    writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+) -> Result<(), String> {
     let Some((_, path, inverted)) = detect_cpu_boost_backend(sys_root) else {
         return Err("CPU boost runtime control is unavailable".to_string());
     };
     let raw_one = if inverted { !enabled } else { enabled };
     let val = if raw_one { "1" } else { "0" };
-    fs::write(&path, val).map_err(|err| format!("failed to write {}: {err}", path.display()))
+    match undo {
+        Some(journal) => journal.record_and_write(&path, val, writer),
+        None => writer(&path, val)
+            .map_err(|err| format!("failed to write {}: {err}", path.display())),
+    }
+}
+
+fn write_boost_sysfs(sys_root: &Path, enabled: bool) -> Result<(), String> {
+    write_boost_sysfs_with(sys_root, enabled, None, &mut |p, v| fs::write(p, v))
+}
+
+#[derive(Default)]
+struct SysfsUndo {
+    entries: Vec<(PathBuf, String)>,
+}
+
+impl SysfsUndo {
+    fn record_and_write(
+        &mut self,
+        path: &Path,
+        new_val: &str,
+        writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+    ) -> Result<(), String> {
+        let prev = fs::read_to_string(path)
+            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        let trimmed_prev = prev.trim_end_matches('\n').to_string();
+        if trimmed_prev == new_val.trim_end_matches('\n') {
+            return Ok(());
+        }
+        writer(path, new_val)
+            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        self.entries.push((path.to_path_buf(), trimmed_prev));
+        Ok(())
+    }
+
+    fn rollback_with(self, writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (path, prev) in self.entries.into_iter().rev() {
+            if let Err(err) = writer(&path, &prev) {
+                errors.push(format!("{} -> '{}': {err}", path.display(), prev));
+            }
+        }
+        errors
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -133,7 +181,12 @@ pub fn run_cpu_boost_privileged_cli(args: &[String]) -> ExitCode {
     ExitCode::from(code as u8)
 }
 
-fn apply_cpufreq_cap_at(sys_root: &Path, cap_mode: &str) -> Result<(), String> {
+fn apply_cpufreq_cap_at(
+    sys_root: &Path,
+    cap_mode: &str,
+    undo: &mut SysfsUndo,
+    writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+) -> Result<(), String> {
     let cpufreq_dir = sys_root.join("devices/system/cpu/cpufreq");
     let Ok(entries) = fs::read_dir(&cpufreq_dir) else {
         return Ok(());
@@ -162,9 +215,7 @@ fn apply_cpufreq_cap_at(sys_root: &Path, cap_mode: &str) -> Result<(), String> {
                 if avail_gov.is_file() && cur_gov.is_file() {
                     if let Ok(avail) = fs::read_to_string(&avail_gov) {
                         if avail.split_whitespace().any(|g| g == "schedutil") {
-                            fs::write(&cur_gov, "schedutil").map_err(|e| {
-                                format!("failed to write {}: {e}", cur_gov.display())
-                            })?;
+                            undo.record_and_write(&cur_gov, "schedutil", writer)?;
                         }
                     }
                 }
@@ -173,18 +224,14 @@ fn apply_cpufreq_cap_at(sys_root: &Path, cap_mode: &str) -> Result<(), String> {
                         (read_u64_file(&min_path), read_u64_file(&max_path))
                     {
                         let target = EXTRA_LOW_POWER_CAP_KHZ.clamp(min_f, max_f);
-                        fs::write(&cur_max_path, target.to_string()).map_err(|e| {
-                            format!("failed to write {}: {e}", cur_max_path.display())
-                        })?;
+                        undo.record_and_write(&cur_max_path, &target.to_string(), writer)?;
                     }
                 }
             }
             "max" => {
                 if max_path.is_file() && cur_max_path.is_file() {
                     if let Some(max_f) = read_u64_file(&max_path) {
-                        fs::write(&cur_max_path, max_f.to_string()).map_err(|e| {
-                            format!("failed to write {}: {e}", cur_max_path.display())
-                        })?;
+                        undo.record_and_write(&cur_max_path, &max_f.to_string(), writer)?;
                     }
                 }
                 if avail_gov.is_file() && cur_gov.is_file() {
@@ -194,9 +241,7 @@ fn apply_cpufreq_cap_at(sys_root: &Path, cap_mode: &str) -> Result<(), String> {
                         if cur.trim() == "powersave"
                             && avail.split_whitespace().any(|g| g == "schedutil")
                         {
-                            fs::write(&cur_gov, "schedutil").map_err(|e| {
-                                format!("failed to write {}: {e}", cur_gov.display())
-                            })?;
+                            undo.record_and_write(&cur_gov, "schedutil", writer)?;
                         }
                     }
                 }
@@ -207,7 +252,11 @@ fn apply_cpufreq_cap_at(sys_root: &Path, cap_mode: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run_power_profile_privileged_at(sys_root: &Path, args: &[String]) -> (i32, String) {
+fn run_power_profile_privileged_inner(
+    sys_root: &Path,
+    args: &[String],
+    writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+) -> (i32, String) {
     if args.len() != 4 || args[0] != "apply" {
         return (
             2,
@@ -232,40 +281,50 @@ pub fn run_power_profile_privileged_at(sys_root: &Path, args: &[String]) -> (i32
         return (2, format!("invalid boost mode: {boost_mode}"));
     }
 
-    if platform_value != "skip" {
-        let p = sys_root.join("firmware/acpi/platform_profile");
-        if p.is_file() {
-            if let Err(err) = fs::write(&p, platform_value) {
-                return (1, format!("failed to write {}: {err}", p.display()));
+    let mut undo = SysfsUndo::default();
+    let apply_res: Result<(), String> = (|| {
+        if platform_value != "skip" {
+            let p = sys_root.join("firmware/acpi/platform_profile");
+            if p.is_file() {
+                undo.record_and_write(&p, platform_value, writer)?;
             }
         }
-    }
 
-    if cap_mode != "keep" {
-        if let Err(err) = apply_cpufreq_cap_at(sys_root, cap_mode) {
-            return (1, err);
+        if cap_mode != "keep" {
+            apply_cpufreq_cap_at(sys_root, cap_mode, &mut undo, writer)?;
         }
-    }
 
-    match boost_mode {
-        "boost-on" => {
-            if detect_cpu_boost_backend(sys_root).is_some() {
-                if let Err(err) = write_boost_sysfs(sys_root, true) {
-                    return (1, err);
+        match boost_mode {
+            "boost-on" => {
+                if detect_cpu_boost_backend(sys_root).is_some() {
+                    write_boost_sysfs_with(sys_root, true, Some(&mut undo), writer)?;
                 }
             }
-        }
-        "boost-off" => {
-            if detect_cpu_boost_backend(sys_root).is_some() {
-                if let Err(err) = write_boost_sysfs(sys_root, false) {
-                    return (1, err);
+            "boost-off" => {
+                if detect_cpu_boost_backend(sys_root).is_some() {
+                    write_boost_sysfs_with(sys_root, false, Some(&mut undo), writer)?;
                 }
             }
+            _ => {}
         }
-        _ => {}
+        Ok(())
+    })();
+
+    if let Err(err) = apply_res {
+        let rb_errors = undo.rollback_with(writer);
+        let full_err = if rb_errors.is_empty() {
+            err
+        } else {
+            format!("{err} (falha ao reverter: {})", rb_errors.join("; "))
+        };
+        return (1, full_err);
     }
 
     (0, String::new())
+}
+
+pub fn run_power_profile_privileged_at(sys_root: &Path, args: &[String]) -> (i32, String) {
+    run_power_profile_privileged_inner(sys_root, args, &mut |p, v| fs::write(p, v))
 }
 
 pub fn run_power_profile_privileged_cli(args: &[String]) -> ExitCode {
@@ -578,40 +637,33 @@ fn build_energy_status_json(
     out
 }
 
-fn set_ppd(profile: &str) -> Result<(), String> {
-    let Some(cmd) = paths::which("powerprofilesctl") else {
-        return Err("powerprofilesctl não encontrado.".to_string());
-    };
-    let target = if profile == EXTRA_LOW_POWER_ID {
-        "power-saver"
-    } else {
-        profile
-    };
-    let prog = cmd.to_string_lossy().to_string();
-    let (rc, stderr) = run_bounded_status(&prog, &["set", target], Duration::from_secs(6), true)?;
-    if rc == 0 {
-        Ok(())
-    } else if stderr.trim().is_empty() {
-        Err("Não foi possível alterar o perfil.".to_string())
-    } else {
-        Err(stderr.trim().to_string())
-    }
+trait PowerBackendOps {
+    fn ppd_state(&self) -> Option<RawProfileBackend>;
+    fn set_ppd(&self, profile: &str) -> Result<(), String>;
+    fn run_privileged_power_apply(
+        &self,
+        platform_value: &str,
+        cap_mode: &str,
+        boost_mode: &str,
+    ) -> Result<(), String>;
+    fn run_privileged_cpu_boost(&self, enabled: bool) -> Result<(), String>;
+    fn run_privileged_charge_limit(&self, limit: &str) -> Result<(), String>;
 }
 
-fn run_privileged_power_apply(platform_value: &str, cap_mode: &str, boost_mode: &str) -> Result<(), String> {
-    if !Path::new(POWER_PROFILE_HELPER).is_file() {
-        return Err("Helper administrativo lumeshell-power-profile não instalado.".to_string());
+struct RealPowerOps;
+
+fn run_pkexec_helper(helper_path: &str, missing_msg: &str, args: &[&str]) -> Result<(), String> {
+    if !Path::new(helper_path).is_file() {
+        return Err(missing_msg.to_string());
     }
     let Some(pkexec) = paths::which("pkexec") else {
         return Err("É necessária autorização administrativa (pkexec não encontrado).".to_string());
     };
     let prog = pkexec.to_string_lossy().to_string();
-    let (rc, stderr) = run_bounded_status(
-        &prog,
-        &[POWER_PROFILE_HELPER, "apply", platform_value, cap_mode, boost_mode],
-        Duration::from_secs(60),
-        false,
-    )?;
+    let mut full_args = Vec::with_capacity(args.len() + 1);
+    full_args.push(helper_path);
+    full_args.extend_from_slice(args);
+    let (rc, stderr) = run_bounded_status(&prog, &full_args, Duration::from_secs(60), false)?;
     if rc == 0 {
         Ok(())
     } else if stderr.trim().is_empty() {
@@ -621,14 +673,70 @@ fn run_privileged_power_apply(platform_value: &str, cap_mode: &str, boost_mode: 
     }
 }
 
-fn apply_energy_profile(
+impl PowerBackendOps for RealPowerOps {
+    fn ppd_state(&self) -> Option<RawProfileBackend> {
+        ppd_state()
+    }
+
+    fn set_ppd(&self, profile: &str) -> Result<(), String> {
+        let Some(cmd) = paths::which("powerprofilesctl") else {
+            return Err("powerprofilesctl não encontrado.".to_string());
+        };
+        let target = if profile == EXTRA_LOW_POWER_ID {
+            "power-saver"
+        } else {
+            profile
+        };
+        let prog = cmd.to_string_lossy().to_string();
+        let (rc, stderr) = run_bounded_status(&prog, &["set", target], Duration::from_secs(6), true)?;
+        if rc == 0 {
+            Ok(())
+        } else if stderr.trim().is_empty() {
+            Err("Não foi possível alterar o perfil.".to_string())
+        } else {
+            Err(stderr.trim().to_string())
+        }
+    }
+
+    fn run_privileged_power_apply(
+        &self,
+        platform_value: &str,
+        cap_mode: &str,
+        boost_mode: &str,
+    ) -> Result<(), String> {
+        run_pkexec_helper(
+            POWER_PROFILE_HELPER,
+            "Helper administrativo lumeshell-power-profile não instalado.",
+            &["apply", platform_value, cap_mode, boost_mode],
+        )
+    }
+
+    fn run_privileged_cpu_boost(&self, enabled: bool) -> Result<(), String> {
+        run_pkexec_helper(
+            CPU_BOOST_HELPER,
+            "Helper administrativo ausente; instale a integração de boost.",
+            &[if enabled { "on" } else { "off" }],
+        )
+    }
+
+    fn run_privileged_charge_limit(&self, limit: &str) -> Result<(), String> {
+        run_pkexec_helper(
+            CHARGE_LIMIT_HELPER,
+            "A integração segura de limite de carga não está instalada.",
+            &[limit],
+        )
+    }
+}
+
+fn apply_energy_profile_with(
+    ops: &dyn PowerBackendOps,
     profile: &str,
     auto: bool,
     sys_root: &Path,
     state_path: &Path,
     boost_pref_path: &Path,
 ) -> Result<(), String> {
-    let raw_backend = ppd_state().or_else(|| platform_state_at(sys_root));
+    let raw_backend = ops.ppd_state().or_else(|| platform_state_at(sys_root));
     let Some(raw) = raw_backend.clone() else {
         return Err("Nenhum backend de perfil de energia disponível.".to_string());
     };
@@ -665,10 +773,10 @@ fn apply_energy_profile(
         };
 
         if raw.backend == "power-profiles-daemon" {
-            set_ppd(EXTRA_LOW_POWER_ID)?;
-            if let Err(err) = run_privileged_power_apply("skip", "cap-1600000", "boost-off") {
+            ops.set_ppd(EXTRA_LOW_POWER_ID)?;
+            if let Err(err) = ops.run_privileged_power_apply("skip", "cap-1600000", "boost-off") {
                 if prev_profile != "power-saver" {
-                    if let Err(rb_err) = set_ppd(&prev_profile) {
+                    if let Err(rb_err) = ops.set_ppd(&prev_profile) {
                         return Err(format!("{err} (falha ao reverter perfil PPD: {rb_err})"));
                     }
                 }
@@ -680,7 +788,7 @@ fn apply_energy_profile(
                 .find(|c| raw.choices_raw.is_empty() || raw.choices_raw.iter().any(|r| r == **c))
                 .copied()
                 .ok_or_else(|| "Este perfil não é suportado pelo firmware.".to_string())?;
-            run_privileged_power_apply(target, "cap-1600000", "boost-off")?;
+            ops.run_privileged_power_apply(target, "cap-1600000", "boost-off")?;
         }
 
         write_saved_energy_state(
@@ -710,10 +818,10 @@ fn apply_energy_profile(
     };
 
     if raw.backend == "power-profiles-daemon" {
-        set_ppd(profile)?;
+        ops.set_ppd(profile)?;
         if was_extra {
-            if let Err(err) = run_privileged_power_apply("skip", cap_mode, boost_mode) {
-                if let Err(rb_err) = set_ppd("power-saver") {
+            if let Err(err) = ops.run_privileged_power_apply("skip", cap_mode, boost_mode) {
+                if let Err(rb_err) = ops.set_ppd("power-saver") {
                     return Err(format!("{err} (falha ao reverter perfil PPD: {rb_err})"));
                 }
                 return Err(err);
@@ -730,12 +838,12 @@ fn apply_energy_profile(
             match fs::write(&p, target) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    run_privileged_power_apply(target, "keep", "keep")?;
+                    ops.run_privileged_power_apply(target, "keep", "keep")?;
                 }
                 Err(e) => return Err(e.to_string()),
             }
         } else {
-            run_privileged_power_apply(target, cap_mode, boost_mode)?;
+            ops.run_privileged_power_apply(target, cap_mode, boost_mode)?;
         }
     }
 
@@ -772,7 +880,14 @@ pub fn energy_profile_cli(args: &[String]) -> (String, i32) {
                 );
             }
             let auto = args.iter().skip(2).any(|a| a == "--auto");
-            let apply_res = apply_energy_profile(profile, auto, sys_root, &state_path, &boost_pref);
+            let apply_res = apply_energy_profile_with(
+                &RealPowerOps,
+                profile,
+                auto,
+                sys_root,
+                &state_path,
+                &boost_pref,
+            );
             let raw = ppd_state().or_else(|| platform_state_at(sys_root));
             let (ok, err_str, code) = match apply_res {
                 Ok(()) => (Some(true), None, 0),
@@ -798,7 +913,8 @@ pub fn energy_profile_cli(args: &[String]) -> (String, i32) {
 // CPU boost session CLI (status / set / restore / initialize-default)
 // -----------------------------------------------------------------------------
 
-fn set_cpu_boost_at(
+fn set_cpu_boost_with(
+    ops: &dyn PowerBackendOps,
     enabled: bool,
     sys_root: &Path,
     pref_path: &Path,
@@ -809,32 +925,12 @@ fn set_cpu_boost_at(
     }
     let write_res = write_boost_sysfs(sys_root, enabled);
     if let Err(err) = write_res {
-        // Retry via pkexec + allowlisted helper when sysfs rejects unprivileged write.
         let (_, path, _) = detect_cpu_boost_backend(sys_root).unwrap();
         let is_perm_denied = !is_writable(&path) || err.contains("Permission denied");
         if !is_perm_denied {
             return Err(err);
         }
-        if !Path::new(CPU_BOOST_HELPER).is_file() {
-            return Err("Helper administrativo ausente; instale a integração de boost.".to_string());
-        }
-        let Some(pkexec) = paths::which("pkexec") else {
-            return Err("É necessária autorização administrativa (pkexec não encontrado).".to_string());
-        };
-        let prog = pkexec.to_string_lossy().to_string();
-        let (rc, stderr) = run_bounded_status(
-            &prog,
-            &[CPU_BOOST_HELPER, if enabled { "on" } else { "off" }],
-            Duration::from_secs(60),
-            false,
-        )?;
-        if rc != 0 {
-            return Err(if stderr.trim().is_empty() {
-                "A alteração foi cancelada ou não autorizada.".to_string()
-            } else {
-                stderr.trim().to_string()
-            });
-        }
+        ops.run_privileged_cpu_boost(enabled)?;
     }
 
     if save_preference {
@@ -842,6 +938,65 @@ fn set_cpu_boost_at(
             .map_err(|e| format!("Boost alterado, mas não foi possível salvar a preferência: {e}"))?;
     }
     Ok(())
+}
+
+fn restore_cpu_boost_with(
+    ops: &dyn PowerBackendOps,
+    sys_root: &Path,
+    pref_path: &Path,
+    automations_path: &Path,
+) -> (Value, i32) {
+    let auto_cfg = load_user_automations(automations_path);
+    let available = detect_cpu_boost_backend(sys_root).is_some();
+    if !auto_cfg.restore_cpu_boost_on_login {
+        return (
+            json!({"ok": true, "version": VERSION, "restored": false, "available": available, "error": null}),
+            0,
+        );
+    }
+    let Some(saved_enabled) = read_boost_preference_at(pref_path) else {
+        return (
+            json!({"ok": true, "version": VERSION, "restored": false, "available": available, "error": null}),
+            0,
+        );
+    };
+    let current_val: Value = serde_json::from_str(&cpu_boost_status_json(sys_root))
+        .unwrap_or_else(|_| json!({"ok": false, "available": false}));
+    if !current_val.get("available").and_then(Value::as_bool).unwrap_or(false)
+        || !current_val.get("ok").and_then(Value::as_bool).unwrap_or(false)
+    {
+        let mut v = current_val;
+        if let Some(m) = v.as_object_mut() {
+            m.insert("restored".to_string(), json!(false));
+        }
+        return (v, 1);
+    }
+    if current_val.get("enabled").and_then(Value::as_bool) == Some(saved_enabled) {
+        let mut v = current_val;
+        if let Some(m) = v.as_object_mut() {
+            m.insert("restored".to_string(), json!(false));
+            m.insert("error".to_string(), Value::Null);
+        }
+        return (v, 0);
+    }
+    let apply_res = set_cpu_boost_with(ops, saved_enabled, sys_root, pref_path, false);
+    let mut after: Value = serde_json::from_str(&cpu_boost_status_json(sys_root))
+        .unwrap_or_else(|_| json!({"ok": false, "version": VERSION}));
+    let restored = apply_res.is_ok()
+        && after.get("ok").and_then(Value::as_bool).unwrap_or(false)
+        && after.get("enabled").and_then(Value::as_bool) == Some(saved_enabled);
+    let err_msg = match apply_res {
+        Ok(()) if restored => None,
+        Ok(()) => Some("Não foi possível restaurar o boost salvo.".to_string()),
+        Err(e) => Some(e),
+    };
+    if let Some(m) = after.as_object_mut() {
+        m.insert("ok".to_string(), json!(restored));
+        m.insert("version".to_string(), json!(VERSION));
+        m.insert("restored".to_string(), json!(restored));
+        m.insert("error".to_string(), json!(err_msg));
+    }
+    (after, if restored { 0 } else { 1 })
 }
 
 pub fn cpu_boost_cli(args: &[String]) -> (String, i32) {
@@ -853,7 +1008,7 @@ pub fn cpu_boost_cli(args: &[String]) -> (String, i32) {
         "status" => (cpu_boost_status_json(sys_root), 0),
         "set" if args.len() == 2 && matches!(args[1].as_str(), "on" | "off") => {
             let enabled = args[1] == "on";
-            let res = set_cpu_boost_at(enabled, sys_root, &pref_path, true);
+            let res = set_cpu_boost_with(&RealPowerOps, enabled, sys_root, &pref_path, true);
             let mut val: Value = serde_json::from_str(&cpu_boost_status_json(sys_root))
                 .unwrap_or_else(|_| json!({"ok": false, "version": VERSION}));
             let code = match res {
@@ -877,57 +1032,9 @@ pub fn cpu_boost_cli(args: &[String]) -> (String, i32) {
             (val.to_string(), code)
         }
         "restore" if args.len() == 1 => {
-            let auto_cfg = load_user_automations(&user_automations_path());
-            let available = detect_cpu_boost_backend(sys_root).is_some();
-            if !auto_cfg.restore_cpu_boost_on_login {
-                return (
-                    json!({"ok": true, "version": VERSION, "restored": false, "available": available, "error": null}).to_string(),
-                    0,
-                );
-            }
-            let Some(saved_enabled) = read_boost_preference_at(&pref_path) else {
-                return (
-                    json!({"ok": true, "version": VERSION, "restored": false, "available": available, "error": null}).to_string(),
-                    0,
-                );
-            };
-            let current_val: Value = serde_json::from_str(&cpu_boost_status_json(sys_root))
-                .unwrap_or_else(|_| json!({"ok": false, "available": false}));
-            if !current_val.get("available").and_then(Value::as_bool).unwrap_or(false)
-                || !current_val.get("ok").and_then(Value::as_bool).unwrap_or(false)
-            {
-                let mut v = current_val;
-                if let Some(m) = v.as_object_mut() {
-                    m.insert("restored".to_string(), json!(false));
-                }
-                return (v.to_string(), 1);
-            }
-            if current_val.get("enabled").and_then(Value::as_bool) == Some(saved_enabled) {
-                let mut v = current_val;
-                if let Some(m) = v.as_object_mut() {
-                    m.insert("restored".to_string(), json!(false));
-                    m.insert("error".to_string(), Value::Null);
-                }
-                return (v.to_string(), 0);
-            }
-            let apply_res = set_cpu_boost_at(saved_enabled, sys_root, &pref_path, false);
-            let mut after: Value = serde_json::from_str(&cpu_boost_status_json(sys_root))
-                .unwrap_or_else(|_| json!({"ok": false, "version": VERSION}));
-            let restored = apply_res.is_ok()
-                && after.get("ok").and_then(Value::as_bool).unwrap_or(false)
-                && after.get("enabled").and_then(Value::as_bool) == Some(saved_enabled);
-            let err_msg = match apply_res {
-                Ok(()) if restored => None,
-                Ok(()) => Some("Não foi possível restaurar o boost salvo.".to_string()),
-                Err(e) => Some(e),
-            };
-            if let Some(m) = after.as_object_mut() {
-                m.insert("ok".to_string(), json!(restored));
-                m.insert("version".to_string(), json!(VERSION));
-                m.insert("restored".to_string(), json!(restored));
-                m.insert("error".to_string(), json!(err_msg));
-            }
-            (after.to_string(), if restored { 0 } else { 1 })
+            let (val, code) =
+                restore_cpu_boost_with(&RealPowerOps, sys_root, &pref_path, &user_automations_path());
+            (val.to_string(), code)
         }
         "initialize-default" if args.len() == 1 => {
             if let Some(existing) = read_boost_preference_at(&pref_path) {
@@ -958,6 +1065,17 @@ pub fn cpu_boost_cli(args: &[String]) -> (String, i32) {
 // Battery charge-limit session CLI (status / set 80|100)
 // -----------------------------------------------------------------------------
 
+fn apply_charge_limit_with(
+    ops: &dyn PowerBackendOps,
+    supply_root: &Path,
+    lim_str: &str,
+) -> Result<(), String> {
+    if !power_supply_on_ac(supply_root) {
+        return Err("Conecte o carregador para alterar o limite de carga.".to_string());
+    }
+    ops.run_privileged_charge_limit(lim_str)
+}
+
 pub fn battery_charge_limit_cli(args: &[String]) -> (String, i32) {
     let supply_root = Path::new(SYS_POWER_SUPPLY);
     let sub = args.first().map(String::as_str).unwrap_or("status");
@@ -977,30 +1095,7 @@ pub fn battery_charge_limit_cli(args: &[String]) -> (String, i32) {
                 );
             }
 
-            let apply_res: Result<(), String> = if !power_supply_on_ac(supply_root) {
-                Err("Conecte o carregador para alterar o limite de carga.".to_string())
-            } else if !Path::new(CHARGE_LIMIT_HELPER).is_file() {
-                Err("A integração segura de limite de carga não está instalada.".to_string())
-            } else if let Some(pkexec) = paths::which("pkexec") {
-                let prog = pkexec.to_string_lossy().to_string();
-                run_bounded_status(
-                    &prog,
-                    &[CHARGE_LIMIT_HELPER, lim_str],
-                    Duration::from_secs(60),
-                    false,
-                )
-                .and_then(|(rc, stderr)| {
-                    if rc == 0 {
-                        Ok(())
-                    } else if stderr.trim().is_empty() {
-                        Err("A alteração foi cancelada ou não autorizada.".to_string())
-                    } else {
-                        Err(stderr.trim().to_string())
-                    }
-                })
-            } else {
-                Err("É necessária autorização administrativa (pkexec não encontrado).".to_string())
-            };
+            let apply_res = apply_charge_limit_with(&RealPowerOps, supply_root, lim_str);
 
             let mut val: Value = serde_json::from_str(&battery_charge_limit_status_json(supply_root))
                 .unwrap_or_else(|_| json!({"ok": false, "version": VERSION}));
@@ -1032,6 +1127,72 @@ pub fn battery_charge_limit_cli(args: &[String]) -> (String, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct FakePowerOps {
+        ppd: Option<RawProfileBackend>,
+        ppd_calls: RefCell<Vec<String>>,
+        priv_power_calls: RefCell<Vec<(String, String, String)>>,
+        priv_power_result: Result<(), String>,
+        boost_calls: RefCell<Vec<bool>>,
+        boost_sys_path_to_update: Option<PathBuf>,
+        charge_calls: RefCell<Vec<String>>,
+        charge_result: Result<(), String>,
+    }
+
+    impl FakePowerOps {
+        fn new() -> Self {
+            Self {
+                ppd: None,
+                ppd_calls: RefCell::new(Vec::new()),
+                priv_power_calls: RefCell::new(Vec::new()),
+                priv_power_result: Ok(()),
+                boost_calls: RefCell::new(Vec::new()),
+                boost_sys_path_to_update: None,
+                charge_calls: RefCell::new(Vec::new()),
+                charge_result: Ok(()),
+            }
+        }
+    }
+
+    impl PowerBackendOps for FakePowerOps {
+        fn ppd_state(&self) -> Option<RawProfileBackend> {
+            self.ppd.clone()
+        }
+
+        fn set_ppd(&self, profile: &str) -> Result<(), String> {
+            self.ppd_calls.borrow_mut().push(profile.to_string());
+            Ok(())
+        }
+
+        fn run_privileged_power_apply(
+            &self,
+            platform_value: &str,
+            cap_mode: &str,
+            boost_mode: &str,
+        ) -> Result<(), String> {
+            self.priv_power_calls.borrow_mut().push((
+                platform_value.to_string(),
+                cap_mode.to_string(),
+                boost_mode.to_string(),
+            ));
+            self.priv_power_result.clone()
+        }
+
+        fn run_privileged_cpu_boost(&self, enabled: bool) -> Result<(), String> {
+            self.boost_calls.borrow_mut().push(enabled);
+            if let Some(p) = &self.boost_sys_path_to_update {
+                fs::write(p, if enabled { "1" } else { "0" }).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+
+        fn run_privileged_charge_limit(&self, limit: &str) -> Result<(), String> {
+            self.charge_calls.borrow_mut().push(limit.to_string());
+            self.charge_result.clone()
+        }
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -1093,10 +1254,7 @@ mod tests {
         );
         assert_eq!(code, 2);
         assert!(err.contains("invalid boost mode"));
-        assert_eq!(
-            fs::read_to_string(acpi.join("platform_profile")).unwrap().trim(),
-            "balanced"
-        );
+        assert_eq!(fs::read_to_string(acpi.join("platform_profile")).unwrap().trim(), "balanced");
         assert_eq!(
             fs::read_to_string(root.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"))
                 .unwrap()
@@ -1127,18 +1285,215 @@ mod tests {
     }
 
     #[test]
-    fn energy_status_synthesizes_ultra_eco_and_clears_stale_flag() {
+    fn power_profile_privileged_rolls_back_all_steps_on_partial_policy_or_boost_failure() {
+        let root = temp_dir("priv_rollback");
+        build_fake_sys(&root, 4_000_000, "1");
+        let pol1 = root.join("devices/system/cpu/cpufreq/policy1");
+        fs::create_dir_all(&pol1).unwrap();
+        fs::write(pol1.join("cpuinfo_min_freq"), "1400000\n").unwrap();
+        fs::write(pol1.join("cpuinfo_max_freq"), "4000000\n").unwrap();
+        fs::write(pol1.join("scaling_max_freq"), "4000000\n").unwrap();
+        fs::write(pol1.join("scaling_available_governors"), "powersave schedutil\n").unwrap();
+        fs::write(pol1.join("scaling_governor"), "powersave\n").unwrap();
+
+        let acpi = root.join("firmware/acpi");
+        fs::create_dir_all(&acpi).unwrap();
+        fs::write(acpi.join("platform_profile"), "balanced\n").unwrap();
+
+        // Fail mid-loop on policy1/scaling_max_freq -> policy0 and platform_profile must revert.
+        let fail_pol1 = pol1.join("scaling_max_freq");
+        let (rc1, err1) = run_power_profile_privileged_inner(
+            &root,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+            &mut |p, v| {
+                if p == fail_pol1 {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "injected"));
+                }
+                fs::write(p, v)
+            },
+        );
+        assert_eq!(rc1, 1);
+        assert!(err1.contains("scaling_max_freq"));
+        assert_eq!(fs::read_to_string(acpi.join("platform_profile")).unwrap().trim(), "balanced");
+        assert_eq!(
+            fs::read_to_string(root.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"))
+                .unwrap()
+                .trim(),
+            "4000000"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("devices/system/cpu/cpufreq/policy0/scaling_governor"))
+                .unwrap()
+                .trim(),
+            "powersave"
+        );
+
+        // Fail at step 3 (boost) -> platform_profile + both policies must revert.
+        let fail_boost = root.join("devices/system/cpu/cpufreq/boost");
+        let (rc2, err2) = run_power_profile_privileged_inner(
+            &root,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+            &mut |p, v| {
+                if p == fail_boost {
+                    return Err(io::Error::new(io::ErrorKind::Other, "boost write failed"));
+                }
+                fs::write(p, v)
+            },
+        );
+        assert_eq!(rc2, 1);
+        assert!(err2.contains("boost"));
+        assert_eq!(fs::read_to_string(acpi.join("platform_profile")).unwrap().trim(), "balanced");
+        assert_eq!(fs::read_to_string(&fail_pol1).unwrap().trim(), "4000000");
+        assert_eq!(
+            fs::read_to_string(root.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"))
+                .unwrap()
+                .trim(),
+            "4000000"
+        );
+
+        // If rollback itself fails while reverting platform_profile, report it explicitly.
+        let mut boost_failed = false;
+        let (rc3, err3) = run_power_profile_privileged_inner(
+            &root,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+            &mut |p, v| {
+                if p == fail_boost {
+                    boost_failed = true;
+                    return Err(io::Error::new(io::ErrorKind::Other, "boost write failed"));
+                }
+                if boost_failed && p == acpi.join("platform_profile") {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "rollback denied"));
+                }
+                fs::write(p, v)
+            },
+        );
+        assert_eq!(rc3, 1);
+        assert!(err3.contains("falha ao reverter"), "{err3}");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn entering_and_exiting_extra_low_power_via_platform_helper() {
+        let root = temp_dir("extra_lp");
+        let sys = root.join("sys");
+        build_fake_sys(&sys, 4_000_000, "1");
+        let acpi = sys.join("firmware/acpi");
+        fs::create_dir_all(&acpi).unwrap();
+        fs::write(acpi.join("platform_profile"), "balanced\n").unwrap();
+        fs::write(
+            acpi.join("platform_profile_choices"),
+            "low-power balanced performance\n",
+        )
+        .unwrap();
+
+        let state_file = root.join("power-profile.json");
+        let boost_pref = root.join("cpu-boost.json");
+        write_boost_preference_at(true, &boost_pref).unwrap();
+
+        let ops = FakePowerOps::new();
+        apply_energy_profile_with(&ops, EXTRA_LOW_POWER_ID, true, &sys, &state_file, &boost_pref)
+            .unwrap();
+        assert_eq!(
+            ops.priv_power_calls.borrow().as_slice(),
+            &[(
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            )]
+        );
+        let saved = read_saved_energy_state(&state_file);
+        assert!(saved.extra_low_power);
+        assert!(saved.auto);
+        assert_eq!(saved.previous_profile.as_deref(), Some("balanced"));
+
+        // Simulate hardware capped + low-power active, then exit back to balanced.
+        fs::write(sys.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"), "1600000\n").unwrap();
+        fs::write(acpi.join("platform_profile"), "low-power\n").unwrap();
+        let cur = build_energy_status_json(platform_state_at(&sys), &sys, &state_file, None, None);
+        assert_eq!(cur["active"], EXTRA_LOW_POWER_ID);
+        assert_eq!(cur["auto_activated"], true);
+
+        ops.priv_power_calls.borrow_mut().clear();
+        apply_energy_profile_with(&ops, "balanced", false, &sys, &state_file, &boost_pref).unwrap();
+        assert_eq!(
+            ops.priv_power_calls.borrow().as_slice(),
+            &[(
+                "balanced".to_string(),
+                "max".to_string(),
+                "boost-on".to_string(),
+            )]
+        );
+        assert!(!read_saved_energy_state(&state_file).extra_low_power);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn extra_low_power_rolls_back_ppd_when_privileged_cap_fails() {
+        let root = temp_dir("ppd_rollback");
+        let sys = root.join("sys");
+        build_fake_sys(&sys, 4_000_000, "1");
+        let state_file = root.join("power-profile.json");
+        let boost_pref = root.join("boost.json");
+
+        let mut ops = FakePowerOps::new();
+        ops.ppd = Some(RawProfileBackend {
+            backend: "power-profiles-daemon".to_string(),
+            backend_label: "Power Profiles".to_string(),
+            active: "balanced".to_string(),
+            profiles: vec![
+                ("power-saver".to_string(), "Economia".to_string()),
+                ("balanced".to_string(), "Equilibrado".to_string()),
+            ],
+            requires_auth: false,
+            choices_raw: Vec::new(),
+        });
+        ops.priv_power_result = Err("Polkit recusado".to_string());
+
+        let err = apply_energy_profile_with(
+            &ops,
+            EXTRA_LOW_POWER_ID,
+            false,
+            &sys,
+            &state_file,
+            &boost_pref,
+        )
+        .unwrap_err();
+        assert!(err.contains("Polkit recusado"));
+        assert_eq!(
+            ops.ppd_calls.borrow().as_slice(),
+            &[EXTRA_LOW_POWER_ID.to_string(), "balanced".to_string()]
+        );
+        assert!(!read_saved_energy_state(&state_file).extra_low_power);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn energy_status_synthesizes_ultra_eco_and_clears_stale_flag_and_unavailable() {
         let root = temp_dir("energy_status");
         let sys = root.join("sys");
         build_fake_sys(&sys, 1_600_000, "0");
         let acpi = sys.join("firmware/acpi");
         fs::create_dir_all(&acpi).unwrap();
         fs::write(acpi.join("platform_profile"), "low-power\n").unwrap();
-        fs::write(
-            acpi.join("platform_profile_choices"),
-            "low-power balanced performance\n",
-        )
-        .unwrap();
+        fs::write(acpi.join("platform_profile_choices"), "low-power balanced performance\n").unwrap();
 
         let state_file = root.join("power-profile.json");
         write_saved_energy_state(
@@ -1152,38 +1507,106 @@ mod tests {
         )
         .unwrap();
 
-        let backend = platform_state_at(&sys);
-        let status = build_energy_status_json(backend, &sys, &state_file, None, None);
+        let status = build_energy_status_json(platform_state_at(&sys), &sys, &state_file, None, None);
         assert_eq!(status["active"], EXTRA_LOW_POWER_ID);
         assert_eq!(status["extra_low_power"], true);
-        assert_eq!(status["auto_activated"], true);
-        assert_eq!(status["previous_profile"], "balanced");
         assert_eq!(status["profiles"][0]["id"], EXTRA_LOW_POWER_ID);
 
-        // Clearing cpufreq cap clears stale Ultra Eco flag cleanly.
         fs::write(sys.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"), "4000000\n").unwrap();
-        let cleared =
-            build_energy_status_json(platform_state_at(&sys), &sys, &state_file, None, None);
+        let cleared = build_energy_status_json(platform_state_at(&sys), &sys, &state_file, None, None);
         assert_eq!(cleared["active"], "power-saver");
         assert_eq!(cleared["extra_low_power"], false);
         assert!(!read_saved_energy_state(&state_file).extra_low_power);
+
+        let unavail = build_energy_status_json(None, &sys, &state_file, None, None);
+        assert_eq!(unavail["ok"], false);
+        assert_eq!(unavail["available"], false);
+        assert_eq!(unavail["backend"], "none");
 
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
-    fn cpu_boost_preference_and_battery_charge_limit_validation() {
+    fn cpu_boost_preference_0600_inverted_write_and_restore_opt_in() {
         let root = temp_dir("boost_pref");
         let sys = root.join("sys");
         build_fake_sys(&sys, 4_000_000, "0");
         let pref = root.join("power/cpu-boost.json");
+        let automations = root.join("power/automations.json");
 
-        set_cpu_boost_at(true, &sys, &pref, true).unwrap();
+        set_cpu_boost_with(&RealPowerOps, true, &sys, &pref, true).unwrap();
         assert_eq!(read_hardware_boost(&sys), Some(true));
         assert_eq!(read_boost_preference_at(&pref), Some(true));
+        assert_eq!(fs::metadata(&pref).unwrap().permissions().mode() & 0o777, 0o600);
+
+        // Inverted intel_pstate write
+        let intel_sys = root.join("intel_sys");
+        let intel = intel_sys.join("devices/system/cpu/intel_pstate");
+        fs::create_dir_all(&intel).unwrap();
+        fs::write(intel.join("no_turbo"), "1\n").unwrap();
+        set_cpu_boost_with(&RealPowerOps, true, &intel_sys, &pref, false).unwrap();
+        assert_eq!(fs::read_to_string(intel.join("no_turbo")).unwrap().trim(), "0");
+
+        // Reset hardware boost off and verify restore respects opt-in only.
+        fs::write(sys.join("devices/system/cpu/cpufreq/boost"), "0\n").unwrap();
+        let mut ops = FakePowerOps::new();
+        ops.boost_sys_path_to_update = Some(sys.join("devices/system/cpu/cpufreq/boost"));
+
+        // Missing automations.json -> does not restore or prompt
+        let (v_missing, rc_missing) = restore_cpu_boost_with(&ops, &sys, &pref, &automations);
+        assert_eq!(rc_missing, 0);
+        assert_eq!(v_missing["restored"], false);
+        assert!(ops.boost_calls.borrow().is_empty());
+
+        // Explicitly disabled -> does not restore
+        fs::write(&automations, r#"{"restore_cpu_boost_on_login":false}"#).unwrap();
+        let (v_off, _) = restore_cpu_boost_with(&ops, &sys, &pref, &automations);
+        assert_eq!(v_off["restored"], false);
+        assert!(ops.boost_calls.borrow().is_empty());
+
+        // Opted in + writable sysfs -> restores without error
+        fs::write(&automations, r#"{"restore_cpu_boost_on_login":true}"#).unwrap();
+        let (v_on, rc_on) = restore_cpu_boost_with(&ops, &sys, &pref, &automations);
+        assert_eq!(rc_on, 0);
+        assert_eq!(v_on["restored"], true);
+        assert_eq!(read_hardware_boost(&sys), Some(true));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn battery_charge_limit_rejects_on_battery_and_runs_on_ac() {
+        let root = temp_dir("charge_lim");
+        let supply = root.join("power_supply");
+        fs::create_dir_all(supply.join("AC")).unwrap();
+        fs::create_dir_all(supply.join("BAT0")).unwrap();
+        fs::write(supply.join("AC/online"), "0\n").unwrap();
+        fs::write(supply.join("BAT0/charge_control_end_threshold"), "80\n").unwrap();
+
+        let ops = FakePowerOps::new();
+        let err_bat = apply_charge_limit_with(&ops, &supply, "100").unwrap_err();
+        assert!(err_bat.contains("carregador"));
+        assert!(ops.charge_calls.borrow().is_empty());
+
+        fs::write(supply.join("AC/online"), "1\n").unwrap();
+        apply_charge_limit_with(&ops, &supply, "100").unwrap();
+        assert_eq!(ops.charge_calls.borrow().as_slice(), &["100".to_string()]);
+
+        let mut ops_missing = FakePowerOps::new();
+        ops_missing.charge_result =
+            Err("A integração segura de limite de carga não está instalada.".to_string());
+        let err_missing = apply_charge_limit_with(&ops_missing, &supply, "80").unwrap_err();
+        assert!(err_missing.contains("integração segura"));
 
         let (_, bad_rc) = battery_charge_limit_cli(&["set".to_string(), "90".to_string()]);
         assert_eq!(bad_rc, 2);
+
+        // Missing charge_control_end_threshold reports unavailable contract.
+        fs::remove_file(supply.join("BAT0/charge_control_end_threshold")).unwrap();
+        let unavail: Value = serde_json::from_str(&battery_charge_limit_status_json(&supply)).unwrap();
+        assert_eq!(unavail["ok"], false);
+        assert_eq!(unavail["available"], false);
+        assert_eq!(unavail["limit"], 0);
 
         let _ = fs::remove_dir_all(root);
     }
