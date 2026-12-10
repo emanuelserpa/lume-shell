@@ -38,6 +38,7 @@ Item {
     property int appearanceVariantIndex: 0
     property string studioSection: "wallpaper"
     property string catalogCategoryFilter: "all"
+    property string pendingRemoveThemeId: ""
     property bool glassExpanded: false
     property bool syncingKeywordText: false
     property string pendingColorListPath: ""
@@ -2814,6 +2815,81 @@ Item {
                         }
                     }
 
+                    Rectangle {
+                        visible: root.pendingRemoveThemeId.length > 0
+                        width: parent.width
+                        height: confirmRemoveCol.implicitHeight + 16
+                        radius: root.themeColors.radiusSm
+                        color: root.themeColors.withAlpha(root.themeColors.red, 0.12)
+                        border.width: 1
+                        border.color: root.themeColors.withAlpha(root.themeColors.red, 0.45)
+
+                        Column {
+                            id: confirmRemoveCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 8
+                            spacing: 6
+
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: "Remover o tema comunitário ativo '" + root.pendingRemoveThemeId + "'? O tema voltará para Lume Original."
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                            }
+
+                            Row {
+                                spacing: 8
+
+                                Rectangle {
+                                    width: cancelRemTxt.implicitWidth + 16
+                                    height: 24
+                                    radius: root.themeColors.radiusSm
+                                    color: root.themeColors.surfaceElevated
+                                    border.width: 1
+                                    border.color: root.themeColors.adaptiveCardBorder
+                                    Text {
+                                        id: cancelRemTxt
+                                        anchors.centerIn: parent
+                                        text: "Cancelar"
+                                        color: root.cSecondary
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.pendingRemoveThemeId = "" }
+                                }
+
+                                Rectangle {
+                                    width: okRemTxt.implicitWidth + 16
+                                    height: 24
+                                    radius: root.themeColors.radiusSm
+                                    color: root.themeColors.red
+                                    Text {
+                                        id: okRemTxt
+                                        anchors.centerIn: parent
+                                        text: "Confirmar remoção"
+                                        color: root.themeColors.backgroundOpaque
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                        font.weight: Font.DemiBold
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            const id = root.pendingRemoveThemeId
+                                            root.pendingRemoveThemeId = ""
+                                            ThemeState.removeUserTheme(id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Flickable {
                         id: themesFlick
                         activeFocusOnTab: false
@@ -2950,7 +3026,7 @@ Item {
                                 }
 
                                 Text {
-                                    visible: paletteCard.modelData.origin === "user" && !paletteCard.isSelected
+                                    visible: paletteCard.modelData.origin === "user"
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "×"
                                     color: removeHov.hovered ? root.themeColors.red : root.cMuted
@@ -2964,7 +3040,12 @@ Item {
                                             const targetId = paletteCard.modelData.catalogKind === "family"
                                                              ? (paletteCard.modelData.familyId ?? paletteCard.modelData.defaultId)
                                                              : paletteCard.modelData.id
-                                            ThemeState.removeUserTheme(targetId)
+                                            if (paletteCard.isSelected) {
+                                                root.pendingRemoveThemeId = String(targetId)
+                                            } else {
+                                                root.pendingRemoveThemeId = ""
+                                                ThemeState.removeUserTheme(targetId)
+                                            }
                                         }
                                     }
                                     Accessible.role: Accessible.Button

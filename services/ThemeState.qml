@@ -26,6 +26,10 @@ Item {
     property var integrations: []
     property var adapterBusy: ({})
     property string integrationMessage: ""
+    property string integrationMessageTone: "info"
+    property string adapterError: ""
+    property int adapterRevision: 0
+    property var pendingAdapterQueue: []
     property var diagnosticReport: null
     property bool diagnosticBusy: false
     property var userThemes: []
@@ -114,23 +118,45 @@ Item {
         return true
     }
 
-    function _setAdapterBusyState(adapterId, busy) {
-        const next = Object.assign({}, root.adapterBusy)
-        if (busy)
-            next[adapterId] = true
-        else
-            delete next[adapterId]
+    function _refreshAdapterBusyFromState() {
+        const next = {}
+        if (adapterProc.running && adapterProc.activeAdapter.length > 0)
+            next[adapterProc.activeAdapter] = true
+        for (let i = 0; i < root.pendingAdapterQueue.length; ++i)
+            next[root.pendingAdapterQueue[i].adapterId] = true
         root.adapterBusy = next
     }
 
-    function _queueAdapterCommand(adapterId, cmdArgs) {
-        if (!adapterId || adapterProc.running)
-            return false
-        root._setAdapterBusyState(adapterId, true)
-        root.integrationMessage = ""
-        adapterProc.activeAdapter = String(adapterId)
-        adapterProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(cmdArgs)
+    function _startNextAdapterCommand() {
+        if (adapterProc.running || root.pendingAdapterQueue.length === 0) {
+            root._refreshAdapterBusyFromState()
+            return
+        }
+        const q = root.pendingAdapterQueue.slice()
+        const nextItem = q.shift()
+        root.pendingAdapterQueue = q
+        adapterProc.activeAdapter = nextItem.adapterId
+        adapterProc.activeRevision = nextItem.revision
+        adapterProc.streamHandled = false
+        adapterProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(nextItem.cmdArgs)
         adapterProc.running = true
+        root._refreshAdapterBusyFromState()
+    }
+
+    function _queueAdapterCommand(adapterId, cmdArgs) {
+        const aid = String(adapterId ?? "").trim()
+        if (!aid)
+            return false
+        root.adapterRevision += 1
+        const rev = root.adapterRevision
+        // Coalesce pending operations for the same adapter while preserving other queued adapters.
+        const filtered = root.pendingAdapterQueue.filter(item => item.adapterId !== aid)
+        filtered.push({ adapterId: aid, cmdArgs: cmdArgs, revision: rev })
+        root.pendingAdapterQueue = filtered
+        root.integrationMessage = ""
+        root.adapterError = ""
+        root.integrationMessageTone = "info"
+        root._startNextAdapterCommand()
         return true
     }
 
@@ -139,7 +165,15 @@ Item {
     }
 
     function retryAdapter(adapterId) {
-        return root._queueAdapterCommand(adapterId, ["retry-adapter", String(adapterId)])
+        const aid = String(adapterId ?? "").trim()
+        const entry = (root.integrations || []).find(item => String(item.id ?? "") === aid)
+        if (entry && !entry.enabled) {
+            root.adapterError = "Integração '" + aid + "' está desativada (opt-in)."
+            root.integrationMessage = root.adapterError
+            root.integrationMessageTone = "error"
+            return false
+        }
+        return root._queueAdapterCommand(aid, ["retry-adapter", aid])
     }
 
     function restoreAdapter(adapterId) {
@@ -150,6 +184,7 @@ Item {
         if (diagnoseProc.running)
             return false
         root.diagnosticBusy = true
+        diagnoseProc.streamHandled = false
         diagnoseProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "diagnose"]
         diagnoseProc.running = true
         return true
@@ -780,17 +815,23 @@ Item {
     Process {
         id: initProc
         property int revision: 0
+        property bool streamHandled: false
         onRunningChanged: {
-            if (running)
+            if (running) {
                 revision = root.themeRequest.revision
+                streamHandled = false
+            }
         }
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "get"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
+                initProc.streamHandled = true
                 if (ThemeRequest.isCurrent(root.themeRequest, initProc.revision)) {
                     root.applyCommandResult(this.text, true)
-                    hyprlockInitProc.running = true
+                    const hyprlockEntry = (root.integrations || []).find(item => String(item.id ?? "") === "hyprlock")
+                    if (hyprlockEntry && hyprlockEntry.enabled && !hyprlockEntry.inSync)
+                        hyprlockInitProc.running = true
                 }
             }
         }
@@ -803,7 +844,7 @@ Item {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (!result.ok)
+                    if (!result.ok && !result.skipped)
                         console.warn("ThemeState: Hyprlock palette bootstrap failed:", result.error)
                 } catch (error) {
                     console.warn("ThemeState: invalid Hyprlock palette bootstrap response:", error)
@@ -815,78 +856,143 @@ Item {
     Process {
         id: adapterProc
         property string activeAdapter: ""
+        property int activeRevision: 0
+        property bool streamHandled: false
         stdout: StdioCollector {
             onStreamFinished: {
+                adapterProc.streamHandled = true
                 const aid = adapterProc.activeAdapter
+                const rev = adapterProc.activeRevision
                 adapterProc.activeAdapter = ""
-                root._setAdapterBusyState(aid, false)
                 const response = CommandResult.decode(this.text)
+                const data = response.data || ({})
+                const isLatest = (rev === root.adapterRevision)
+                // Always synchronize persisted preference list when present, even on sync failure.
+                if (isLatest && Array.isArray(data.integrations))
+                    root.integrations = data.integrations
                 if (!response.ok) {
-                    root.error = response.error
-                    return
+                    const errText = String(response.error ?? "Falha na integração.")
+                    root.error = errText
+                    if (isLatest) {
+                        root.adapterError = errText
+                        root.integrationMessage = errText
+                        root.integrationMessageTone = "error"
+                    }
+                } else {
+                    root.error = ""
+                    if (isLatest) {
+                        root.adapterError = ""
+                        if (data.restore) {
+                            const r = data.restore
+                            const count = Array.isArray(r.restored) ? r.restored.length : 0
+                            if (r.status === "partial") {
+                                root.integrationMessageTone = "warning"
+                                root.integrationMessage = "Restauração parcial (" + aid + "): " + count + " removido(s), conflitos preservados."
+                            } else if (count > 0) {
+                                root.integrationMessageTone = "success"
+                                root.integrationMessage = "Restaurado (" + aid + "): " + count + " item(ns) gerenciado(s) removidos com segurança."
+                            } else {
+                                root.integrationMessageTone = "info"
+                                root.integrationMessage = "Nenhuma alteração gerenciada pelo Lume encontrada para " + aid + "."
+                            }
+                        } else if (data.status === "partial" || data.status === "restart_required") {
+                            root.integrationMessageTone = "warning"
+                            root.integrationMessage = data.status === "restart_required"
+                                ? "Configuração aplicada para " + aid + " (reabra os aplicativos afetados)."
+                                : "Sincronização parcial para " + aid + "; verifique os avisos abaixo."
+                        } else if (data.enabled === false) {
+                            root.integrationMessageTone = "info"
+                            root.integrationMessage = "Integração '" + aid + "' desativada."
+                        }
+                    }
                 }
-                const result = response.data
-                if (Array.isArray(result.integrations))
-                    root.integrations = result.integrations
-                if (result.restore && Array.isArray(result.restore.restored)) {
-                    const count = result.restore.restored.length
-                    root.integrationMessage = count > 0
-                        ? "Restaurado (" + aid + "): " + count + " item(ns) gerenciado(s) removidos com segurança."
-                        : "Nenhuma alteração gerenciada pelo Lume encontrada para " + aid + "."
-                }
-                root.error = ""
+                root._startNextAdapterCommand()
             }
         }
         onRunningChanged: {
-            if (!running && adapterProc.activeAdapter.length > 0) {
-                const aid = adapterProc.activeAdapter
-                adapterProc.activeAdapter = ""
-                root._setAdapterBusyState(aid, false)
+            if (!running && !adapterProc.streamHandled && adapterProc.activeAdapter.length > 0) {
+                Qt.callLater(() => {
+                    if (!adapterProc.running && !adapterProc.streamHandled && adapterProc.activeAdapter.length > 0) {
+                        adapterProc.activeAdapter = ""
+                        root.adapterError = "Operação de integração encerrada sem resposta."
+                        root.integrationMessage = root.adapterError
+                        root.integrationMessageTone = "error"
+                        root._startNextAdapterCommand()
+                    }
+                })
             }
         }
     }
 
     Process {
         id: diagnoseProc
+        property bool streamHandled: false
         stdout: StdioCollector {
             onStreamFinished: {
+                diagnoseProc.streamHandled = true
                 root.diagnosticBusy = false
-                try {
-                    const parsed = JSON.parse(this.text)
-                    if (parsed && parsed.ok)
-                        root.diagnosticReport = parsed
-                } catch (err) {
-                    root.error = "Falha ao ler diagnóstico de temas."
+                const response = CommandResult.decode(this.text)
+                if (!response.ok) {
+                    const errText = String(response.error ?? "Falha ao executar diagnóstico.")
+                    root.error = errText
+                    root.adapterError = errText
+                    root.integrationMessage = errText
+                    root.integrationMessageTone = "error"
+                    return
                 }
+                root.diagnosticReport = response.data
+                root.adapterError = ""
             }
         }
         onRunningChanged: {
-            if (!running)
-                root.diagnosticBusy = false
+            if (!running && !diagnoseProc.streamHandled) {
+                Qt.callLater(() => {
+                    if (!diagnoseProc.running && !diagnoseProc.streamHandled) {
+                        root.diagnosticBusy = false
+                        root.adapterError = "Diagnóstico encerrado sem resposta."
+                    }
+                })
+            }
         }
     }
 
     Process {
         id: packageProc
+        property bool streamHandled: false
+        onRunningChanged: {
+            if (running) {
+                streamHandled = false
+            } else if (!packageProc.streamHandled) {
+                Qt.callLater(() => {
+                    if (!packageProc.running && !packageProc.streamHandled)
+                        root.packageBusy = false
+                })
+            }
+        }
         stdout: StdioCollector {
             onStreamFinished: {
+                packageProc.streamHandled = true
                 root.packageBusy = false
                 const response = CommandResult.decode(this.text)
                 if (!response.ok) {
-                    root.error = response.error
+                    const errText = String(response.error ?? "Falha no pacote de tema.")
+                    root.error = errText
+                    root.integrationMessage = errText
+                    root.integrationMessageTone = "error"
                     return
                 }
                 root.applyCommandResult(this.text, true)
                 const data = response.data
-                if (data.removed)
-                    root.integrationMessage = "Tema comunitário removido."
-                else if (data.imported)
+                if (data.removed) {
+                    root.integrationMessageTone = data.fallbackApplied ? "warning" : "success"
+                    root.integrationMessage = data.fallbackApplied
+                        ? "Tema comunitário ativo removido; tema alternado para " + String(data.current ?? "lume-original") + "."
+                        : "Tema comunitário removido."
+                } else if (data.imported) {
+                    root.integrationMessageTone = "success"
                     root.integrationMessage = "Tema comunitário instalado: " + String(data.imported.name ?? data.imported.id ?? "")
+                }
             }
-        }
-        onRunningChanged: {
-            if (!running)
-                root.packageBusy = false
         }
     }
 }

@@ -21,7 +21,7 @@ Column {
     width: parent ? parent.width : 0
     spacing: root.themeColors.spacingTokens.md
 
-    function statusLabel(status, busy) {
+    function statusLabel(status, busy, consentState) {
         if (busy)
             return "Aplicando…"
         if (status === "configured")
@@ -38,8 +38,13 @@ Column {
             return "Conflito detectado"
         if (status === "failed")
             return "Falha"
-        if (status === "disabled")
+        if (status === "disabled") {
+            if (consentState === "awaiting_consent")
+                return "Aguardando autorização"
+            if (consentState === "ambiguous")
+                return "Legado ambíguo"
             return "Desativado (opt-in)"
+        }
         if (status === "unsupported")
             return "Não instalado"
         return "Disponível (não aplicado)"
@@ -140,11 +145,17 @@ Column {
             }
 
             Text {
-                visible: ThemeState.integrationMessage.length > 0
+                visible: ThemeState.integrationMessage.length > 0 || ThemeState.adapterError.length > 0
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: ThemeState.integrationMessage
-                color: root.themeColors.green
+                text: ThemeState.adapterError.length > 0 && ThemeState.integrationMessage.length === 0
+                      ? ThemeState.adapterError
+                      : ThemeState.integrationMessage
+                color: ThemeState.integrationMessageTone === "error" || ThemeState.adapterError.length > 0
+                       ? root.themeColors.red
+                       : (ThemeState.integrationMessageTone === "warning"
+                          ? root.themeColors.yellow
+                          : (ThemeState.integrationMessageTone === "info" ? root.cSecondary : root.themeColors.green))
                 font.family: root.themeColors.fontFamily
                 font.pixelSize: root.themeColors.spotlightKeycapFontSize
             }
@@ -278,7 +289,7 @@ Column {
                                 Text {
                                     id: statusTxt
                                     anchors.centerIn: parent
-                                    text: root.statusLabel(adapterCard.cardStatus, adapterCard.isBusy)
+                                    text: root.statusLabel(adapterCard.cardStatus, adapterCard.isBusy, String(adapterCard.modelData.consentState ?? ""))
                                     color: adapterCard.badgeColor
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.caption
