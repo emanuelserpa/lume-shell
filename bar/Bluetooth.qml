@@ -125,7 +125,7 @@ Item {
         fontPixelSize: root.theme.iconTokens.lg
         textColor: Boolean(root.bluetoothData.powered)
                    ? (Number(root.bluetoothData.connected_count ?? 0) > 0
-                      ? root.theme.primary
+                      ? root.theme.networkAccent
                       : root.theme.surfaceForeground)
                    : root.theme.surfaceVariantForeground
         highlighted: popup.visible

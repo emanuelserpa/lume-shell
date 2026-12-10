@@ -24,11 +24,7 @@ Item {
     property string filterText: ""
     property string kbZone: "gallery"
     property int catIndex: -1
-    readonly property var themeFamilies: [
-        { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: ThemeState.palettes["catppuccin-mocha"].accent },
-        { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: ThemeState.palettes["rose-pine"].accent },
-        { id: "dracula", name: "Dracula", variants: ["dracula", "dracula-pro", "dracula-pro-blade", "dracula-pro-van-helsing"], labels: ["Classic", "Pro", "Blade", "Van Helsing"], defaultId: "dracula", accent: ThemeState.palettes["dracula"].accent }
-    ]
+    readonly property var themeFamilies: ThemeState.catalogFamilies
     property var wallpaperColors: []
     property string colorWallpaper: ""
     property string selectedSourceColor: "auto"
@@ -42,6 +38,7 @@ Item {
     property int appearanceVariantIndex: 0
     property string studioSection: "wallpaper"
     property string catalogCategoryFilter: "all"
+    property string pendingRemoveThemeId: ""
     property bool glassExpanded: false
     property bool syncingKeywordText: false
     property string pendingColorListPath: ""
@@ -67,7 +64,7 @@ Item {
             const activeInFamily = entry.variants.indexOf(ThemeState.currentTheme) >= 0
                                    ? ThemeState.currentTheme
                                    : entry.defaultId
-            return ThemeState.palettes[activeInFamily] ?? ThemeState.currentPalette
+            return ThemeState.paletteForId(activeInFamily) ?? ThemeState.currentPalette
         }
         if (entry.id === "chameleon") {
             if (root.previewTheme?.colors)
@@ -75,9 +72,9 @@ Item {
             const activeChameleon = ThemeState.currentTheme.startsWith("chameleon")
                                     ? ThemeState.currentTheme
                                     : "chameleon"
-            return ThemeState.palettes[activeChameleon] ?? ThemeState.currentPalette
+            return ThemeState.paletteForId(activeChameleon) ?? ThemeState.currentPalette
         }
-        return ThemeState.palettes[entry.id] ?? ThemeState.currentPalette
+        return ThemeState.paletteForId(entry.id) ?? ThemeState.currentPalette
     }
 
     function subtitleForEntry(entry) {
@@ -85,6 +82,14 @@ Item {
             return ""
         if (entry.id === "chameleon")
             return "Dinâmico · Wallpaper"
+        if (entry.origin === "user") {
+            const author = String(entry.author ?? "Comunidade")
+            return entry.catalogKind === "family"
+                   ? "Comunidade · " + entry.variants.length + " estilos"
+                   : "Comunidade · " + author
+        }
+        if (entry.origin === "legacy")
+            return "Legado preservado"
         if (entry.catalogKind === "family")
             return entry.variants.length + " estilos"
         return entry.category === "light" ? "Claro" : "Escuro"
@@ -438,7 +443,9 @@ Item {
         })
         const familyIds = []
         root.themeFamilies.forEach(function(f) { familyIds.push.apply(familyIds, f.variants) })
-        const matchesCategory = function(isLightEntry) {
+        const matchesOriginAndCategory = function(isLightEntry, entryOrigin) {
+            if (root.catalogCategoryFilter === "user")
+                return entryOrigin === "user"
             if (root.catalogCategoryFilter === "light")
                 return isLightEntry
             if (root.catalogCategoryFilter === "dark")
@@ -448,16 +455,18 @@ Item {
         const singles = themes.filter(function(t) {
             const isLight = String(t.category ?? "dark") === "light"
             return familyIds.indexOf(t.id) < 0
-                && matchesCategory(isLight)
+                && matchesOriginAndCategory(isLight, String(t.origin ?? "official"))
                 && (q.length === 0 || String(t.name ?? "").toLowerCase().includes(q))
         })
         const families = root.themeFamilies.filter(function(f) {
             const hasLight = f.variants.some(function(id) {
-                return String(ThemeState.palettes[id]?.category ?? "dark") === "light"
+                return String(ThemeState.paletteForId(id)?.category ?? "dark") === "light"
             })
             const hasDark = f.variants.some(function(id) {
-                return String(ThemeState.palettes[id]?.category ?? "dark") !== "light"
+                return String(ThemeState.paletteForId(id)?.category ?? "dark") !== "light"
             })
+            if (root.catalogCategoryFilter === "user" && String(f.origin ?? "official") !== "user")
+                return false
             if (root.catalogCategoryFilter === "light" && !hasLight)
                 return false
             if (root.catalogCategoryFilter === "dark" && !hasDark)
@@ -471,15 +480,25 @@ Item {
         }).map(function(f) {
             return {
                 id: "family:" + f.id,
+                familyId: f.id,
                 name: f.name,
                 accent: f.accent,
+                origin: f.origin ?? "official",
                 catalogKind: "family",
                 variants: f.variants,
                 labels: f.labels,
                 defaultId: f.defaultId
             }
         })
-        return singles.concat(families)
+        const combined = singles.concat(families)
+        const priority = { "family:lume-original": 0, "chameleon": 1 }
+        return combined.sort(function(a, b) {
+            const pa = priority[a.id] !== undefined ? priority[a.id] : 10
+            const pb = priority[b.id] !== undefined ? priority[b.id] : 10
+            if (pa !== pb)
+                return pa - pb
+            return 0
+        })
     }
 
     function entryContainsTheme(entry, themeId) {
@@ -513,7 +532,7 @@ Item {
     }
 
     function switchStudioSection(targetSection, delta) {
-        const sections = ["wallpaper", "themes", "bar"]
+        const sections = ["wallpaper", "themes", "integrations", "bar"]
         let next
         if (targetSection && sections.indexOf(targetSection) >= 0) {
             next = targetSection
@@ -1056,6 +1075,7 @@ Item {
                             model: [
                                 { id: "wallpaper", label: "Wallpapers" },
                                 { id: "themes", label: "Temas" },
+                                { id: "integrations", label: "Integrações" },
                                 { id: "bar", label: "Barra" }
                             ]
                             delegate: Rectangle {
@@ -1328,7 +1348,8 @@ Item {
                             model: [
                                 { id: "all", label: "Todos" },
                                 { id: "dark", label: "Escuros" },
-                                { id: "light", label: "Claros" }
+                                { id: "light", label: "Claros" },
+                                { id: "user", label: "Comunidade" }
                             ]
                             delegate: Rectangle {
                                 id: catFilterBtn
@@ -2416,8 +2437,13 @@ Item {
                                 Row {
                                     spacing: 4
                                     Rectangle { width: 24; height: 5; radius: 2.5; color: root.stageAccent }
-                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stageGreen }
-                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.themeColors.yellow }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stagePalette?.functionalAccents?.media ?? root.stageGreen }
+                                    Rectangle { width: 12; height: 5; radius: 2.5; color: root.stagePalette?.functionalAccents?.notifications ?? root.themeColors.yellow }
+                                    Rectangle {
+                                        visible: Boolean(root.stagePalette?.functionalAccents?.clock)
+                                        width: 10; height: 5; radius: 2.5
+                                        color: root.stagePalette?.functionalAccents?.clock ?? root.themeColors.yellow
+                                    }
                                 }
                             }
 
@@ -2789,6 +2815,81 @@ Item {
                         }
                     }
 
+                    Rectangle {
+                        visible: root.pendingRemoveThemeId.length > 0
+                        width: parent.width
+                        height: confirmRemoveCol.implicitHeight + 16
+                        radius: root.themeColors.radiusSm
+                        color: root.themeColors.withAlpha(root.themeColors.red, 0.12)
+                        border.width: 1
+                        border.color: root.themeColors.withAlpha(root.themeColors.red, 0.45)
+
+                        Column {
+                            id: confirmRemoveCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 8
+                            spacing: 6
+
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: "Remover o tema comunitário ativo '" + root.pendingRemoveThemeId + "'? O tema voltará para Lume Original."
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                            }
+
+                            Row {
+                                spacing: 8
+
+                                Rectangle {
+                                    width: cancelRemTxt.implicitWidth + 16
+                                    height: 24
+                                    radius: root.themeColors.radiusSm
+                                    color: root.themeColors.surfaceElevated
+                                    border.width: 1
+                                    border.color: root.themeColors.adaptiveCardBorder
+                                    Text {
+                                        id: cancelRemTxt
+                                        anchors.centerIn: parent
+                                        text: "Cancelar"
+                                        color: root.cSecondary
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.pendingRemoveThemeId = "" }
+                                }
+
+                                Rectangle {
+                                    width: okRemTxt.implicitWidth + 16
+                                    height: 24
+                                    radius: root.themeColors.radiusSm
+                                    color: root.themeColors.red
+                                    Text {
+                                        id: okRemTxt
+                                        anchors.centerIn: parent
+                                        text: "Confirmar remoção"
+                                        color: root.themeColors.backgroundOpaque
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.spotlightKeycapFontSize
+                                        font.weight: Font.DemiBold
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            const id = root.pendingRemoveThemeId
+                                            root.pendingRemoveThemeId = ""
+                                            ThemeState.removeUserTheme(id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Flickable {
                         id: themesFlick
                         activeFocusOnTab: false
@@ -2925,6 +3026,33 @@ Item {
                                 }
 
                                 Text {
+                                    visible: paletteCard.modelData.origin === "user"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "×"
+                                    color: removeHov.hovered ? root.themeColors.red : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+
+                                    HoverHandler { id: removeHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            const targetId = paletteCard.modelData.catalogKind === "family"
+                                                             ? (paletteCard.modelData.familyId ?? paletteCard.modelData.defaultId)
+                                                             : paletteCard.modelData.id
+                                            if (paletteCard.isSelected) {
+                                                root.pendingRemoveThemeId = String(targetId)
+                                            } else {
+                                                root.pendingRemoveThemeId = ""
+                                                ThemeState.removeUserTheme(targetId)
+                                            }
+                                        }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Remover tema comunitário " + String(paletteCard.modelData.name ?? "")
+                                }
+
+                                Text {
                                     visible: paletteCard.isSelected
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "✓"
@@ -2958,6 +3086,12 @@ Item {
                     }
                 }
             }
+            }
+
+            ThemeIntegrationsSection {
+                id: integrationsSection
+                visible: root.studioSection === "integrations"
+                themeColors: root.themeColors
             }
 
             // =================================================================

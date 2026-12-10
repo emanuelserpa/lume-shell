@@ -12,9 +12,29 @@ Item {
     width: 0
     height: 0
 
-    property string currentTheme: "catppuccin-mocha"
+    property string currentTheme: "lume-original"
+    property string activeOrigin: "official"
+    property string migrationNotice: ""
     property string error: ""
     property var themeRequest: ThemeRequest.create()
+    property var catalogThemes: []
+    property var catalogFamilies: [
+        { id: "lume-original", name: "Lume Original", variants: ["lume-original", "lume-original-light", "lume-original-oled"], labels: ["Dark", "Light", "OLED"], defaultId: "lume-original", accent: "#36D9E7" },
+        { id: "catppuccin", name: "Catppuccin", variants: ["catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"], labels: ["Latte", "Frappé", "Macchiato", "Mocha"], defaultId: "catppuccin-mocha", accent: "#89b4fa" },
+        { id: "rose-pine", name: "Rosé Pine", variants: ["rose-pine", "rose-pine-moon", "rose-pine-dawn"], labels: ["Main", "Moon", "Dawn"], defaultId: "rose-pine", accent: "#c4a7e7" }
+    ]
+    property var integrations: []
+    property var adapterBusy: ({})
+    property string integrationMessage: ""
+    property string integrationMessageTone: "info"
+    property string adapterError: ""
+    property int adapterRevision: 0
+    property var pendingAdapterQueue: []
+    property var diagnosticReport: null
+    property bool diagnosticBusy: false
+    property var userThemes: []
+    property var userThemeErrors: []
+    property bool packageBusy: false
 
     function applyCommandResult(text, includeCurrentTheme) {
         const response = CommandResult.decode(text)
@@ -27,42 +47,310 @@ Item {
         const result = response.data
         if (result.variants)
             root.dynamicVariants = result.variants
-        if (result.theme && result.theme.id
-                && result.theme.id.startsWith("chameleon") && result.theme.colors)
-            root.dynamicChameleon = result.theme.colors
-        if (includeCurrentTheme && result.current && root.palettes[result.current])
+        if (result.theme && result.theme.id && result.theme.colors) {
+            if (result.theme.id.startsWith("chameleon")) {
+                root.dynamicChameleon = result.theme.colors
+            } else if (!root.palettes[result.theme.id]) {
+                // Keep non-official legacy or user themes synchronized without hardcoding them in QML.
+                const nextDyn = Object.assign({}, root.dynamicVariants)
+                nextDyn[result.theme.id] = result.theme
+                root.dynamicVariants = nextDyn
+            }
+        }
+        if (result.catalog) {
+            if (Array.isArray(result.catalog.themes))
+                root.catalogThemes = result.catalog.themes
+            if (Array.isArray(result.catalog.families))
+                root.catalogFamilies = result.catalog.families
+        }
+        if (result.origin)
+            root.activeOrigin = String(result.origin)
+        root.migrationNotice = String(result.migration_notice ?? "")
+        if (includeCurrentTheme && result.current
+                && (root.palettes[result.current] || root.dynamicVariants[result.current]
+                    || (result.theme && result.theme.id === result.current)))
             root.currentTheme = result.current
         if (result.adapters)
             root.syncedAdapters = result.adapters
+        if (Array.isArray(result.integrations))
+            root.integrations = result.integrations
+        if (Array.isArray(result.user_themes))
+            root.userThemes = result.user_themes
+        if (Array.isArray(result.user_theme_errors))
+            root.userThemeErrors = result.user_theme_errors
         root.error = ""
     }
 
+    function paletteForId(themeId) {
+        return root.palettes[themeId] ?? root.resolvedDynamicPalette(themeId)
+    }
 
-    readonly property var themesList: [
-        { id: "catppuccin-latte", name: "Catppuccin Latte", category: "light", accent: "#1e66f5" },
-        { id: "catppuccin-frappe", name: "Catppuccin Frappé", category: "dark", accent: "#8caaee" },
-        { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", category: "dark", accent: "#8aadf4" },
-        { id: "catppuccin-mocha", name: "Catppuccin Mocha", category: "dark", accent: "#89b4fa" },
-        { id: "chameleon", name: "Chameleon", category: "dark", accent: root.palettes["chameleon"]?.accent ?? "#4ca8e0" },
-        { id: "chameleon-light", name: "Chameleon Light", category: "light", accent: root.palettes["chameleon-light"]?.accent ?? "#4a6fa5" },
-        { id: "chameleon-oled", name: "Chameleon OLED", category: "dark", accent: root.palettes["chameleon-oled"]?.accent ?? "#3ea9e7" },
-        { id: "dracula", name: "Dracula", category: "dark", accent: "#bd93f9" },
-        { id: "dracula-pro", name: "Dracula Pro", category: "dark", accent: "#9580ff" },
-        { id: "dracula-pro-blade", name: "Dracula Pro Blade", category: "dark", accent: "#80ffea" },
-        { id: "dracula-pro-van-helsing", name: "Dracula Pro Van Helsing", category: "dark", accent: "#9580ff" },
-        { id: "everforest", name: "Everforest", category: "dark", accent: "#a7c080" },
-        { id: "ghostty", name: "Ghostty", category: "dark", accent: "#82a2be" },
-        { id: "gruvbox", name: "Gruvbox", category: "dark", accent: "#fe8019" },
-        { id: "kanagawa", name: "Kanagawa Wave", category: "dark", accent: "#7e9cd8" },
-        { id: "nord", name: "Nord", category: "dark", accent: "#88c0d0" },
-        { id: "rose-pine", name: "Rosé Pine", category: "dark", accent: "#c4a7e7" },
-        { id: "rose-pine-moon", name: "Rosé Pine Moon", category: "dark", accent: "#c4a7e7" },
-        { id: "rose-pine-dawn", name: "Rosé Pine Dawn", category: "light", accent: "#286983" },
-        { id: "solarized-dark", name: "Solarized", category: "dark", accent: "#268bd2" },
-        { id: "tokyo-night", name: "Tokyo Night", category: "dark", accent: "#7aa2f7" }
+    function importUserTheme(filePath, overwrite) {
+        if (!filePath || packageProc.running)
+            return false
+        root.packageBusy = true
+        const args = ["import-theme", String(filePath)]
+        if (overwrite)
+            args.push("--overwrite")
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(args)
+        packageProc.running = true
+        return true
+    }
+
+    function removeUserTheme(themeOrPkgId) {
+        if (!themeOrPkgId || packageProc.running)
+            return false
+        root.packageBusy = true
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "remove-theme", String(themeOrPkgId)]
+        packageProc.running = true
+        return true
+    }
+
+    function exportThemePackage(themeId, outputPath) {
+        if (!themeId || packageProc.running)
+            return false
+        root.packageBusy = true
+        const args = ["export-theme", String(themeId)]
+        if (outputPath)
+            args.push(String(outputPath))
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(args)
+        packageProc.running = true
+        return true
+    }
+
+    function _refreshAdapterBusyFromState() {
+        const next = {}
+        if (adapterProc.running && adapterProc.activeAdapter.length > 0)
+            next[adapterProc.activeAdapter] = true
+        for (let i = 0; i < root.pendingAdapterQueue.length; ++i)
+            next[root.pendingAdapterQueue[i].adapterId] = true
+        root.adapterBusy = next
+    }
+
+    function _startNextAdapterCommand() {
+        if (adapterProc.running || root.pendingAdapterQueue.length === 0) {
+            root._refreshAdapterBusyFromState()
+            return
+        }
+        const q = root.pendingAdapterQueue.slice()
+        const nextItem = q.shift()
+        root.pendingAdapterQueue = q
+        adapterProc.activeAdapter = nextItem.adapterId
+        adapterProc.activeRevision = nextItem.revision
+        adapterProc.streamHandled = false
+        adapterProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(nextItem.cmdArgs)
+        adapterProc.running = true
+        root._refreshAdapterBusyFromState()
+    }
+
+    function _queueAdapterCommand(adapterId, cmdArgs) {
+        const aid = String(adapterId ?? "").trim()
+        if (!aid)
+            return false
+        root.adapterRevision += 1
+        const rev = root.adapterRevision
+        // Coalesce pending operations for the same adapter while preserving other queued adapters.
+        const filtered = root.pendingAdapterQueue.filter(item => item.adapterId !== aid)
+        filtered.push({ adapterId: aid, cmdArgs: cmdArgs, revision: rev })
+        root.pendingAdapterQueue = filtered
+        root.integrationMessage = ""
+        root.adapterError = ""
+        root.integrationMessageTone = "info"
+        root._startNextAdapterCommand()
+        return true
+    }
+
+    function setAdapterEnabled(adapterId, enabled) {
+        return root._queueAdapterCommand(adapterId, ["set-adapter", String(adapterId), enabled ? "on" : "off"])
+    }
+
+    function retryAdapter(adapterId) {
+        const aid = String(adapterId ?? "").trim()
+        const entry = (root.integrations || []).find(item => String(item.id ?? "") === aid)
+        if (entry && !entry.enabled) {
+            root.adapterError = "Integração '" + aid + "' está desativada (opt-in)."
+            root.integrationMessage = root.adapterError
+            root.integrationMessageTone = "error"
+            return false
+        }
+        return root._queueAdapterCommand(aid, ["retry-adapter", aid])
+    }
+
+    function restoreAdapter(adapterId) {
+        return root._queueAdapterCommand(adapterId, ["restore-adapter", String(adapterId)])
+    }
+
+    function runDiagnose() {
+        if (diagnoseProc.running)
+            return false
+        root.diagnosticBusy = true
+        diagnoseProc.streamHandled = false
+        diagnoseProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "diagnose"]
+        diagnoseProc.running = true
+        return true
+    }
+
+    readonly property var defaultThemesList: [
+        { id: "lume-original", name: "Lume Original", category: "dark", origin: "official", accent: "#36D9E7" },
+        { id: "lume-original-light", name: "Lume Original Light", category: "light", origin: "official", accent: "#006F80" },
+        { id: "lume-original-oled", name: "Lume Original OLED", category: "dark", origin: "official", accent: "#36D9E7" },
+        { id: "catppuccin-latte", name: "Catppuccin Latte", category: "light", origin: "official", accent: "#1e66f5" },
+        { id: "catppuccin-frappe", name: "Catppuccin Frappé", category: "dark", origin: "official", accent: "#8caaee" },
+        { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", category: "dark", origin: "official", accent: "#8aadf4" },
+        { id: "catppuccin-mocha", name: "Catppuccin Mocha", category: "dark", origin: "official", accent: "#89b4fa" },
+        { id: "chameleon", name: "Chameleon", category: "dark", origin: "dynamic", accent: root.palettes["chameleon"]?.accent ?? "#4ca8e0" },
+        { id: "chameleon-light", name: "Chameleon Light", category: "light", origin: "dynamic", accent: root.palettes["chameleon-light"]?.accent ?? "#4a6fa5" },
+        { id: "chameleon-oled", name: "Chameleon OLED", category: "dark", origin: "dynamic", accent: root.palettes["chameleon-oled"]?.accent ?? "#3ea9e7" },
+        { id: "dracula", name: "Dracula", category: "dark", origin: "official", accent: "#bd93f9" },
+        { id: "everforest", name: "Everforest", category: "dark", origin: "official", accent: "#a7c080" },
+        { id: "gruvbox", name: "Gruvbox", category: "dark", origin: "official", accent: "#fe8019" },
+        { id: "nord", name: "Nord", category: "dark", origin: "official", accent: "#88c0d0" },
+        { id: "rose-pine", name: "Rosé Pine", category: "dark", origin: "official", accent: "#c4a7e7" },
+        { id: "rose-pine-moon", name: "Rosé Pine Moon", category: "dark", origin: "official", accent: "#c4a7e7" },
+        { id: "rose-pine-dawn", name: "Rosé Pine Dawn", category: "light", origin: "official", accent: "#286983" }
     ]
 
+    readonly property var themesList: root.catalogThemes.length > 0 ? root.catalogThemes : root.defaultThemesList
+
     readonly property var palettes: ({
+        "lume-original": {
+            id: "lume-original",
+            name: "Lume Original",
+            category: "dark",
+            backgroundAlpha: 0.85,
+            backgroundOpaque: "#10131C",
+            surface: "#171C29",
+            surfaceElevated: "#202638",
+            surfaceHover: "#202638",
+            surfaceSelected: "#293249",
+            surfaceVariant: "#202638",
+            border: "#343D54",
+            borderSubtle: "#262E42",
+            foreground: "#E6EDF7",
+            offWhite: "#C7D2E5",
+            grey: "#8996AF",
+            textMuted: "#8996AF",
+            textDisabled: "#58657D",
+            red: "#FF5470",
+            green: "#8CE99A",
+            yellow: "#FFC857",
+            blue: "#6C9EFF",
+            pink: "#FF6B9D",
+            violet: "#BD93F9",
+            cyan: "#36D9E7",
+            orange: "#FF8A65",
+            accent: "#36D9E7",
+            accentMuted: "#1C4854",
+            secondary: "#BD93F9",
+            tertiary: "#FF6B9D",
+            selectionAccent: "#36D9E7",
+            heroBackdropStart: "#0C0E16",
+            heroBackdropCenter: "#10131C",
+            heroBackdropEnd: "#07090E",
+            functionalAccents: {
+                navigation: "#36D9E7",
+                workspace: "#36D9E7",
+                media: "#BD93F9",
+                notifications: "#FF6B9D",
+                clock: "#FFC857",
+                weather: "#FFC857",
+                power: "#8CE99A",
+                network: "#6C9EFF",
+                update: "#FF8A65"
+            }
+        },
+        "lume-original-light": {
+            id: "lume-original-light",
+            name: "Lume Original Light",
+            category: "light",
+            backgroundAlpha: 0.94,
+            backgroundOpaque: "#EEF1F8",
+            surface: "#FFFFFF",
+            surfaceElevated: "#E0E6F0",
+            surfaceHover: "#E0E6F0",
+            surfaceSelected: "#D5DFEE",
+            surfaceVariant: "#E0E6F0",
+            border: "#BAC5D8",
+            borderSubtle: "#CFD8E8",
+            foreground: "#252D42",
+            offWhite: "#3B4661",
+            grey: "#505D73",
+            textMuted: "#505D73",
+            textDisabled: "#78849C",
+            red: "#B82844",
+            green: "#1E703E",
+            yellow: "#8F5800",
+            blue: "#2D57B0",
+            pink: "#B8246B",
+            violet: "#6D41B8",
+            cyan: "#006F80",
+            orange: "#AA421E",
+            accent: "#006F80",
+            accentMuted: "#C4E4EB",
+            secondary: "#6D41B8",
+            tertiary: "#B8246B",
+            selectionAccent: "#006F80",
+            heroBackdropStart: "#E0E6F0",
+            heroBackdropCenter: "#EEF1F8",
+            heroBackdropEnd: "#D5DFEE",
+            functionalAccents: {
+                navigation: "#006F80",
+                workspace: "#006F80",
+                media: "#6D41B8",
+                notifications: "#B8246B",
+                clock: "#8F5800",
+                weather: "#8F5800",
+                power: "#1E703E",
+                network: "#2D57B0",
+                update: "#AA421E"
+            }
+        },
+        "lume-original-oled": {
+            id: "lume-original-oled",
+            name: "Lume Original OLED",
+            category: "dark",
+            backgroundAlpha: 0.96,
+            backgroundOpaque: "#000000",
+            surface: "#10131C",
+            surfaceElevated: "#191E2B",
+            surfaceHover: "#191E2B",
+            surfaceSelected: "#252D40",
+            surfaceVariant: "#191E2B",
+            border: "#30394D",
+            borderSubtle: "#1E2535",
+            foreground: "#F0F4FC",
+            offWhite: "#C7D2E5",
+            grey: "#8996AF",
+            textMuted: "#8996AF",
+            textDisabled: "#58657D",
+            red: "#FF5470",
+            green: "#8CE99A",
+            yellow: "#FFC857",
+            blue: "#6C9EFF",
+            pink: "#FF6B9D",
+            violet: "#BD93F9",
+            cyan: "#36D9E7",
+            orange: "#FF8A65",
+            accent: "#36D9E7",
+            accentMuted: "#153A46",
+            secondary: "#BD93F9",
+            tertiary: "#FF6B9D",
+            selectionAccent: "#36D9E7",
+            heroBackdropStart: "#000000",
+            heroBackdropCenter: "#000000",
+            heroBackdropEnd: "#10131C",
+            functionalAccents: {
+                navigation: "#36D9E7",
+                workspace: "#36D9E7",
+                media: "#BD93F9",
+                notifications: "#FF6B9D",
+                clock: "#FFC857",
+                weather: "#FFC857",
+                power: "#8CE99A",
+                network: "#6C9EFF",
+                update: "#FF8A65"
+            }
+        },
         "catppuccin-mocha": {
             id: "catppuccin-mocha",
             name: "Catppuccin Mocha",
@@ -132,25 +420,6 @@ Item {
             heroBackdropCenter: "#24273a",
             heroBackdropEnd: "#181926"
         },
-        "tokyo-night": {
-            id: "tokyo-night",
-            name: "Tokyo Night",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#1a1b26",
-            surface: "#24283b",
-            surfaceHover: "#2f3549",
-            foreground: "#c0caf5",
-            offWhite: "#a9b1d6",
-            grey: "#565f89",
-            red: "#f7768e",
-            green: "#9ece6a",
-            yellow: "#e0af68",
-            blue: "#7aa2f7",
-            pink: "#bb9af7",
-            cyan: "#7dcfff",
-            orange: "#ff9e64",
-            accent: "#7aa2f7"
-        },
         "nord": {
             id: "nord",
             name: "Nord",
@@ -208,63 +477,6 @@ Item {
             orange: "#ffb86c",
             accent: "#bd93f9"
         },
-        "dracula-pro": {
-            id: "dracula-pro",
-            name: "Dracula Pro",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#22212c",
-            surface: "#343346",
-            surfaceHover: "#454158",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#7970a9",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#9580ff"
-        },
-        "dracula-pro-blade": {
-            id: "dracula-pro-blade",
-            name: "Dracula Pro Blade",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#212c2a",
-            surface: "#313f3c",
-            surfaceHover: "#415854",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#70a99f",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#80ffea"
-        },
-        "dracula-pro-van-helsing": {
-            id: "dracula-pro-van-helsing",
-            name: "Dracula Pro Van Helsing",
-            backgroundAlpha: 0.85,
-            backgroundOpaque: "#0b0d0f",
-            surface: "#1b232a",
-            surfaceHover: "#2c3742",
-            foreground: "#f8f8f2",
-            offWhite: "#e2e2ec",
-            grey: "#708ca9",
-            red: "#ff9580",
-            green: "#8aff80",
-            yellow: "#ffff80",
-            blue: "#9580ff",
-            pink: "#ff80bf",
-            cyan: "#80ffea",
-            orange: "#ffca80",
-            accent: "#9580ff"
-        },
         "everforest": {
             id: "everforest",
             name: "Everforest",
@@ -283,44 +495,6 @@ Item {
             cyan: "#83c092",
             orange: "#e69875",
             accent: "#a7c080"
-        },
-        "kanagawa": {
-            id: "kanagawa",
-            name: "Kanagawa Wave",
-            backgroundAlpha: 0.80,
-            backgroundOpaque: "#1f1f28",
-            surface: "#2a2a37",
-            surfaceHover: "#363646",
-            foreground: "#dcd7ba",
-            offWhite: "#c8c093",
-            grey: "#727169",
-            red: "#c34043",
-            green: "#76946a",
-            yellow: "#c0a36e",
-            blue: "#7e9cd8",
-            pink: "#957fb8",
-            cyan: "#7aa89f",
-            orange: "#ffa066",
-            accent: "#7e9cd8"
-        },
-        "solarized-dark": {
-            id: "solarized-dark",
-            name: "Solarized",
-            backgroundAlpha: 0.80,
-            backgroundOpaque: "#002b36",
-            surface: "#073642",
-            surfaceHover: "#0f4a59",
-            foreground: "#b8c4c5",
-            offWhite: "#b8c4c5",
-            grey: "#586e75",
-            red: "#dc322f",
-            green: "#859900",
-            yellow: "#b58900",
-            blue: "#268bd2",
-            pink: "#d33682",
-            cyan: "#2aa198",
-            orange: "#cb4b16",
-            accent: "#268bd2"
         },
         "rose-pine": {
             id: "rose-pine",
@@ -408,26 +582,6 @@ Item {
             orange: "#fe640b",
             accent: "#1e66f5",
             surfaceVariant: "#dce0e8"
-        },
-        "ghostty": {
-            id: "ghostty",
-            name: "Ghostty",
-            backgroundAlpha: 0.78,
-            backgroundOpaque: "#282c34",
-            surface: "#353b45",
-            surfaceHover: "#404754",
-            foreground: "#eaeaea",
-            offWhite: "#c4c8c6",
-            grey: "#7c828d",
-            red: "#d54e53",
-            green: "#b9ca4b",
-            yellow: "#e7c547",
-            blue: "#82a2be",
-            pink: "#c397d8",
-            cyan: "#70c0b1",
-            orange: "#e78c45",
-            accent: "#82a2be",
-            surfaceVariant: "#404754"
         },
         "chameleon": {
             id: "chameleon",
@@ -522,7 +676,29 @@ Item {
     property var dynamicChameleon: null
     property var syncedAdapters: ({ "lume-shell": true, "kitty": false, "ghostty": false, "hyprland": false, "hyprlock": false, "gtk": false, "btop": false, "qt": false, "labwc": false, "mango": false, "fastfetch": false, "omarchy": false, "regreet": false })
 
-    readonly property var currentPalette: palettes[currentTheme] ?? palettes["catppuccin-mocha"]
+    function resolvedDynamicPalette(themeId) {
+        const dyn = dynamicVariants[themeId]
+        if (!dyn)
+            return null
+        if (dyn.colors) {
+            return Object.assign({}, dyn.colors, {
+                id: dyn.id ?? themeId,
+                name: dyn.name ?? themeId,
+                category: dyn.category ?? "dark",
+                accent: dyn.accent ?? dyn.colors.accent,
+                functionalAccents: dyn.functionalAccents ?? ({})
+            })
+        }
+        return null
+    }
+
+    readonly property var currentPalette: palettes[currentTheme] ?? resolvedDynamicPalette(currentTheme) ?? palettes["lume-original"]
+    readonly property var activeFunctionalAccents: {
+        const dyn = dynamicVariants[currentTheme]
+        if (dyn && dyn.functionalAccents)
+            return dyn.functionalAccents
+        return currentPalette?.functionalAccents ?? ({})
+    }
 
     function refresh() {
         if (!initProc.running && !setProc.running && !updateProc.running
@@ -532,7 +708,7 @@ Item {
 
     function setTheme(name) {
         const id = String(name ?? "").trim().toLowerCase()
-        if (palettes[id]) {
+        if (palettes[id] || dynamicVariants[id] || themesList.some(t => t.id === id)) {
             root.currentTheme = id
             ThemeRequest.request(root.themeRequest, id)
             setDebounce.restart()
@@ -639,17 +815,23 @@ Item {
     Process {
         id: initProc
         property int revision: 0
+        property bool streamHandled: false
         onRunningChanged: {
-            if (running)
+            if (running) {
                 revision = root.themeRequest.revision
+                streamHandled = false
+            }
         }
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "get"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
+                initProc.streamHandled = true
                 if (ThemeRequest.isCurrent(root.themeRequest, initProc.revision)) {
                     root.applyCommandResult(this.text, true)
-                    hyprlockInitProc.running = true
+                    const hyprlockEntry = (root.integrations || []).find(item => String(item.id ?? "") === "hyprlock")
+                    if (hyprlockEntry && hyprlockEntry.enabled && !hyprlockEntry.inSync)
+                        hyprlockInitProc.running = true
                 }
             }
         }
@@ -662,10 +844,153 @@ Item {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (!result.ok)
+                    if (!result.ok && !result.skipped)
                         console.warn("ThemeState: Hyprlock palette bootstrap failed:", result.error)
                 } catch (error) {
                     console.warn("ThemeState: invalid Hyprlock palette bootstrap response:", error)
+                }
+            }
+        }
+    }
+
+    Process {
+        id: adapterProc
+        property string activeAdapter: ""
+        property int activeRevision: 0
+        property bool streamHandled: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                adapterProc.streamHandled = true
+                const aid = adapterProc.activeAdapter
+                const rev = adapterProc.activeRevision
+                adapterProc.activeAdapter = ""
+                const response = CommandResult.decode(this.text)
+                const data = response.data || ({})
+                const isLatest = (rev === root.adapterRevision)
+                // Always synchronize persisted preference list when present, even on sync failure.
+                if (isLatest && Array.isArray(data.integrations))
+                    root.integrations = data.integrations
+                if (!response.ok) {
+                    const errText = String(response.error ?? "Falha na integração.")
+                    root.error = errText
+                    if (isLatest) {
+                        root.adapterError = errText
+                        root.integrationMessage = errText
+                        root.integrationMessageTone = "error"
+                    }
+                } else {
+                    root.error = ""
+                    if (isLatest) {
+                        root.adapterError = ""
+                        if (data.restore) {
+                            const r = data.restore
+                            const count = Array.isArray(r.restored) ? r.restored.length : 0
+                            if (r.status === "partial") {
+                                root.integrationMessageTone = "warning"
+                                root.integrationMessage = "Restauração parcial (" + aid + "): " + count + " removido(s), conflitos preservados."
+                            } else if (count > 0) {
+                                root.integrationMessageTone = "success"
+                                root.integrationMessage = "Restaurado (" + aid + "): " + count + " item(ns) gerenciado(s) removidos com segurança."
+                            } else {
+                                root.integrationMessageTone = "info"
+                                root.integrationMessage = "Nenhuma alteração gerenciada pelo Lume encontrada para " + aid + "."
+                            }
+                        } else if (data.status === "partial" || data.status === "restart_required") {
+                            root.integrationMessageTone = "warning"
+                            root.integrationMessage = data.status === "restart_required"
+                                ? "Configuração aplicada para " + aid + " (reabra os aplicativos afetados)."
+                                : "Sincronização parcial para " + aid + "; verifique os avisos abaixo."
+                        } else if (data.enabled === false) {
+                            root.integrationMessageTone = "info"
+                            root.integrationMessage = "Integração '" + aid + "' desativada."
+                        }
+                    }
+                }
+                root._startNextAdapterCommand()
+            }
+        }
+        onRunningChanged: {
+            if (!running && !adapterProc.streamHandled && adapterProc.activeAdapter.length > 0) {
+                Qt.callLater(() => {
+                    if (!adapterProc.running && !adapterProc.streamHandled && adapterProc.activeAdapter.length > 0) {
+                        adapterProc.activeAdapter = ""
+                        root.adapterError = "Operação de integração encerrada sem resposta."
+                        root.integrationMessage = root.adapterError
+                        root.integrationMessageTone = "error"
+                        root._startNextAdapterCommand()
+                    }
+                })
+            }
+        }
+    }
+
+    Process {
+        id: diagnoseProc
+        property bool streamHandled: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                diagnoseProc.streamHandled = true
+                root.diagnosticBusy = false
+                const response = CommandResult.decode(this.text)
+                if (!response.ok) {
+                    const errText = String(response.error ?? "Falha ao executar diagnóstico.")
+                    root.error = errText
+                    root.adapterError = errText
+                    root.integrationMessage = errText
+                    root.integrationMessageTone = "error"
+                    return
+                }
+                root.diagnosticReport = response.data
+                root.adapterError = ""
+            }
+        }
+        onRunningChanged: {
+            if (!running && !diagnoseProc.streamHandled) {
+                Qt.callLater(() => {
+                    if (!diagnoseProc.running && !diagnoseProc.streamHandled) {
+                        root.diagnosticBusy = false
+                        root.adapterError = "Diagnóstico encerrado sem resposta."
+                    }
+                })
+            }
+        }
+    }
+
+    Process {
+        id: packageProc
+        property bool streamHandled: false
+        onRunningChanged: {
+            if (running) {
+                streamHandled = false
+            } else if (!packageProc.streamHandled) {
+                Qt.callLater(() => {
+                    if (!packageProc.running && !packageProc.streamHandled)
+                        root.packageBusy = false
+                })
+            }
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                packageProc.streamHandled = true
+                root.packageBusy = false
+                const response = CommandResult.decode(this.text)
+                if (!response.ok) {
+                    const errText = String(response.error ?? "Falha no pacote de tema.")
+                    root.error = errText
+                    root.integrationMessage = errText
+                    root.integrationMessageTone = "error"
+                    return
+                }
+                root.applyCommandResult(this.text, true)
+                const data = response.data
+                if (data.removed) {
+                    root.integrationMessageTone = data.fallbackApplied ? "warning" : "success"
+                    root.integrationMessage = data.fallbackApplied
+                        ? "Tema comunitário ativo removido; tema alternado para " + String(data.current ?? "lume-original") + "."
+                        : "Tema comunitário removido."
+                } else if (data.imported) {
+                    root.integrationMessageTone = "success"
+                    root.integrationMessage = "Tema comunitário instalado: " + String(data.imported.name ?? data.imported.id ?? "")
                 }
             }
         }

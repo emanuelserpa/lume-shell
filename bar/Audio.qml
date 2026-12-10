@@ -167,6 +167,9 @@ Item {
         iconSize: root.theme.barIconSize
         fontPixelSize: root.theme.iconTokens.xl
         textColor: root.sink?.audio?.muted ? root.theme.red : root.theme.surfaceForeground
+        iconColor: root.sink?.audio?.muted
+                   ? root.theme.red
+                   : (root.theme.hasFunctionalAccents ? root.theme.mediaAccent : root.theme.surfaceForeground)
         mouseArea.enabled: root.interactive
         tooltipText: {
             if (!root.sink?.audio) return "Saída de áudio indisponível"

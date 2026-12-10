@@ -451,7 +451,7 @@ PopupWindow {
                 iconPixelSize: root.theme.iconTokens.smPlus
                 contentGap: root.theme.spacingTokens.xsPlus
                 leadingTablerIcon: "bell"
-                leadingIconColor: root.theme.primary
+                leadingIconColor: root.theme.notificationAccent
                 title: "Notificações"
                 titlePixelSize: root.theme.typeTokens.body
                 titleWeight: Font.DemiBold

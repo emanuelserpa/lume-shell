@@ -58,9 +58,24 @@ QtObject {
     readonly property color yellow: palette.yellow ?? (isLight ? "#df8e1d" : "#f9e2af")
     readonly property color blue: palette.blue ?? (isLight ? "#1e66f5" : "#89b4fa")
     readonly property color pink: palette.pink ?? (isLight ? "#ea76cb" : "#f5c2e7")
+    readonly property color violet: palette.violet ?? palette.secondary ?? pink
     readonly property color cyan: palette.cyan ?? (isLight ? "#179299" : "#94e2d5")
     readonly property color orange: palette.orange ?? (isLight ? "#fe640b" : "#fab387")
     readonly property color accent: palette.accent ?? blue
+
+    // Optional domain-specific functional accents (used by Lume Original;
+    // themes without functionalAccents retain their existing semantic behavior).
+    readonly property var functionalAccents: ThemeState.activeFunctionalAccents ?? ({})
+    readonly property bool hasFunctionalAccents: Object.keys(functionalAccents).length > 0
+    readonly property color navigationAccent: functionalAccents.navigation ?? accent
+    readonly property color workspaceAccent: functionalAccents.workspace ?? accent
+    readonly property color mediaAccent: functionalAccents.media ?? pink
+    readonly property color notificationAccent: functionalAccents.notifications ?? primary
+    readonly property color clockAccent: functionalAccents.clock ?? accent
+    readonly property color weatherAccent: functionalAccents.weather ?? offWhite
+    readonly property color powerAccent: functionalAccents.power ?? green
+    readonly property color networkAccent: functionalAccents.network ?? primary
+    readonly property color updateAccent: functionalAccents.update ?? primary
     readonly property color surfaceVariant: palette.surfaceVariant ?? surfaceHover
     readonly property color surfaceElevated: palette.surfaceElevated ?? (isLight ? "#ffffff" : surfaceHover)
     readonly property color surfaceSelected: palette.surfaceSelected ?? accent
@@ -221,6 +236,10 @@ QtObject {
         withAlpha(Qt.darker(backgroundOpaque, 1.35), isLight ? 0.32 : 0.24)
     readonly property color barTopScrim:
         isLight ? backgroundOpaque : Qt.darker(backgroundOpaque, 3.0)
+    readonly property color dockSurface: labwcSession ? withAlpha(backgroundOpaque, 0.96) : background
+    readonly property color dockBorder: borderPopup
+    readonly property color taskbarActiveIndicator: workspaceAccent
+    readonly property color taskbarSurfaceHover: stateLayer(surfaceForeground, "hover")
 
     readonly property color pillBackgroundHover: isLight
         ? Qt.rgba(1.0, 1.0, 1.0, 0.98)

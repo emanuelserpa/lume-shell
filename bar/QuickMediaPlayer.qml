@@ -25,7 +25,7 @@ Rectangle {
         if (id.includes("spotify")) return theme.green
         if (id.includes("firefox")) return theme.orange
         if (id.includes("chrom")) return theme.blue
-        return theme.pink
+        return theme.mediaAccent
     }
     readonly property var otherPlayers: (players ?? []).filter(p => p !== player)
 

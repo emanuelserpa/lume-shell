@@ -22,6 +22,7 @@ Item {
         text: ""
         fontPixelSize: root.theme.iconTokens.lg
         textColor: root.theme.surfaceForeground
+        iconColor: root.theme.hasFunctionalAccents ? root.theme.navigationAccent : root.theme.surfaceForeground
         tooltipText: "Busca e aplicativos"
 
         mouseArea.onClicked: function(mouse) {

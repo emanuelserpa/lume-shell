@@ -104,17 +104,24 @@ QtObject {
     property Timer workspaceRefreshTimer: Timer {
         interval: 50
         repeat: false
+        // Quickshell.Hyprland singleton requires runtime plugin metadata in Qt 6.12+.
+        // qmllint disable unqualified
         onTriggered: Hyprland.refreshWorkspaces()
+        // qmllint enable unqualified
     }
 
     property Timer monitorRefreshTimer: Timer {
         interval: 50
         repeat: false
+        // qmllint disable unqualified
         onTriggered: Hyprland.refreshMonitors()
+        // qmllint enable unqualified
     }
 
     property Connections hyprlandRefreshEvents: Connections {
+        // qmllint disable unqualified
         target: root.hyprlandNativeEnabled ? Hyprland : null
+        // qmllint enable unqualified
 
         function onRawEvent(event) {
             if (["openwindow", "closewindow", "movewindowv2"].includes(event.name))

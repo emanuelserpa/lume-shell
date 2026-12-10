@@ -50,7 +50,7 @@ Item {
             text: ""
             tablerIcon: "bar-moon"
             iconSize: root.theme.barIconSize
-            textColor: root.theme.primary
+            textColor: root.theme.notificationAccent
             fontPixelSize: root.theme.iconTokens.lg
             tooltipText: "Não perturbe ativado • Clique para desativar"
             activeFocusOnTab: visible

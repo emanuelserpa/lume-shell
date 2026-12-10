@@ -630,8 +630,8 @@ FloatingWindow {
                                     spacing: root.theme.spacingTokens.sm
 
                                     Repeater {
-                                        model: ["catppuccin-mocha", "tokyo-night", "nord", "dracula",
-                                                "everforest", "gruvbox", "rose-pine", "solarized-dark"]
+                                        model: ["lume-original", "catppuccin-mocha", "chameleon", "nord",
+                                                "dracula", "everforest", "gruvbox", "rose-pine"]
                                             .map(id => ThemeState.themesList.find(theme => theme.id === id))
                                             .filter(theme => theme !== undefined)
 

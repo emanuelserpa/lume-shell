@@ -54,7 +54,7 @@ Item {
         theme: root.theme
         plain: root.plain
         highlighted: root.active
-        textColor: root.active ? root.theme.accent : root.theme.foreground
+        textColor: root.active ? root.theme.clockAccent : root.theme.foreground
         text: ""
         implicitWidth: clockContent.implicitWidth + 10
 
@@ -67,7 +67,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
                 iconName: "bar-calendar"
-                iconColor: root.active ? root.theme.accent : root.theme.offWhite
+                iconColor: root.active
+                           ? root.theme.clockAccent
+                           : (root.theme.hasFunctionalAccents ? root.theme.clockAccent : root.theme.offWhite)
                 opacity: 0.85
             }
             Text {
@@ -79,7 +81,7 @@ Item {
                 font.weight: Font.Medium
                 font.features: { "tnum": 1 }
                 color: root.active
-                       ? root.theme.accent
+                       ? root.theme.clockAccent
                        : (root.theme.barStyleSpec.hasTopScrim ? root.theme.surfaceForeground : root.theme.offWhite)
                 opacity: root.theme.barStyleSpec.hasTopScrim ? 0.92 : 0.88
             }
@@ -93,7 +95,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.theme.barIconSize; height: width
                 iconName: "bar-clock"
-                iconColor: root.active ? root.theme.accent : root.theme.foreground
+                iconColor: root.active
+                           ? root.theme.clockAccent
+                           : (root.theme.hasFunctionalAccents ? root.theme.clockAccent : root.theme.foreground)
                 opacity: 0.92
             }
             Text {

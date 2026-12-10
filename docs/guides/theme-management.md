@@ -9,22 +9,28 @@ removes the manual override. Preview generation does not write active palette
 files or synchronize adapters. See [Cores do wallpaper](../plans/wallpaper-color-plan.md)
 for the interaction and acceptance details.
 
-Theme Studio uses compact horizontal tabs for Themes, Wallpaper and Appearance,
-with tonal selection matching the shell. The right-hand preview shows the active
-wallpaper and locally generated palette; it hides on narrow layouts. Height
-follows the content within the available screen area, without depending on the
-card's own height. Wallpaper offers source colors; Appearance offers the
-Dark/Light/OLED selector and Cancel/Apply. Keyboard zones reveal their section.
-The theme catalog lists Chameleon once as a wallpaper-derived theme; its
-Dark/Light/OLED variants are selected only in Appearance. Single-variant
-entries use their short names (Everforest, Ghostty, Gruvbox and Solarized).
-Catppuccin, Dracula and Rosé Pine each appear once as separate families; choosing
-one selects that family's base theme. Appearance labels the active family above
-its registered variants. Themes with a single palette remain individual entries
-and do not get a family selector.
-Appearance then shows the active family's variants: Latte/Frappé/Macchiato/Mocha,
-Classic/Pro/Blade/Van Helsing, or Main/Moon/Dawn. Selecting a static variant applies it directly.
-Chameleon retains the wallpaper-color preview and explicit Apply/Cancel flow.
+Theme Studio uses compact horizontal tabs for Wallpapers, Themes,
+Integrations and Bar, with tonal selection matching the shell. The right-hand
+preview shows the active wallpaper and locally generated palette; it hides on
+narrow layouts. Height follows the content within the available screen area,
+without depending on the card's own height. Wallpaper offers source colors;
+Appearance offers the variant selector and Cancel/Apply. Keyboard zones reveal
+their section.
+The official catalog contains 8 curated families (17 variants) with **Lume
+Original** (`lume-original` Dark/Light/OLED, default for fresh installs) and
+**Chameleon** featured first. Multi-variant families are: **Lume Original**
+(Dark/Light/OLED), **Chameleon** (Dark/Light/OLED), **Catppuccin**
+(Latte/Frappé/Macchiato/Mocha) and **Rosé Pine** (Main/Moon/Dawn).
+Single-variant official themes (**Gruvbox**, **Nord**, **Everforest** and
+**Dracula** Classic) appear as individual entries. Legacy OSS palettes (`tokyo-night`,
+`kanagawa`, `solarized-dark`, `ghostty`) remain preserved when already active on
+upgraded setups; commercial `dracula-pro*` definitions are not bundled and resolve
+safely to `dracula` in memory without overwriting user files.
+
+Community themes use the declarative `schemaVersion: 1` JSON format in
+`$XDG_DATA_HOME/lume-shell/themes/` (see [Declarative Theme Schema & Adapters](theme-schema.md)).
+All external adapters start **disabled (opt-in)** on fresh installations and are
+configured explicitly from the **Integrações** tab or via `set-adapter`.
 
 The Appearance section also exposes a glass opacity slider. It updates the
 wallpaper stage and the shared glass surfaces immediately and persists the
@@ -72,15 +78,38 @@ Use the Settings theme section or run:
 
 ```bash
 python3 ~/.config/lume-shell/scripts/theme-manager.py list
-python3 ~/.config/lume-shell/scripts/theme-manager.py set catppuccin-mocha
+python3 ~/.config/lume-shell/scripts/theme-manager.py set lume-original
+python3 ~/.config/lume-shell/scripts/theme-manager.py diagnose --human
 ```
 
-`set` writes the active palette and synchronizes available adapters. Kitty
-loads a generated color file for new windows and updates open windows with
-`kitten @ set-colors` through a user-owned Unix socket. The config uses
-`allow_remote_control socket-only` and places the socket in the private
-`XDG_RUNTIME_DIR`. If an existing Kitty process has not created that socket,
-the manager asks it to reload its config with `SIGUSR1`. Ghostty remains optional.
+`set` writes the active palette and synchronizes **only explicitly enabled**
+external adapters (opt-in stored in `$XDG_STATE_HOME/lume-shell/adapter-preferences.json`).
+Confirmed consent requires explicit boolean entries (`schemaVersion: 1`); legacy or
+unconfigured setups classify integrations conservatively as `fresh`, `awaiting_consent`,
+`ambiguous`, or `third_party` without automatically enabling or overwriting external files.
+Corrupted preference files fail closed (`disabled`).
+
+Every managed write records provenance (operation type, content hash, managed keys/block,
+and captured pre-Lume values) in `$XDG_STATE_HOME/lume-shell/adapter-ownership.json`
+using symlink-safe `O_CREAT|O_EXCL` atomic writes. `restore-adapter <id>` removes only
+verified unmodified Lume-owned files/blocks and restores previously captured keys cleanly
+while preserving newer unrelated user edits; modified or ambiguous targets report
+`conflict` rather than deleting files. Partial failures and skipped syncs remain
+surfaced in JSON responses and in Theme Studio.
+
+Kitty loads a generated color file for new windows and updates open windows with
+`kitten @ set-colors` through a user-owned Unix socket (`allow_remote_control
+socket-only` inside private `XDG_RUNTIME_DIR`). Ghostty, Hyprland, Hyprlock,
+labwc, Mango, GTK 3/4, libadwaita, Qt 5/6, Btop, Fastfetch, Omarchy and ReGreet
+remain independent and optional; running applications (especially Qt 5/6 and GTK 4 /
+libadwaita) may still require restart and Flatpak runtime themes remain outside
+global automatic overrides (`diagnose` distinguishes verified config files from
+unverified runtime appearance).
+
+Under `scripts/theme_system/`, pure responsibilities are separated into `ownership.py`,
+`preferences.py`, `chameleon.py`, `palettes.py`, and `diagnostics.py`, while per-adapter
+filesystem writers remain coordinated inside `scripts/theme-manager.py` as an explicitly
+scoped follow-up extraction target.
 
 Rapid selections update the shell palette immediately and debounce adapter
 application by 150 ms. `ThemeState` retains only the latest pending selection
@@ -100,8 +129,8 @@ Recovery tests use temporary configuration directories so they do not alter the
 active desktop preferences.
 
 To revert from a wallpaper-derived Chameleon palette, select any static theme, such as
-`catppuccin-mocha`. The palette cache lives beside the theme state and is
-regenerated when the wallpaper path or modification time changes.
+`lume-original` or `catppuccin-mocha`. The palette cache lives beside the theme
+state and is regenerated when the wallpaper path or modification time changes.
 
 Chameleon palettes expose Material tonal surface containers and paired
 `secondaryContainer`/`onSecondaryContainer` and
@@ -128,10 +157,13 @@ python3 ~/.config/lume-shell/scripts/wallpaper-action.py restore
 ```
 
 The CLI returns a JSON envelope with `ok`, `error`, and `version` fields.
-Theme manager actions are `get`, `list`, `set <id>`, `next`, and
-`update-wallpaper [path]`, `wallpaper-colors [path]`,
-`preview-wallpaper-color <path> <hex|auto> <variant>`, and
-`set-wallpaper-color <path> <hex|auto> <variant>`.
+Theme manager actions are `get`, `list`, `set <id>`, `next`,
+`diagnose [--human]` (strictly read-only), `set-adapter <id> <on|off>`,
+`retry-adapter <id>`, `restore-adapter <id>`, `validate-theme <file>`,
+`import-theme <file> [--overwrite]`, `remove-theme <id>`,
+`export-theme <id> [out.json]`, `update-wallpaper [path]`,
+`wallpaper-colors [path]`, `preview-wallpaper-color <path> <hex|auto> <variant>`,
+and `set-wallpaper-color <path> <hex|auto> <variant>`.
 `ThemeState.qml` decodes these responses through the shared
 `CommandResult.js` normalizer; helper failures remain visible in the Settings
 window header and in the Quickshell log. Wallpaper listing, preview, apply, and

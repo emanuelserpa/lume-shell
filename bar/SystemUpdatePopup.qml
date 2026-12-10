@@ -175,7 +175,7 @@ PopupWindow {
                            ? root.theme.iconTokens.lg : root.theme.iconTokens.md
                     height: width
                     iconName: root.updateRunning ? "bar-refresh" : (root.updateSucceeded ? "circle-check" : "close")
-                    iconColor: root.updateRunning ? root.theme.primary
+                    iconColor: root.updateRunning ? root.theme.updateAccent
                            : (root.updateSucceeded ? root.theme.green : root.theme.red)
                     anchors.verticalCenter: parent.verticalCenter
 

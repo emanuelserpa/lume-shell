@@ -1,5 +1,7 @@
 # Portabilidade de temas — Hyprland Atomic
 
+> **Nota de atualização (Theme System 2.0):** Seleção determinística de templates GTK/Qt, separação de `gtk3`/`gtk4`/`libadwaita`/`qt5`/`qt6`, respeito às engines escolhidas pelo usuário, preferências opt-in por adaptador e `theme-manager.py diagnose` somente leitura já foram implementados em `scripts/theme-manager.py`. O escopo ativo de distribuição empacotada continua focado em Arch Linux ([theme-schema.md](theme-schema.md)).
+
 Este documento registra uma análise exploratória separada. O trabalho atual
 de reprodutibilidade está limitado a Arch Linux; nenhuma tarefa para Fedora,
 Silverblue, Ublue ou Hyprland Atomic faz parte do escopo ativo.

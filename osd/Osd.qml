@@ -56,8 +56,11 @@ PanelWindow {
         ? osdTheme.red
         : (root.isBoosted ? osdTheme.yellow : osdTheme.primary)
 
+    // Quickshell.Hyprland singleton requires runtime plugin metadata in Qt 6.12+.
+    // qmllint disable unqualified
     readonly property var hyprMonitor:
         CompositorState.hyprlandNativeEnabled ? Hyprland.monitorFor(root.screen) : null
+    // qmllint enable unqualified
     readonly property bool onFocusedMonitor: {
         if (CompositorState.mangoCompatibilityEnabled && MangoState.focusedOutput.length > 0) {
             // QuickshellScreenInfo exposes name at runtime; qmllint metadata omits it.

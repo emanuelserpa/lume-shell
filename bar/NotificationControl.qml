@@ -28,7 +28,7 @@ Item {
         textColor: {
             if (root.hasCritical) return root.theme.red
             if (root.dnd) return root.theme.surfaceVariantForeground
-            if (root.notificationCount > 0) return root.theme.primary
+            if (root.notificationCount > 0) return root.theme.notificationAccent
             return root.theme.offWhite
         }
         highlighted: notificationPopup.visible || recordingPopup.visible || root.hasCritical
@@ -42,7 +42,7 @@ Item {
             anchors.top: parent.top
             anchors.rightMargin: root.theme.spacingTokens.xs
             anchors.topMargin: root.theme.spacingTokens.tight
-            color: root.hasCritical ? root.theme.red : root.theme.primary
+            color: root.hasCritical ? root.theme.red : root.theme.notificationAccent
         }
 
         tooltipText: {

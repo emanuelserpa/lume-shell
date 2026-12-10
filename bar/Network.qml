@@ -205,6 +205,9 @@ Item {
         textColor: root.hasConnection || root.vpnActive
                    ? root.theme.surfaceForeground
                    : root.theme.surfaceVariantForeground
+        iconColor: root.hasConnection || root.vpnActive
+                   ? (root.theme.hasFunctionalAccents ? root.theme.networkAccent : root.theme.surfaceForeground)
+                   : root.theme.surfaceVariantForeground
         highlighted: popup.visible
 
         tooltipText: {

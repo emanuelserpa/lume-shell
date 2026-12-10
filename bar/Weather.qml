@@ -72,7 +72,10 @@ Item {
                 tip += " • " + root.weatherData.description
             return tip
         }
-        textColor: theme.offWhite
+        textColor: root.active ? root.theme.weatherAccent : theme.offWhite
+        iconColor: root.active
+                   ? root.theme.weatherAccent
+                   : (theme.hasFunctionalAccents ? theme.weatherAccent : theme.offWhite)
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {

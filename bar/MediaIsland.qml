@@ -25,7 +25,7 @@ Item {
         if (id.includes("spotify")) return theme.green
         if (id.includes("firefox")) return theme.orange
         if (id.includes("chrom")) return theme.blue
-        return theme.pink
+        return theme.mediaAccent
     }
 
     function playerIcon(player) {
