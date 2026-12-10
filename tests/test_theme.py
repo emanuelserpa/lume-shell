@@ -1946,11 +1946,14 @@ class TestThemeManager(unittest.TestCase):
     def test_hardening_diagnose_zero_filesystem_mutations(self):
         import json as _json
 
+        home = Path(os.environ["HOME"])
         roots = [
             Path(os.environ["XDG_CONFIG_HOME"]),
             Path(os.environ["XDG_DATA_HOME"]),
-            Path(os.environ["XDG_STATE_HOME"]),
+            Path(os.environ.get("XDG_STATE_HOME", home / ".local" / "state")),
             Path(os.environ["XDG_CACHE_HOME"]),
+            tm.STATE_DIR,
+            tm.CACHE_DIR,
         ]
 
         def snapshot(dirs):
