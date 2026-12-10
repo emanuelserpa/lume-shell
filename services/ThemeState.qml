@@ -28,6 +28,9 @@ Item {
     property string integrationMessage: ""
     property var diagnosticReport: null
     property bool diagnosticBusy: false
+    property var userThemes: []
+    property var userThemeErrors: []
+    property bool packageBusy: false
 
     function applyCommandResult(text, includeCurrentTheme) {
         const response = CommandResult.decode(text)
@@ -67,7 +70,48 @@ Item {
             root.syncedAdapters = result.adapters
         if (Array.isArray(result.integrations))
             root.integrations = result.integrations
+        if (Array.isArray(result.user_themes))
+            root.userThemes = result.user_themes
+        if (Array.isArray(result.user_theme_errors))
+            root.userThemeErrors = result.user_theme_errors
         root.error = ""
+    }
+
+    function paletteForId(themeId) {
+        return root.palettes[themeId] ?? root.resolvedDynamicPalette(themeId)
+    }
+
+    function importUserTheme(filePath, overwrite) {
+        if (!filePath || packageProc.running)
+            return false
+        root.packageBusy = true
+        const args = ["import-theme", String(filePath)]
+        if (overwrite)
+            args.push("--overwrite")
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(args)
+        packageProc.running = true
+        return true
+    }
+
+    function removeUserTheme(themeOrPkgId) {
+        if (!themeOrPkgId || packageProc.running)
+            return false
+        root.packageBusy = true
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py", "remove-theme", String(themeOrPkgId)]
+        packageProc.running = true
+        return true
+    }
+
+    function exportThemePackage(themeId, outputPath) {
+        if (!themeId || packageProc.running)
+            return false
+        root.packageBusy = true
+        const args = ["export-theme", String(themeId)]
+        if (outputPath)
+            args.push(String(outputPath))
+        packageProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/theme-manager.py"].concat(args)
+        packageProc.running = true
+        return true
     }
 
     function _setAdapterBusyState(adapterId, busy) {
@@ -819,6 +863,30 @@ Item {
         onRunningChanged: {
             if (!running)
                 root.diagnosticBusy = false
+        }
+    }
+
+    Process {
+        id: packageProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.packageBusy = false
+                const response = CommandResult.decode(this.text)
+                if (!response.ok) {
+                    root.error = response.error
+                    return
+                }
+                root.applyCommandResult(this.text, true)
+                const data = response.data
+                if (data.removed)
+                    root.integrationMessage = "Tema comunitário removido."
+                else if (data.imported)
+                    root.integrationMessage = "Tema comunitário instalado: " + String(data.imported.name ?? data.imported.id ?? "")
+            }
+        }
+        onRunningChanged: {
+            if (!running)
+                root.packageBusy = false
         }
     }
 }

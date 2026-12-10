@@ -63,7 +63,7 @@ Item {
             const activeInFamily = entry.variants.indexOf(ThemeState.currentTheme) >= 0
                                    ? ThemeState.currentTheme
                                    : entry.defaultId
-            return ThemeState.palettes[activeInFamily] ?? ThemeState.currentPalette
+            return ThemeState.paletteForId(activeInFamily) ?? ThemeState.currentPalette
         }
         if (entry.id === "chameleon") {
             if (root.previewTheme?.colors)
@@ -71,9 +71,9 @@ Item {
             const activeChameleon = ThemeState.currentTheme.startsWith("chameleon")
                                     ? ThemeState.currentTheme
                                     : "chameleon"
-            return ThemeState.palettes[activeChameleon] ?? ThemeState.currentPalette
+            return ThemeState.paletteForId(activeChameleon) ?? ThemeState.currentPalette
         }
-        return ThemeState.palettes[entry.id] ?? ThemeState.currentPalette
+        return ThemeState.paletteForId(entry.id) ?? ThemeState.currentPalette
     }
 
     function subtitleForEntry(entry) {
@@ -81,6 +81,14 @@ Item {
             return ""
         if (entry.id === "chameleon")
             return "Dinâmico · Wallpaper"
+        if (entry.origin === "user") {
+            const author = String(entry.author ?? "Comunidade")
+            return entry.catalogKind === "family"
+                   ? "Comunidade · " + entry.variants.length + " estilos"
+                   : "Comunidade · " + author
+        }
+        if (entry.origin === "legacy")
+            return "Legado preservado"
         if (entry.catalogKind === "family")
             return entry.variants.length + " estilos"
         return entry.category === "light" ? "Claro" : "Escuro"
@@ -434,7 +442,9 @@ Item {
         })
         const familyIds = []
         root.themeFamilies.forEach(function(f) { familyIds.push.apply(familyIds, f.variants) })
-        const matchesCategory = function(isLightEntry) {
+        const matchesOriginAndCategory = function(isLightEntry, entryOrigin) {
+            if (root.catalogCategoryFilter === "user")
+                return entryOrigin === "user"
             if (root.catalogCategoryFilter === "light")
                 return isLightEntry
             if (root.catalogCategoryFilter === "dark")
@@ -444,16 +454,18 @@ Item {
         const singles = themes.filter(function(t) {
             const isLight = String(t.category ?? "dark") === "light"
             return familyIds.indexOf(t.id) < 0
-                && matchesCategory(isLight)
+                && matchesOriginAndCategory(isLight, String(t.origin ?? "official"))
                 && (q.length === 0 || String(t.name ?? "").toLowerCase().includes(q))
         })
         const families = root.themeFamilies.filter(function(f) {
             const hasLight = f.variants.some(function(id) {
-                return String(ThemeState.palettes[id]?.category ?? "dark") === "light"
+                return String(ThemeState.paletteForId(id)?.category ?? "dark") === "light"
             })
             const hasDark = f.variants.some(function(id) {
-                return String(ThemeState.palettes[id]?.category ?? "dark") !== "light"
+                return String(ThemeState.paletteForId(id)?.category ?? "dark") !== "light"
             })
+            if (root.catalogCategoryFilter === "user" && String(f.origin ?? "official") !== "user")
+                return false
             if (root.catalogCategoryFilter === "light" && !hasLight)
                 return false
             if (root.catalogCategoryFilter === "dark" && !hasDark)
@@ -467,8 +479,10 @@ Item {
         }).map(function(f) {
             return {
                 id: "family:" + f.id,
+                familyId: f.id,
                 name: f.name,
                 accent: f.accent,
+                origin: f.origin ?? "official",
                 catalogKind: "family",
                 variants: f.variants,
                 labels: f.labels,
@@ -1333,7 +1347,8 @@ Item {
                             model: [
                                 { id: "all", label: "Todos" },
                                 { id: "dark", label: "Escuros" },
-                                { id: "light", label: "Claros" }
+                                { id: "light", label: "Claros" },
+                                { id: "user", label: "Comunidade" }
                             ]
                             delegate: Rectangle {
                                 id: catFilterBtn
@@ -2932,6 +2947,28 @@ Item {
                                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
                                         elide: Text.ElideRight
                                     }
+                                }
+
+                                Text {
+                                    visible: paletteCard.modelData.origin === "user" && !paletteCard.isSelected
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "×"
+                                    color: removeHov.hovered ? root.themeColors.red : root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.spotlightBodyFontSize
+                                    font.weight: Font.Bold
+
+                                    HoverHandler { id: removeHov; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            const targetId = paletteCard.modelData.catalogKind === "family"
+                                                             ? (paletteCard.modelData.familyId ?? paletteCard.modelData.defaultId)
+                                                             : paletteCard.modelData.id
+                                            ThemeState.removeUserTheme(targetId)
+                                        }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Remover tema comunitário " + String(paletteCard.modelData.name ?? "")
                                 }
 
                                 Text {

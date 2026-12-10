@@ -51,6 +51,15 @@ from theme_catalog import (
     resolve_theme_id,
     theme_origin,
 )
+from theme_schema import (
+    ThemeValidationError,
+    discover_user_themes,
+    export_package_dict,
+    import_theme_package,
+    remove_user_theme,
+    user_themes_dir,
+    validate_theme_package,
+)
 
 STATE_DIR = state_dir()
 STATE_FILE = STATE_DIR / "theme.json"
@@ -569,6 +578,23 @@ def generate_ghostty_chameleon_theme(palette: dict | None = None, themes_dir: Pa
     return generate_ghostty_theme_file("chameleon", p, themes_dir=themes_dir)
 
 
+def _runtime_themes_context() -> tuple[dict[str, dict], list[dict], list[dict]]:
+    """Return merged (themes_map, user_families, user_errors) from built-ins + XDG user dir."""
+    user_themes, user_families, user_errors = discover_user_themes(
+        reserved_official_ids=set(OFFICIAL_THEMES.keys())
+    )
+    merged = dict(THEMES)
+    merged.update(user_themes)
+    return merged, user_families, user_errors
+
+
+def _resolve_runtime_theme_id(raw_id: str, all_themes: dict[str, dict] | None = None) -> tuple[str, str, str | None]:
+    tid = str(raw_id or "").strip().lower()
+    if all_themes and tid in all_themes and all_themes[tid].get("origin") == "user":
+        return tid, "user", None
+    return resolve_theme_id(tid)
+
+
 def read_theme_state_details():
     """Return (raw_id, resolved_id, origin, migration_notice) without modifying theme.json."""
     raw_id = ""
@@ -578,7 +604,8 @@ def read_theme_state_details():
             raw_id = str(data.get("theme", "")).strip().lower()
     except Exception:
         raw_id = ""
-    resolved, origin, notice = resolve_theme_id(raw_id)
+    all_themes, _, _ = _runtime_themes_context()
+    resolved, origin, notice = _resolve_runtime_theme_id(raw_id, all_themes)
     return raw_id, resolved, origin, notice
 
 
@@ -597,11 +624,16 @@ def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict
         OFFICIAL_THEMES[cid] = info
         THEMES[cid] = info
 
+    user_themes, user_families, user_errors = discover_user_themes(
+        reserved_official_ids=set(OFFICIAL_THEMES.keys())
+    )
+
     pool = dict(OFFICIAL_THEMES)
     if include_legacy:
         pool.update(LEGACY_THEMES)
     elif current_id in LEGACY_THEMES:
         pool[current_id] = LEGACY_THEMES[current_id]
+    pool.update(user_themes)
 
     themes_out = []
     for tid, info in pool.items():
@@ -615,6 +647,7 @@ def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict
             "accent": info["accent"],
             "origin": info.get("origin", theme_origin(tid)),
             "license": info.get("license", "MIT"),
+            "author": info.get("author", "Lume Shell"),
             "active": (tid == current_id),
         })
     themes_out.sort(key=lambda x: x["name"].lower())
@@ -635,6 +668,24 @@ def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict
         for tid, info in sorted(LEGACY_THEMES.items(), key=lambda kv: kv[1]["name"].lower())
     ]
 
+    user_out = [
+        {
+            "id": tid,
+            "packageId": info.get("packageId", tid),
+            "name": info["name"],
+            "family": info.get("family", tid),
+            "variant": info.get("variant", "dark"),
+            "category": info["category"],
+            "description": info.get("description", ""),
+            "accent": info["accent"],
+            "origin": "user",
+            "license": info.get("license", "MIT"),
+            "author": info.get("author", "Community"),
+            "active": (tid == current_id),
+        }
+        for tid, info in sorted(user_themes.items(), key=lambda kv: kv[1]["name"].lower())
+    ]
+
     families_out = []
     for fam in OFFICIAL_FAMILIES:
         if fam["id"] == "chameleon":
@@ -642,19 +693,25 @@ def build_catalog_payload(current_id: str, include_legacy: bool = False) -> dict
         default_id = fam["defaultId"]
         families_out.append({
             **fam,
+            "origin": "official",
             "accent": THEMES.get(default_id, {}).get("accent", "#89b4fa"),
         })
+    families_out.extend(user_families)
 
     return {
         "themes": themes_out,
         "legacy_themes": legacy_out,
+        "user_themes": user_out,
+        "user_palettes": user_themes,
+        "user_theme_errors": user_errors,
         "families": families_out,
     }
 
 
 def write_current_theme_id(theme_id):
-    if theme_id not in THEMES:
-        raise ValueError(f"Tema desconhecido: '{theme_id}'. Disponíveis: {', '.join(THEMES.keys())}")
+    all_themes, _, _ = _runtime_themes_context()
+    if theme_id not in all_themes:
+        raise ValueError(f"Tema desconhecido: '{theme_id}'. Disponíveis: {', '.join(all_themes.keys())}")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     temp_file = STATE_FILE.with_suffix(".tmp")
     data = {"theme": theme_id}
@@ -1416,6 +1473,8 @@ def verify_adapter(
     try:
         if name == "ghostty":
             mapped = GHOSTTY_THEME_MAP.get(tid, "")
+            if not mapped and (theme_dict or {}).get("origin") == "user":
+                mapped = f"lume-user-{tid}"
             if not mapped:
                 return False
             content = _read_text_safe(GHOSTTY_CONFIG_PATH)
@@ -1646,22 +1705,26 @@ def get_cached_variants() -> dict | None:
 
 
 def cmd_get(theme_id=None):
+    all_themes, _, _ = _runtime_themes_context()
     raw_id, current, origin, migration_notice = read_theme_state_details()
     if theme_id:
         requested = str(theme_id).strip().lower()
-        target_id, target_origin, req_notice = resolve_theme_id(requested)
-        if req_notice and requested not in THEMES:
+        target_id, target_origin, req_notice = _resolve_runtime_theme_id(requested, all_themes)
+        if req_notice and requested not in all_themes:
             return {"ok": False, "error": f"Tema '{requested}' não encontrado", "current": current}
     else:
         target_id, target_origin, req_notice = current, origin, migration_notice
 
     if target_id.startswith("chameleon"):
         THEMES[target_id] = get_chameleon_palette(target_id)
-    if target_id not in THEMES:
+        all_themes[target_id] = THEMES[target_id]
+    if target_id not in all_themes:
         return {"ok": False, "error": f"Tema '{target_id}' não encontrado", "current": current}
-    theme_info = THEMES[target_id]
+    theme_info = all_themes[target_id]
     catalog = build_catalog_payload(current, include_legacy=False)
     resolved_from = raw_id if (not theme_id and raw_id and raw_id != current) else None
+    merged_variants = dict(get_cached_variants() or {})
+    merged_variants.update(catalog["user_palettes"])
     return {
         "ok": True,
         "error": None,
@@ -1670,7 +1733,9 @@ def cmd_get(theme_id=None):
         "resolved_from": resolved_from,
         "migration_notice": req_notice,
         "theme": theme_info,
-        "variants": get_cached_variants(),
+        "variants": merged_variants,
+        "user_themes": catalog["user_themes"],
+        "user_theme_errors": catalog["user_theme_errors"],
         "catalog": {
             "themes": catalog["themes"],
             "families": catalog["families"],
@@ -1741,6 +1806,8 @@ def cmd_list(include_legacy: bool = False):
         "migration_notice": migration_notice,
         "themes": catalog["themes"],
         "legacy_themes": catalog["legacy_themes"],
+        "user_themes": catalog["user_themes"],
+        "user_theme_errors": catalog["user_theme_errors"],
         "families": catalog["families"],
     }
 
@@ -1970,18 +2037,21 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
         record_adapter("ghostty", False, theme_id)
         return False
 
+    all_themes, _, _ = _runtime_themes_context()
+    active_palette = palette or all_themes.get(theme_id) or (get_chameleon_palette(theme_id) if theme_id.startswith("chameleon") else None)
     ghostty_theme = GHOSTTY_THEME_MAP.get(theme_id)
+    if not ghostty_theme and active_palette and active_palette.get("origin") == "user":
+        ghostty_theme = f"lume-user-{theme_id}"
     if not ghostty_theme:
         record_adapter("ghostty", False, theme_id)
         return False
 
-    active_palette = palette or THEMES.get(theme_id) or (get_chameleon_palette(theme_id) if theme_id.startswith("chameleon") else None)
     if theme_id.startswith("chameleon"):
         try:
             generate_ghostty_chameleon_theme(palette=palette, themes_dir=themes_dir)
         except Exception:
             pass
-    elif theme_id.startswith("lume-original") and active_palette:
+    elif (theme_id.startswith("lume-original") or (active_palette and active_palette.get("origin") == "user")) and active_palette:
         try:
             generate_ghostty_theme_file(ghostty_theme, active_palette, themes_dir=themes_dir)
         except Exception:
@@ -4214,7 +4284,8 @@ def _run_adapter(sync) -> bool:
 
 def cmd_set(theme_id):
     tid = str(theme_id or "").strip().lower()
-    if tid in REMOVED_PROPRIETARY_THEMES:
+    all_themes, _, _ = _runtime_themes_context()
+    if tid in REMOVED_PROPRIETARY_THEMES and tid not in all_themes:
         fallback = REMOVED_PROPRIETARY_THEMES[tid]
         return {
             "ok": False,
@@ -4222,31 +4293,137 @@ def cmd_set(theme_id):
             "current": read_current_theme_id(),
             "suggested": fallback,
         }
-    if tid not in THEMES:
+    if tid not in all_themes:
         return {
             "ok": False,
-            "error": f"Tema '{tid}' não encontrado. Disponíveis: {', '.join(THEMES.keys())}",
+            "error": f"Tema '{tid}' não encontrado. Disponíveis: {', '.join(all_themes.keys())}",
             "current": read_current_theme_id(),
         }
     if tid.startswith("chameleon"):
         THEMES[tid] = extract_chameleon_palette(target_variant=tid)
+        all_themes[tid] = THEMES[tid]
     new_id = write_current_theme_id(tid)
-    theme_dict = THEMES[new_id]
+    theme_dict = all_themes[new_id]
     prefs = load_adapter_preferences()
     adapters = apply_all_adapters(new_id, theme_dict, enabled_adapters=prefs)
+    catalog = build_catalog_payload(new_id, include_legacy=False)
+    merged_variants = dict(get_cached_variants() or {})
+    merged_variants.update(catalog["user_palettes"])
     return {
         "ok": True,
         "error": None,
         "current": new_id,
-        "origin": theme_origin(new_id),
+        "origin": theme_dict.get("origin", theme_origin(new_id)),
         "theme": theme_dict,
-        "variants": get_cached_variants(),
+        "variants": merged_variants,
+        "user_themes": catalog["user_themes"],
+        "user_theme_errors": catalog["user_theme_errors"],
+        "catalog": {
+            "themes": catalog["themes"],
+            "families": catalog["families"],
+        },
         "kitty_synced": adapters.get("kitty", False),
         "ghostty_synced": adapters.get("ghostty", False),
         "adapters": adapters,
         "adapter_results": adapter_details_snapshot(new_id, theme_dict),
         "integrations": inspect_integrations(new_id, theme_dict, prefs=prefs),
     }
+
+
+def cmd_validate_theme(file_path: str) -> dict:
+    path = Path(file_path)
+    try:
+        if path.is_symlink():
+            raise ThemeValidationError("Symlinks não são permitidos em pacotes de tema.")
+        if not path.is_file():
+            raise ThemeValidationError(f"Arquivo não encontrado: {file_path}")
+        if path.stat().st_size > 256 * 1024:
+            raise ThemeValidationError("Arquivo excede o limite de 256 KiB.")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        pkg = validate_theme_package(raw, reserved_official_ids=set(OFFICIAL_THEMES.keys()))
+        return {"ok": True, "error": None, "package": export_package_dict(pkg)}
+    except (ThemeValidationError, OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def cmd_import_theme(file_path: str, overwrite: bool = False) -> dict:
+    try:
+        installed = import_theme_package(
+            file_path,
+            reserved_official_ids=set(OFFICIAL_THEMES.keys()),
+            overwrite=overwrite,
+        )
+        current = read_current_theme_id()
+        catalog = build_catalog_payload(current, include_legacy=False)
+        merged_variants = dict(get_cached_variants() or {})
+        merged_variants.update(catalog["user_palettes"])
+        return {
+            "ok": True,
+            "error": None,
+            "current": current,
+            "imported": installed["package"],
+            "path": installed["path"],
+            "variants": merged_variants,
+            "user_themes": catalog["user_themes"],
+            "user_theme_errors": catalog["user_theme_errors"],
+            "catalog": {
+                "themes": catalog["themes"],
+                "families": catalog["families"],
+            },
+        }
+    except (ThemeValidationError, OSError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def cmd_remove_theme(identifier: str) -> dict:
+    clean = str(identifier or "").strip().lower()
+    if clean in OFFICIAL_THEMES or clean in LEGACY_THEMES:
+        return {"ok": False, "error": f"Tema embutido '{clean}' não pode ser removido."}
+    try:
+        res = remove_user_theme(clean)
+        current = read_current_theme_id()
+        catalog = build_catalog_payload(current, include_legacy=False)
+        merged_variants = dict(get_cached_variants() or {})
+        merged_variants.update(catalog["user_palettes"])
+        all_themes, _, _ = _runtime_themes_context()
+        return {
+            "ok": True,
+            "error": None,
+            "current": current,
+            "origin": all_themes.get(current, {}).get("origin", theme_origin(current)),
+            "theme": all_themes.get(current),
+            "removed": res["removed"],
+            "variants": merged_variants,
+            "user_themes": catalog["user_themes"],
+            "user_theme_errors": catalog["user_theme_errors"],
+            "catalog": {
+                "themes": catalog["themes"],
+                "families": catalog["families"],
+            },
+        }
+    except (ThemeValidationError, OSError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def cmd_export_theme(theme_id: str, output_path: str | None = None) -> dict:
+    all_themes, _, _ = _runtime_themes_context()
+    tid = str(theme_id or "").strip().lower()
+    if tid.startswith("chameleon"):
+        all_themes[tid] = get_chameleon_palette(tid)
+    if tid not in all_themes:
+        return {"ok": False, "error": f"Tema '{tid}' não encontrado para exportação."}
+    try:
+        pkg = export_package_dict(all_themes[tid])
+        validate_theme_package(pkg)
+        if output_path:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(out.suffix + ".tmp")
+            tmp.write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            tmp.replace(out)
+        return {"ok": True, "error": None, "package": pkg, "output": output_path}
+    except (ThemeValidationError, OSError) as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def _sync_single_adapter(adapter_id: str, theme_id: str, theme_dict: dict) -> bool:
@@ -4279,10 +4456,11 @@ def _sync_single_adapter(adapter_id: str, theme_id: str, theme_dict: dict) -> bo
 
 
 def _active_theme_for_control() -> tuple[str, dict]:
+    all_themes, _, _ = _runtime_themes_context()
     current = read_current_theme_id()
     if current.startswith("chameleon"):
-        THEMES[current] = get_chameleon_palette(current)
-    return current, THEMES.get(current, THEMES.get(DEFAULT_THEME, {}))
+        all_themes[current] = get_chameleon_palette(current)
+    return current, all_themes.get(current, all_themes.get(DEFAULT_THEME, {}))
 
 
 def cmd_set_adapter(adapter_id: str, enabled: bool) -> dict:
@@ -4372,10 +4550,11 @@ def cmd_restore_adapter(adapter_id: str) -> dict:
 
 def cmd_diagnose() -> dict:
     """Strictly read-only diagnostic report: creates no files/dirs/locks and restarts nothing."""
+    all_themes, _, user_errors = _runtime_themes_context()
     raw_id, current, origin, migration_notice = read_theme_state_details()
     resolved_from = raw_id if (raw_id and raw_id != current) else None
 
-    theme_dict = THEMES.get(current, {})
+    theme_dict = all_themes.get(current, {})
     if current.startswith("chameleon"):
         if CHAMELEON_PALETTE_FILE.is_file():
             try:
@@ -4430,6 +4609,8 @@ def cmd_diagnose() -> dict:
             "id": canonical_id or None,
             "colorCount": canonical_color_count,
         },
+        "userThemesDir": str(user_themes_dir()),
+        "userThemeErrors": user_errors,
         "xdg": {
             "HOME": str(Path.home()),
             "XDG_CONFIG_HOME": cfg_home,
@@ -4649,14 +4830,16 @@ def main():
             "wallpaper-colors", "preview-wallpaper-color", "set-wallpaper-color",
             "sync-hyprlock", "sync-regreet",
             "diagnose", "set-adapter", "retry-adapter", "restore-adapter",
+            "validate-theme", "import-theme", "remove-theme", "export-theme",
         ],
         help="Ação a executar",
     )
-    parser.add_argument("theme", nargs="?", default=None, help="ID do tema, caminho do wallpaper ou adaptador")
-    parser.add_argument("color", nargs="?", default=None, help="Cor ou estado on/off para set-adapter")
+    parser.add_argument("theme", nargs="?", default=None, help="ID do tema, caminho do arquivo/wallpaper ou adaptador")
+    parser.add_argument("color", nargs="?", default=None, help="Cor, saída ou estado on/off")
     parser.add_argument("variant", nargs="?", default=None)
     parser.add_argument("--all", "--include-legacy", dest="include_legacy", action="store_true")
     parser.add_argument("--human", action="store_true", help="Saída legível para diagnose")
+    parser.add_argument("--overwrite", action="store_true", help="Sobrescrever tema de usuário existente ao importar")
     args = parser.parse_args()
 
     try:
@@ -4665,6 +4848,12 @@ def main():
             if args.human:
                 print(format_diagnose_human(res))
                 return 0
+            res.setdefault("version", 1)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("ok") else 1
+
+        if args.action == "validate-theme":
+            res = cmd_validate_theme(args.theme or "")
             res.setdefault("version", 1)
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0 if res.get("ok") else 1
@@ -4716,6 +4905,21 @@ def main():
                     res = {"ok": False, "error": "Uso: restore-adapter <adapter>"}
                 else:
                     res = cmd_restore_adapter(args.theme)
+            elif args.action == "import-theme":
+                if not args.theme:
+                    res = {"ok": False, "error": "Uso: import-theme <arquivo.json> [--overwrite]"}
+                else:
+                    res = cmd_import_theme(args.theme, overwrite=args.overwrite)
+            elif args.action == "remove-theme":
+                if not args.theme:
+                    res = {"ok": False, "error": "Uso: remove-theme <id>"}
+                else:
+                    res = cmd_remove_theme(args.theme)
+            elif args.action == "export-theme":
+                if not args.theme:
+                    res = {"ok": False, "error": "Uso: export-theme <id> [destino.json]"}
+                else:
+                    res = cmd_export_theme(args.theme, args.color)
             else:
                 res = cmd_get(args.theme)
     except Exception as e:

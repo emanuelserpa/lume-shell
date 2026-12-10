@@ -1465,6 +1465,159 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("ThemeIntegrationsSection", pane_qml)
         self.assertIn("DIAGNÓSTICO", integrations_qml.upper())
 
+    def test_batch_e_valid_minimal_and_full_community_theme_discovery_and_activation(self):
+        import json as _json
+        ut_dir = Path(os.environ["XDG_DATA_HOME"]) / "lume-shell" / "themes"
+        ut_dir.mkdir(parents=True, exist_ok=True)
+        minimal = {
+            "schemaVersion": 1,
+            "id": "neon-mint",
+            "name": "Neon Mint",
+            "author": "Community Author",
+            "license": "MIT",
+            "variants": {
+                "dark": {
+                    "colors": {
+                        "backgroundOpaque": "#0d1514",
+                        "surface": "#152321",
+                        "foreground": "#e2f5f2",
+                        "accent": "#38e8c6",
+                    },
+                    "functionalAccents": {
+                        "navigation": "#38e8c6",
+                        "media": "#a78bfa",
+                    },
+                },
+                "light": {
+                    "colors": {
+                        "backgroundOpaque": "#edf7f5",
+                        "surface": "#ffffff",
+                        "foreground": "#152826",
+                        "accent": "#007a67",
+                    }
+                },
+            },
+        }
+        (ut_dir / "neon-mint.json").write_text(_json.dumps(minimal), encoding="utf-8")
+
+        listed = tm.cmd_list()
+        self.assertTrue(listed["ok"])
+        self.assertEqual(listed["user_theme_errors"], [])
+        self.assertIn("neon-mint", {t["id"] for t in listed["user_themes"]})
+        self.assertIn("neon-mint-light", {t["id"] for t in listed["user_themes"]})
+
+        # Ghostty adapter works for user-installed themes using lume-user-<id>.
+        tm.save_adapter_preferences({"ghostty": True})
+        tm.GHOSTTY_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tm.GHOSTTY_CONFIG_PATH.write_text("theme = Lume Original\n", encoding="utf-8")
+        applied = tm.cmd_set("neon-mint")
+        self.assertTrue(applied["ok"])
+        self.assertEqual(applied["current"], "neon-mint")
+        self.assertEqual(applied["origin"], "user")
+        self.assertTrue(applied["adapters"]["ghostty"])
+        self.assertTrue((tm.GHOSTTY_THEMES_DIR / "lume-user-neon-mint").is_file())
+        # Derived optional tokens populated deterministically.
+        self.assertIn("surfaceHover", applied["theme"]["colors"])
+        self.assertIn("red", applied["theme"]["colors"])
+        self.assertEqual(applied["variants"]["neon-mint"]["origin"], "user")
+
+    def test_batch_e_import_export_and_safe_removal(self):
+        import json as _json
+        exp_path = Path(self._tmpdir.name) / "exported-lume.json"
+        exp = tm.cmd_export_theme("lume-original", str(exp_path))
+        self.assertTrue(exp["ok"])
+        self.assertTrue(exp_path.is_file())
+        exported_data = _json.loads(exp_path.read_text(encoding="utf-8"))
+        self.assertEqual(exported_data["schemaVersion"], 1)
+
+        # Customize ID and import cleanly into XDG data home.
+        exported_data["id"] = "my-custom-lume"
+        exported_data["name"] = "My Custom Lume"
+        exported_data["variants"]["dark"]["id"] = "my-custom-lume"
+        pkg_file = Path(self._tmpdir.name) / "custom.json"
+        pkg_file.write_text(_json.dumps(exported_data), encoding="utf-8")
+
+        imp1 = tm.cmd_import_theme(str(pkg_file))
+        self.assertTrue(imp1["ok"])
+        self.assertEqual(tm.cmd_set("my-custom-lume")["current"], "my-custom-lume")
+
+        # Duplicate install blocked without --overwrite; permitted with overwrite=True.
+        imp_dup = tm.cmd_import_theme(str(pkg_file), overwrite=False)
+        self.assertFalse(imp_dup["ok"])
+        self.assertTrue(tm.cmd_import_theme(str(pkg_file), overwrite=True)["ok"])
+
+        # Cannot remove built-in official theme.
+        refuse = tm.cmd_remove_theme("lume-original")
+        self.assertFalse(refuse["ok"])
+
+        # Removing active user theme restores safe default cleanly.
+        rem = tm.cmd_remove_theme("my-custom-lume")
+        self.assertTrue(rem["ok"])
+        self.assertEqual(rem["current"], tc.DEFAULT_THEME)
+
+    def test_batch_e_rejects_malformed_executable_traversal_oversized_and_duplicates(self):
+        import json as _json
+        import theme_schema as ts
+        reserved = set(tc.OFFICIAL_THEMES.keys())
+        base_valid = {
+            "schemaVersion": 1,
+            "id": "safe-test",
+            "name": "Safe Test",
+            "license": "MIT",
+            "variants": {
+                "dark": {
+                    "colors": {
+                        "backgroundOpaque": "#10131c",
+                        "surface": "#171c29",
+                        "foreground": "#e6edf7",
+                        "accent": "#36d9e7",
+                    }
+                }
+            },
+        }
+
+        bad_cases = [
+            {**base_valid, "schemaVersion": 99},
+            {**base_valid, "id": "../evil"},
+            {**base_valid, "id": "lume-original"},
+            {**base_valid, "script": "rm -rf /"},
+            {
+                **base_valid,
+                "variants": {
+                    "dark": {
+                        "qml": "Qt.quit()",
+                        "colors": base_valid["variants"]["dark"]["colors"],
+                    }
+                },
+            },
+            {
+                **base_valid,
+                "variants": {
+                    "dark": {
+                        "colors": {
+                            **base_valid["variants"]["dark"]["colors"],
+                            "accent": "not-a-hex",
+                        }
+                    }
+                },
+            },
+        ]
+        for bad in bad_cases:
+            with self.assertRaises(ts.ThemeValidationError):
+                ts.validate_theme_package(bad, reserved_official_ids=reserved)
+
+        # Discovery isolates oversized/duplicate/symlinked/malformed files cleanly.
+        ut_dir = Path(os.environ["XDG_DATA_HOME"]) / "lume-shell" / "themes"
+        ut_dir.mkdir(parents=True, exist_ok=True)
+        (ut_dir / "a-valid.json").write_text(_json.dumps(base_valid), encoding="utf-8")
+        (ut_dir / "b-dup.json").write_text(_json.dumps(base_valid), encoding="utf-8")
+        (ut_dir / "c-bad.json").write_text("{broken json", encoding="utf-8")
+        (ut_dir / "d-huge.json").write_text("{" + (" " * (ts.MAX_THEME_FILE_BYTES + 16)) + "}", encoding="utf-8")
+
+        listed = tm.cmd_list()
+        self.assertIn("safe-test", {t["id"] for t in listed["user_themes"]})
+        self.assertGreaterEqual(len(listed["user_theme_errors"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
