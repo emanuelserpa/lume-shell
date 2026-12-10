@@ -236,6 +236,10 @@ QtObject {
         withAlpha(Qt.darker(backgroundOpaque, 1.35), isLight ? 0.32 : 0.24)
     readonly property color barTopScrim:
         isLight ? backgroundOpaque : Qt.darker(backgroundOpaque, 3.0)
+    readonly property color dockSurface: labwcSession ? withAlpha(backgroundOpaque, 0.96) : background
+    readonly property color dockBorder: borderPopup
+    readonly property color taskbarActiveIndicator: workspaceAccent
+    readonly property color taskbarSurfaceHover: stateLayer(surfaceForeground, "hover")
 
     readonly property color pillBackgroundHover: isLight
         ? Qt.rgba(1.0, 1.0, 1.0, 0.98)

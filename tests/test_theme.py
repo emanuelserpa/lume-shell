@@ -1618,6 +1618,20 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("safe-test", {t["id"] for t in listed["user_themes"]})
         self.assertGreaterEqual(len(listed["user_theme_errors"]), 3)
 
+    def test_batch_f_labwc_stacking_tokens_and_qml_dock_readiness(self):
+        cfg_home = Path(os.environ["XDG_CONFIG_HOME"])
+        light = tc.OFFICIAL_THEMES["lume-original-light"]
+        self.assertTrue(tm.sync_labwc_theme(palette=light, config_home=cfg_home))
+        override = (cfg_home / "labwc" / "themerc-override").read_text(encoding="utf-8")
+        self.assertIn("window.active.button.hover.image.color:", override)
+        self.assertIn("snapping.overlay.region.border.color:", override)
+        self.assertIn("menu.title.text.color: #ffffff", override)
+
+        repo = Path(__file__).resolve().parent.parent
+        theme_qml = (repo / "Theme.qml").read_text(encoding="utf-8")
+        for tok in ("dockSurface", "dockBorder", "taskbarActiveIndicator", "taskbarSurfaceHover"):
+            self.assertIn(tok, theme_qml)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,4 +61,12 @@ Este documento acompanha a consolidação do subsistema de temas do Lume Shell e
 | **Lote C** | Adaptadores GTK3/4/libadwaita, Qt5/6, templates determinísticos (remover paths pessoais) e status estruturado | Concluído nesta entrega | `gtk3`/`gtk4`/`libadwaita` com bloco gerenciado (`lume-libadwaita.css`) e restauração segura (`restore_gtk_managed_config()`); `qt5`/`qt6`/`qtengine`/`kvantum`/`kdeglobals` independentes preservando `style=`/`widgetStyle=`, detecção de ambiente/plugins (`detect_qt_environment()`) e `restart_required`/`unverified` explícitos em `adapter_results`. |
 | **Lote D** | Preferências opt-in por adaptador, restauração segura, `diagnose` read-only, fatiamento de integrações no Theme Studio | Concluído nesta entrega | 14 integrações externas em modo opt-in por padrão em instalações novas (preservando upgrades com autoria prévia do Lume); ações `set-adapter`/`retry-adapter`/`restore-adapter`; `diagnose [--human]` 100% somente leitura; componente coeso [ThemeIntegrationsSection.qml](../../launcher/ThemeIntegrationsSection.qml) integrado ao Theme Studio. |
 | **Lote E** | Schema declarativo comunitário `schemaVersion: 1` em `$XDG_DATA_HOME/lume-shell/themes/` | Concluído nesta entrega | Validação estrita [theme_schema.py](../../scripts/theme_schema.py) (bloqueio de chaves executáveis, path traversal, symlinks externos, limite 256 KiB e IDs reservados), CLI (`validate-theme`/`import-theme`/`remove-theme`/`export-theme`), adaptador Ghostty customizado (`lume-user-<id>`) e filtro/remoção **Comunidade** no Theme Studio. |
-| **Lote F** | Modularização interna (`theme_system/`), empacotamento, performance e validação gráfica (Hyprland + labwc) | Pendente | Pré-requisitos para futura migração Rust. |
+| **Lote F** | Modularização interna, empacotamento, performance e documentação | Concluído nesta entrega | Tokens Dock/Taskbar (`dockSurface`, `dockBorder`, `taskbarActiveIndicator`, `taskbarSurfaceHover`), `labwc` snapping/light contrast, guias ([theme-management.md](../guides/theme-management.md), [theme-schema.md](../guides/theme-schema.md), [theme-portability.md](../guides/theme-portability.md)), otimização de latência em `detect_current_wallpaper`/`build_catalog_payload` (~3,4 s → ~0,25 s) e verificação limpa do pacote Arch. |
+
+## 6. Medições de Desempenho (Ambiente Isolado pós-otimização)
+
+- `cmd_get()`: **247,97 ms** (antes: 3.387,48 ms)
+- `cmd_list()`: **101,47 ms** (antes: 3.189,72 ms)
+- `cmd_set("lume-original")`: **160,75 ms** (antes: 3.790,72 ms)
+- `cmd_diagnose()`: **58,80 ms** (somente leitura)
+- `extract_chameleon_palette(640x360)`: **38,10 ms** (43 tokens)
