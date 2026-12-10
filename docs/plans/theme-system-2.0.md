@@ -70,3 +70,29 @@ Este documento acompanha a consolidação do subsistema de temas do Lume Shell e
 - `cmd_set("lume-original")`: **160,75 ms** (antes: 3.790,72 ms)
 - `cmd_diagnose()`: **58,80 ms** (somente leitura)
 - `extract_chameleon_palette(640x360)`: **38,10 ms** (43 tokens)
+
+## Final Hardening Status (PR #51)
+
+### Implemented & Automated-Verified
+- **Ownership & Non-Destructive Sync/Restore:** `scripts/theme_system/ownership.py` tracks
+  provenance in `$XDG_STATE_HOME/lume-shell/adapter-ownership.json` with `O_CREAT|O_EXCL`
+  atomic writes, symlink checks, hash verification, empty-only directory pruning, and
+  targeted INI/KV restoration (`restore-adapter`).
+- **Centralized Opt-In & Conservative Consent:** `scripts/theme_system/preferences.py` enforces
+  `authorize_adapter_operation` across CLI (`sync-hyprlock`, `sync-regreet [--authorize]`,
+  `retry-adapter`, `update-wallpaper`), startup `ThemeState.qml`, and `apply_all_adapters`;
+  strict schema checks fail closed on malformed or non-boolean values and classify prior
+  unconsented configs as `awaiting_consent`.
+- **Schema Registry & Active Removal:** `scripts/theme_schema.py` enforces reserved official/
+  legacy/deprecated/family/internal IDs, depth/UTF-8/normalized-size limits, pre-write
+  collision checks, and `cmd_remove_theme` persists `lume-original` fallback cleanly.
+- **Read-Only Diagnostics & Modular Boundaries:** `scripts/theme_system/diagnostics.py` passes
+  zero-mutation filesystem snapshot verification; `ownership.py`, `preferences.py`,
+  `chameleon.py`, `palettes.py`, and `diagnostics.py` extracted cleanly (remaining
+  adapter-specific writers left in `theme-manager.py` for an isolated follow-up refactor).
+
+### Remaining Validation Outside Headless CI
+- Live visual checks inside compositors and external apps after PR #51 hardening fixes:
+  `Lume Original` Dark/Light/OLED & Theme Studio `Integrações` tab interactions, `labwc`
+  decorations, `GTK 3/4` & `libadwaita`, `Qt 5/6` (`qt5ct`/`qt6ct`/Kvantum), `Flatpak`
+  portals, `Ghostty`, `Hyprlock`, `MangoWC`, and `ReGreet` installation/login flow.

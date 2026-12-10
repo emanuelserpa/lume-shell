@@ -84,12 +84,32 @@ python3 ~/.config/lume-shell/scripts/theme-manager.py diagnose --human
 
 `set` writes the active palette and synchronizes **only explicitly enabled**
 external adapters (opt-in stored in `$XDG_STATE_HOME/lume-shell/adapter-preferences.json`).
+Confirmed consent requires explicit boolean entries (`schemaVersion: 1`); legacy or
+unconfigured setups classify integrations conservatively as `fresh`, `awaiting_consent`,
+`ambiguous`, or `third_party` without automatically enabling or overwriting external files.
+Corrupted preference files fail closed (`disabled`).
+
+Every managed write records provenance (operation type, content hash, managed keys/block,
+and captured pre-Lume values) in `$XDG_STATE_HOME/lume-shell/adapter-ownership.json`
+using symlink-safe `O_CREAT|O_EXCL` atomic writes. `restore-adapter <id>` removes only
+verified unmodified Lume-owned files/blocks and restores previously captured keys cleanly
+while preserving newer unrelated user edits; modified or ambiguous targets report
+`conflict` rather than deleting files. Partial failures and skipped syncs remain
+surfaced in JSON responses and in Theme Studio.
+
 Kitty loads a generated color file for new windows and updates open windows with
 `kitten @ set-colors` through a user-owned Unix socket (`allow_remote_control
 socket-only` inside private `XDG_RUNTIME_DIR`). Ghostty, Hyprland, Hyprlock,
 labwc, Mango, GTK 3/4, libadwaita, Qt 5/6, Btop, Fastfetch, Omarchy and ReGreet
-remain independent and optional; running `restore-adapter <id>` removes only
-Lume-managed blocks/files cleanly.
+remain independent and optional; running applications (especially Qt 5/6 and GTK 4 /
+libadwaita) may still require restart and Flatpak runtime themes remain outside
+global automatic overrides (`diagnose` distinguishes verified config files from
+unverified runtime appearance).
+
+Under `scripts/theme_system/`, pure responsibilities are separated into `ownership.py`,
+`preferences.py`, `chameleon.py`, `palettes.py`, and `diagnostics.py`, while per-adapter
+filesystem writers remain coordinated inside `scripts/theme-manager.py` as an explicitly
+scoped follow-up extraction target.
 
 Rapid selections update the shell palette immediately and debounce adapter
 application by 150 ms. `ThemeState` retains only the latest pending selection

@@ -100,3 +100,18 @@ A lógica de temas segue separada por responsabilidade em `scripts/` para manter
 2. **`theme_colors.py` (`palettes/math`)**: conversões sRGB/HSL/OKLCH e geração tonal Chameleon / WCAG.
 3. **`theme_schema.py` (`schema` + pacotes `user`)**: contrato v1 JSON, normalização determinística e segurança em `$XDG_DATA_HOME/lume-shell/themes/`.
 4. **`theme-manager.py` (`persistence`, `adapters`, `diagnostics`)**: preferências opt-in (`adapter-preferences.json`), ciclo explícito por adaptador (`discover -> validate -> generate -> apply -> verify -> reload -> report`), restauração isolada e diagnóstico `diagnose` read-only.
+
+## Hardening Contract (Registry, Safety & Removal)
+
+- **Reserved Identifiers:** Packages, families, and variants cannot shadow official
+  IDs, official families, legacy OSS IDs (`tokyo-night`, `kanagawa`, `solarized-dark`,
+  `ghostty`), deprecated proprietary IDs (`dracula-pro*`), or internal IDs
+  (`default`, `system`, `auto`, `lume`, `lume-shell`, `original`, `chameleon`).
+- **Import Pre-Validation & Limits:** Bounded `O_NOFOLLOW` reads (256 KiB input limit,
+  max JSON depth 16, strict UTF-8, max 256 KiB normalized output, up to 128 packages /
+  8 variants each) and pre-write collision checks against existing installed packages
+  reject invalid or colliding imports atomically without altering existing files.
+- **Active Theme Removal / Overwrite:** Removing an active community theme persists
+  fallback to `lume-original`, updates `current_palette.json`, cleans Lume-owned
+  Ghostty user theme files, and synchronizes enabled adapters without touching disabled
+  integrations or resurrecting the deleted ID across restarts.
