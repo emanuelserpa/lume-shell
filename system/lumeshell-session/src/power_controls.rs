@@ -728,6 +728,56 @@ impl PowerBackendOps for RealPowerOps {
     }
 }
 
+fn write_or_privileged_boost(
+    ops: &dyn PowerBackendOps,
+    sys_root: &Path,
+    enabled: bool,
+) -> Result<(), String> {
+    match write_boost_sysfs(sys_root, enabled) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let Some((_, path, _)) = detect_cpu_boost_backend(sys_root) else {
+                return Err(err);
+            };
+            let is_perm_denied = !is_writable(&path) || err.contains("Permission denied");
+            if !is_perm_denied {
+                return Err(err);
+            }
+            ops.run_privileged_cpu_boost(enabled)
+        }
+    }
+}
+
+/// Best-effort compensating rollback across sysfs/PPD boundaries when persistence or a later step
+/// fails. Not atomic across abrupt process termination (SIGKILL) or concurrent external daemons.
+fn rollback_power_apply_and_ppd(
+    ops: &dyn PowerBackendOps,
+    raw: &RawProfileBackend,
+    prev_canon_profile: &str,
+    cap_mode: &str,
+    boost_mode: &str,
+) -> Vec<String> {
+    let mut rb_errs = Vec::new();
+    let platform_target = if raw.backend == "power-profiles-daemon" {
+        "skip"
+    } else {
+        canon_to_platform_prefs(prev_canon_profile)
+            .iter()
+            .find(|c| raw.choices_raw.is_empty() || raw.choices_raw.iter().any(|r| r == **c))
+            .copied()
+            .unwrap_or("skip")
+    };
+    if let Err(e) = ops.run_privileged_power_apply(platform_target, cap_mode, boost_mode) {
+        rb_errs.push(e);
+    }
+    if raw.backend == "power-profiles-daemon" {
+        if let Err(e) = ops.set_ppd(prev_canon_profile) {
+            rb_errs.push(format!("PPD: {e}"));
+        }
+    }
+    rb_errs
+}
+
 fn apply_energy_profile_with(
     ops: &dyn PowerBackendOps,
     profile: &str,
@@ -791,16 +841,42 @@ fn apply_energy_profile_with(
             ops.run_privileged_power_apply(target, "cap-1600000", "boost-off")?;
         }
 
-        write_saved_energy_state(
+        if let Err(e) = write_saved_energy_state(
             &SavedPowerProfileState {
                 extra_low_power: true,
                 auto,
-                previous_profile: Some(prev_profile),
+                previous_profile: Some(prev_profile.clone()),
                 previous_boost: prev_boost,
             },
             state_path,
-        )
-        .map_err(|e| format!("Perfil alterado, mas não foi possível salvar o estado: {e}"))?;
+        ) {
+            if !was_extra {
+                let prev_boost_mode = match prev_boost {
+                    Some(true) => "boost-on",
+                    Some(false) => "boost-off",
+                    None => "keep",
+                };
+                let rb_errs = rollback_power_apply_and_ppd(
+                    ops,
+                    &raw,
+                    &prev_profile,
+                    "max",
+                    prev_boost_mode,
+                );
+                if rb_errs.is_empty() {
+                    return Err(format!(
+                        "Falha ao salvar o estado de energia ({e}); alterações no hardware foram revertidas."
+                    ));
+                }
+                return Err(format!(
+                    "Perfil alterado, mas falhou ao salvar o estado ({e}) e ao reverter o hardware ({}).",
+                    rb_errs.join("; ")
+                ));
+            }
+            return Err(format!(
+                "Perfil alterado, mas não foi possível salvar o estado: {e}"
+            ));
+        }
         return Ok(());
     }
 
@@ -848,8 +924,24 @@ fn apply_energy_profile_with(
     }
 
     if was_extra {
-        write_saved_energy_state(&SavedPowerProfileState::default(), state_path)
-            .map_err(|e| format!("Perfil restaurado, mas falhou ao limpar estado Ultra Eco: {e}"))?;
+        if let Err(e) = write_saved_energy_state(&SavedPowerProfileState::default(), state_path) {
+            let rb_errs = rollback_power_apply_and_ppd(
+                ops,
+                &raw,
+                EXTRA_LOW_POWER_ID,
+                "cap-1600000",
+                "boost-off",
+            );
+            if rb_errs.is_empty() {
+                return Err(format!(
+                    "Falha ao limpar estado Ultra Eco ({e}); alterações no hardware foram revertidas."
+                ));
+            }
+            return Err(format!(
+                "Perfil restaurado, mas falhou ao limpar estado Ultra Eco ({e}) e ao reverter o hardware ({}).",
+                rb_errs.join("; ")
+            ));
+        }
     }
     Ok(())
 }
@@ -923,19 +1015,29 @@ fn set_cpu_boost_with(
     if detect_cpu_boost_backend(sys_root).is_none() {
         return Err("O controle de boost não está disponível neste sistema.".to_string());
     }
-    let write_res = write_boost_sysfs(sys_root, enabled);
-    if let Err(err) = write_res {
-        let (_, path, _) = detect_cpu_boost_backend(sys_root).unwrap();
-        let is_perm_denied = !is_writable(&path) || err.contains("Permission denied");
-        if !is_perm_denied {
-            return Err(err);
-        }
-        ops.run_privileged_cpu_boost(enabled)?;
-    }
+    let prev_hw_boost = if save_preference {
+        read_hardware_boost(sys_root)
+    } else {
+        None
+    };
+    write_or_privileged_boost(ops, sys_root, enabled)?;
 
     if save_preference {
-        write_boost_preference_at(enabled, pref_path)
-            .map_err(|e| format!("Boost alterado, mas não foi possível salvar a preferência: {e}"))?;
+        if let Err(e) = write_boost_preference_at(enabled, pref_path) {
+            if let Some(prev) = prev_hw_boost.filter(|&p| p != enabled) {
+                return match write_or_privileged_boost(ops, sys_root, prev) {
+                    Ok(()) => Err(format!(
+                        "Não foi possível salvar a preferência ({e}); alteração de boost no hardware revertida."
+                    )),
+                    Err(rb_err) => Err(format!(
+                        "Boost alterado, mas falhou ao salvar a preferência ({e}) e ao reverter o hardware ({rb_err})."
+                    )),
+                };
+            }
+            return Err(format!(
+                "Boost alterado, mas não foi possível salvar a preferência: {e}"
+            ));
+        }
     }
     Ok(())
 }
@@ -1128,6 +1230,7 @@ pub fn battery_charge_limit_cli(args: &[String]) -> (String, i32) {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::collections::VecDeque;
     use std::os::unix::fs::PermissionsExt;
 
     struct FakePowerOps {
@@ -1135,6 +1238,7 @@ mod tests {
         ppd_calls: RefCell<Vec<String>>,
         priv_power_calls: RefCell<Vec<(String, String, String)>>,
         priv_power_result: Result<(), String>,
+        priv_power_results: RefCell<VecDeque<Result<(), String>>>,
         boost_calls: RefCell<Vec<bool>>,
         boost_sys_path_to_update: Option<PathBuf>,
         charge_calls: RefCell<Vec<String>>,
@@ -1148,6 +1252,7 @@ mod tests {
                 ppd_calls: RefCell::new(Vec::new()),
                 priv_power_calls: RefCell::new(Vec::new()),
                 priv_power_result: Ok(()),
+                priv_power_results: RefCell::new(VecDeque::new()),
                 boost_calls: RefCell::new(Vec::new()),
                 boost_sys_path_to_update: None,
                 charge_calls: RefCell::new(Vec::new()),
@@ -1177,6 +1282,9 @@ mod tests {
                 cap_mode.to_string(),
                 boost_mode.to_string(),
             ));
+            if let Some(next) = self.priv_power_results.borrow_mut().pop_front() {
+                return next;
+            }
             self.priv_power_result.clone()
         }
 
@@ -1607,6 +1715,119 @@ mod tests {
         assert_eq!(unavail["ok"], false);
         assert_eq!(unavail["available"], false);
         assert_eq!(unavail["limit"], 0);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn persistence_failure_after_hardware_apply_compensates_and_reports_partial_rollback_failures() {
+        let root = temp_dir("persist_fail_rb");
+        let sys = root.join("sys");
+        build_fake_sys(&sys, 4_000_000, "1");
+        let acpi = sys.join("firmware/acpi");
+        fs::create_dir_all(&acpi).unwrap();
+        fs::write(acpi.join("platform_profile"), "balanced\n").unwrap();
+        fs::write(
+            acpi.join("platform_profile_choices"),
+            "low-power balanced performance\n",
+        )
+        .unwrap();
+
+        let boost_pref = root.join("boost-ok.json");
+        write_boost_preference_at(true, &boost_pref).unwrap();
+
+        // Regular file as parent causes deterministic ENOTDIR even under UID 0 containers.
+        let blocker = root.join("not-a-dir");
+        fs::write(&blocker, "block\n").unwrap();
+        let bad_state = blocker.join("power-profile.json");
+
+        // 1. Entering Ultra Eco: hardware succeeds, state write fails -> compensates hardware + PPD.
+        let mut ops_enter = FakePowerOps::new();
+        ops_enter.ppd = Some(RawProfileBackend {
+            backend: "power-profiles-daemon".to_string(),
+            backend_label: "Power Profiles".to_string(),
+            active: "balanced".to_string(),
+            profiles: vec![
+                ("power-saver".to_string(), "Economia".to_string()),
+                ("balanced".to_string(), "Equilibrado".to_string()),
+            ],
+            requires_auth: false,
+            choices_raw: Vec::new(),
+        });
+        let err_enter = apply_energy_profile_with(
+            &ops_enter,
+            EXTRA_LOW_POWER_ID,
+            true,
+            &sys,
+            &bad_state,
+            &boost_pref,
+        )
+        .unwrap_err();
+        assert!(err_enter.contains("hardware foram revertidas"), "{err_enter}");
+        assert_eq!(
+            ops_enter.ppd_calls.borrow().as_slice(),
+            &[EXTRA_LOW_POWER_ID.to_string(), "balanced".to_string()]
+        );
+        assert_eq!(
+            ops_enter.priv_power_calls.borrow().as_slice(),
+            &[
+                ("skip".to_string(), "cap-1600000".to_string(), "boost-off".to_string()),
+                ("skip".to_string(), "max".to_string(), "boost-on".to_string()),
+            ]
+        );
+
+        // 2. Entering Ultra Eco: persistence fails AND hardware rollback also fails -> surfaces both.
+        let ops_enter_rb_fail = FakePowerOps::new();
+        ops_enter_rb_fail.priv_power_results.borrow_mut().push_back(Ok(()));
+        ops_enter_rb_fail
+            .priv_power_results
+            .borrow_mut()
+            .push_back(Err("polkit negado no rollback".to_string()));
+        let err_both = apply_energy_profile_with(
+            &ops_enter_rb_fail,
+            EXTRA_LOW_POWER_ID,
+            false,
+            &sys,
+            &bad_state,
+            &boost_pref,
+        )
+        .unwrap_err();
+        assert!(err_both.contains("falhou ao salvar"), "{err_both}");
+        assert!(err_both.contains("polkit negado no rollback"), "{err_both}");
+
+        // 3. Exiting Ultra Eco: state exists beforehand, clearing fails when parent is directory -> compensates back to Ultra Eco.
+        let exit_state = root.join("dir_as_state");
+        fs::create_dir_all(&exit_state).unwrap();
+        // Seed sysfs as capped low-power so build_energy_status_json treats Ultra Eco as active.
+        fs::write(sys.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"), "1600000\n").unwrap();
+        fs::write(acpi.join("platform_profile"), "low-power\n").unwrap();
+        let ops_exit = FakePowerOps::new();
+        let err_exit = apply_energy_profile_with(
+            &ops_exit,
+            "balanced",
+            false,
+            &sys,
+            &exit_state,
+            &boost_pref,
+        )
+        .unwrap_err();
+        assert!(err_exit.contains("limpar estado Ultra Eco"), "{err_exit}");
+        assert!(err_exit.contains("hardware foram revertidas"), "{err_exit}");
+        assert_eq!(
+            ops_exit.priv_power_calls.borrow().as_slice(),
+            &[
+                ("balanced".to_string(), "max".to_string(), "boost-on".to_string()),
+                ("low-power".to_string(), "cap-1600000".to_string(), "boost-off".to_string()),
+            ]
+        );
+
+        // 4. CPU boost preference write failure compensates sysfs back to previous state.
+        fs::write(sys.join("devices/system/cpu/cpufreq/boost"), "1\n").unwrap();
+        let bad_boost_pref = blocker.join("cpu-boost.json");
+        let err_boost = set_cpu_boost_with(&RealPowerOps, false, &sys, &bad_boost_pref, true)
+            .unwrap_err();
+        assert!(err_boost.contains("hardware revertida"), "{err_boost}");
+        assert_eq!(read_hardware_boost(&sys), Some(true));
 
         let _ = fs::remove_dir_all(root);
     }
