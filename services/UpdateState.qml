@@ -38,8 +38,8 @@ Item {
     }
 
     function restoreLastResult() {
-        if (!savedResultProcess.running)
-            savedResultProcess.running = true
+        if (!savedResult.running)
+            savedResult.refresh()
     }
 
     Component.onCompleted: root.restoreLastResult()
@@ -102,23 +102,20 @@ Item {
         }
     }
 
-    Process {
-        id: savedResultProcess
+    CommandJson {
+        id: savedResult
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/update-log.py", "status"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const response = JSON.parse(this.text.trim())
-                    const data = response?.data ?? {}
-                    if (response?.ok && data.has_status && !root.updateRunning) {
-                        root.updateResult = String(data.text ?? "")
-                        root.updateSucceeded = Boolean(data.succeeded)
-                        root.updateMessage = root.updateResult
-                    }
-                } catch (error) {
-                    console.warn("UpdateState: não foi possível restaurar o último resultado:", error)
-                }
+        interval: 0
+        autoStart: false
+        onGenerationChanged: {
+            const response = savedResult.result
+            const data = response.data ?? ({})
+            if (!response.ok) {
+                console.warn("UpdateState: não foi possível restaurar o último resultado:", response.error)
+            } else if (data.has_status && !root.updateRunning) {
+                root.updateResult = String(data.text ?? "")
+                root.updateSucceeded = Boolean(data.succeeded)
+                root.updateMessage = root.updateResult
             }
         }
     }

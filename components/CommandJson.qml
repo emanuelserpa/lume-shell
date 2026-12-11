@@ -9,6 +9,7 @@ Item {
     property list<string> command: []
     property int interval: 600000
     property int timeoutMs: 60000
+    property int startupTimeoutMs: 2000
     property bool autoStart: true
     property string text: ""
     property string tooltip: ""
@@ -20,6 +21,12 @@ Item {
     property string _stdout: ""
     property string _stderr: ""
     property bool _completionReported: false
+    property bool _active: false
+    property bool _stdoutFinished: false
+    property bool _stderrFinished: false
+    property bool _exitPending: false
+    property int _pendingExitCode: 0
+    readonly property bool running: root._active
     width: 0
     height: 0
 
@@ -31,10 +38,15 @@ Item {
     function startQuery() {
         if (proc.running || root.processLifecycle.restartPending)
             return
+        root._active = true
         CommandProcessLifecycle.requestStart(root.processLifecycle)
         root._stdout = ""
         root._stderr = ""
         root._completionReported = false
+        root._stdoutFinished = false
+        root._stderrFinished = false
+        root._exitPending = false
+        root._pendingExitCode = 0
         startFailureTimer.restart()
         proc.running = true
     }
@@ -53,6 +65,22 @@ Item {
         }
     }
 
+    // Cancel a superseded query without allowing its late exit/collector
+    // callbacks to publish stale data. Used when a debounced search is cleared.
+    function cancel() {
+        startFailureTimer.stop()
+        root.processLifecycle.restartPending = false
+        root.processLifecycle.startObserved = false
+        root._completionReported = true
+        root._active = false
+        proc.running = false
+    }
+
+    function finishWhenReady() {
+        if (root._exitPending && root._stdoutFinished && root._stderrFinished)
+            root.complete(root._pendingExitCode)
+    }
+
     function complete(exitCode) {
         if (root._completionReported)
             return
@@ -62,6 +90,7 @@ Item {
             root.startQuery()
             return
         }
+        root._active = false
         const outcome = CommandActionResult.complete(
             exitCode, root._stdout, root._stderr, "Falha ao consultar.")
         const normalized = outcome.result
@@ -90,13 +119,19 @@ Item {
 
     Timer {
         id: startFailureTimer
-        interval: 2000
+        interval: root.startupTimeoutMs
         repeat: false
         onTriggered: {
-            if (CommandProcessLifecycle.shouldReportStartFailure(
-                    root.processLifecycle, proc.running)) {
+            if (!root.processLifecycle.startObserved
+                    && !root.processLifecycle.restartPending
+                    && !root._completionReported) {
                 root._stderr = "O processo auxiliar não iniciou."
-                root.complete(127)
+                root._stdoutFinished = true
+                root._stderrFinished = true
+                root._pendingExitCode = 127
+                root._exitPending = true
+                proc.running = false
+                root.finishWhenReady()
             }
         }
     }
@@ -112,13 +147,23 @@ Item {
             startFailureTimer.stop()
         }
         stdout: StdioCollector {
-            onStreamFinished: root._stdout = this.text
+            onStreamFinished: {
+                root._stdout = this.text
+                root._stdoutFinished = true
+                root.finishWhenReady()
+            }
         }
         stderr: StdioCollector {
-            onStreamFinished: root._stderr = this.text
+            onStreamFinished: {
+                root._stderr = this.text
+                root._stderrFinished = true
+                root.finishWhenReady()
+            }
         }
         onExited: function(exitCode, exitStatus) {
-            root.complete(exitCode)
+            root._pendingExitCode = exitCode
+            root._exitPending = true
+            root.finishWhenReady()
         }
     }
 }
