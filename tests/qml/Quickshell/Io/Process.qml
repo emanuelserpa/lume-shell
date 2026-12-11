@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 
 QtObject {
     id: root
@@ -13,12 +14,13 @@ QtObject {
     readonly property int workspaceSettingsIndex: command.indexOf("workspace-settings")
 
     onRunningChanged: {
-        if (running) {
-            if (String(command[fixtureIndex + 3] ?? "") === "startup-fail")
-                return
-            root.started()
-            responseTimer.restart()
-        }
+        if (!running)
+            return
+        Quickshell.lastProcessCommand = root.command
+        if (String(command[fixtureIndex + 3] ?? "") === "startup-fail")
+            return
+        root.started()
+        responseTimer.restart()
     }
 
     property Timer responseTimer: Timer {
@@ -83,7 +85,7 @@ QtObject {
             }
             root.stdout.text = result === null ? "" : JSON.stringify(result)
             root.stderr.text = error
-            // The process can exit before stream collectors signal EOF.
+            // Simulate process exit preceding the final stream collector events.
             root.running = false
             root.exited(exitCode, 0)
             Qt.callLater(function() {
