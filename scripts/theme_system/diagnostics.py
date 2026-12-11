@@ -111,12 +111,6 @@ def adapter_destination_and_ownership(
         missing.extend(env.get("missing_plugins", []))
         backends = env.get("backends", [])
         kde_txt = _read_text_quiet(cfg_home / "kdeglobals")
-        kv_ch = cfg_home / "Kvantum" / "chameleon"
-        if kv_ch.exists():
-            kv_rec = get_ownership_record(state_dir, "qt", kv_ch)
-            kv_cfg = _read_text_quiet(kv_ch / "chameleon.kvconfig")
-            if kv_ch.is_symlink() or (kv_rec is None and not has_explicit_lume_marker(kv_cfg)):
-                conflicts.append(f"Diretório Kvantum existente em '{kv_ch}' não pertence ao Lume; preservado.")
         own = "mixed" if ("ColorScheme=Lume" in kde_txt and "[KFileDialog" in kde_txt) else ("lume-managed" if "ColorScheme=Lume" in kde_txt or "qt6ct" in backends or "qt5ct" in backends or "qtengine" in backends else "none")
         return str(cfg_home / "qt6ct" / "qt6ct.conf"), own, bool(backends or shutil.which("qt6ct") or shutil.which("qt5ct")), ", ".join(backends) or "unconfigured", missing, conflicts
     if adapter_id == "kitty":

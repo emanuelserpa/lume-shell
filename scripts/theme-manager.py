@@ -84,7 +84,6 @@ from theme_system.palettes import (
     build_qtengine_colors,
     chameleon_derived as _chameleon_derived,
     chameleon_for_template_hex as _chameleon_for_template_hex,
-    flatten_kvantum_tabs as _flatten_kvantum_tabs,
     kde_scheme_blocks as _kde_scheme_blocks,
     libadwaita_recolor_css,
     mix_hex as _mix_hex,
@@ -92,7 +91,6 @@ from theme_system.palettes import (
     omarchy_theme_contents,
     readable_contrast_on as _readable_contrast_on,
     recolor_css_template as _recolor_css_template,
-    recolor_kvconfig_text as _recolor_kvconfig_text,
     recolor_rgb_triplets as _recolor_rgb_triplets,
     recolor_svg_text as _recolor_svg_text,
     relative_luminance as _relative_luminance,
@@ -139,7 +137,6 @@ HYPR_CACHE_DIR = CACHE_DIR / "hypr"
 HYPR_THEME_LUA = HYPR_CACHE_DIR / "theme.lua"
 HYPRLOCK_COLORS_CONF = HYPR_CACHE_DIR / "hyprlock_colors.conf"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-KVANTUM_DIR = CONFIG_DIR / "Kvantum"
 
 def is_hyprland_session() -> bool:
     return (not os.environ.get("LABWC_PID")
@@ -715,7 +712,7 @@ def adapter_details_snapshot(theme_id: str | None = None, theme_dict: dict | Non
     tracked = (
         "kitty", "ghostty", "hyprland", "hyprlock",
         "gtk", "gtk3", "gtk4", "libadwaita",
-        "btop", "qt", "qt5", "qt6", "qtengine", "kvantum",
+        "btop", "qt", "qt5", "qt6", "qtengine",
         "labwc", "mango", "fastfetch", "omarchy", "regreet",
     )
     for name in tracked:
@@ -1552,7 +1549,7 @@ def verify_adapter(
                 return True
             theme_file = _read_text_safe(cfg_home / "btop" / "themes" / "chameleon.theme")
             return f'hi_fg="{accent}"'.lower() in theme_file.lower()
-        if name in ("qt", "qt5", "qt6", "qtengine", "kvantum"):
+        if name in ("qt", "qt5", "qt6", "qtengine"):
             def _verify_qtct(ver: str) -> bool:
                 qt_conf_path = cfg_home / ver / f"{ver}.conf"
                 if not qt_conf_path.is_file():
@@ -1586,27 +1583,12 @@ def verify_adapter(
                 except Exception:
                     return False
 
-            def _verify_kvantum() -> bool:
-                kv_dir = cfg_home / "Kvantum"
-                kv_conf = kv_dir / "kvantum.kvconfig"
-                if not kv_conf.is_file():
-                    return False
-                kv = _read_text_safe(kv_conf)
-                if "theme=chameleon" not in kv:
-                    return False
-                if not accent:
-                    return True
-                kvcss = _read_text_safe(kv_dir / "chameleon" / "chameleon.kvconfig")
-                return accent in kvcss.lower()
-
             if name == "qt5":
                 return _verify_qtct("qt5ct")
             if name == "qt6":
                 return _verify_qtct("qt6ct")
             if name == "qtengine":
                 return _verify_qtengine()
-            if name == "kvantum":
-                return _verify_kvantum()
 
             qtengine_conf = cfg_home / "qtengine" / "config.json"
             if qtengine_conf.is_file():
@@ -1621,8 +1603,6 @@ def verify_adapter(
             if (cfg_home / "qt6ct" / "qt6ct.conf").is_file() and _verify_qtct("qt6ct"):
                 return True
             if (cfg_home / "qt5ct" / "qt5ct.conf").is_file() and _verify_qtct("qt5ct"):
-                return True
-            if _verify_kvantum():
                 return True
             if kdeglobals_path.is_file() and accent:
                 r, g, b = hex_to_rgb(accent)
@@ -2244,24 +2224,20 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
         warnings: list[str] = []
         reload_step = "unverified"
         if is_hyprland_session() and shutil.which("hyprctl"):
-            eval_cmd = (
-                f'hl.config({{ general = {{ col = {{ '
-                f'active_border = {{ colors = {{ "{active_border}" }}, angle = 45 }}, '
-                f'inactive_border = "{inactive_border}" '
-                f'}} }}, group = {{ col = {{ '
-                f'border_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
-                f'border_inactive = "{group_border_inactive}", '
-                f'border_locked_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
-                f'border_locked_inactive = "{group_border_inactive}" '
-                f'}}, groupbar = {{ col = {{ '
-                f'active = "{groupbar_active}", '
-                f'inactive = "{groupbar_inactive}", '
-                f'locked_active = "{groupbar_active}", '
-                f'locked_inactive = "{groupbar_inactive}" '
-                f'}}, text_color = "{groupbar_text_active}", '
-                f'text_color_inactive = "{groupbar_text_inactive}" '
-                f'}} }} }} }})'
-            )
+            eval_cmd = "hl.config({" + ", ".join((
+                f'["general.col.active_border"] = {{ colors = {{ "{active_border}" }}, angle = 45 }}',
+                f'["general.col.inactive_border"] = "{inactive_border}"',
+                f'["group.col.border_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
+                f'["group.col.border_inactive"] = "{group_border_inactive}"',
+                f'["group.col.border_locked_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
+                f'["group.col.border_locked_inactive"] = "{group_border_inactive}"',
+                f'["group.groupbar.col.active"] = "{groupbar_active}"',
+                f'["group.groupbar.col.inactive"] = "{groupbar_inactive}"',
+                f'["group.groupbar.col.locked_active"] = "{groupbar_active}"',
+                f'["group.groupbar.col.locked_inactive"] = "{groupbar_inactive}"',
+                f'["group.groupbar.text_color"] = "{groupbar_text_active}"',
+                f'["group.groupbar.text_color_inactive"] = "{groupbar_text_inactive}"',
+            )) + "})"
             try:
                 res = subprocess.run(
                     ["hyprctl", "eval", eval_cmd],
@@ -2272,7 +2248,8 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
                 if res.returncode == 0:
                     reload_step = "reload_requested"
                 else:
-                    warnings.append("hyprctl eval retornou erro ao atualizar sessão ao vivo.")
+                    error = (res.stderr or res.stdout or "sem detalhes").strip()
+                    warnings.append(f"hyprctl eval retornou erro ao atualizar sessão ao vivo: {error}")
             except Exception as exc:
                 warnings.append(f"Falha ao executar hyprctl eval: {exc}")
 
@@ -2579,11 +2556,22 @@ def _resolve_gtk_themes_dir(themes_dir: Path | None = None) -> Path:
         return GTK_THEMES_DIR
     home = Path.home()
     legacy = home / ".themes"
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    xdg_data = Path(xdg_data_home) if xdg_data_home else home / ".local" / "share"
+    xdg_themes = xdg_data / "themes"
+    # Some installations keep the legacy ~/.themes name as a symlink to the
+    # XDG theme directory. Write through the canonical XDG path so our
+    # symlink-safety checks still protect unexpected destinations.
+    if legacy.is_symlink():
+        try:
+            if legacy.resolve() == xdg_themes.resolve():
+                return xdg_themes
+        except OSError:
+            pass
     if legacy.exists():
         return legacy
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    if xdg_data:
-        return Path(xdg_data) / "themes"
+    if xdg_data_home:
+        return xdg_themes
     return legacy
 
 
@@ -3177,11 +3165,6 @@ def _set_btop_theme(theme_name: str, config_home: Path | None = None) -> bool:
         return False
 
 
-def _is_lume_generated_kvantum_theme(name: str) -> bool:
-    clean = str(name or "").strip().lower()
-    return clean in ("chameleon", "lume-shell") or clean.startswith("lume-shell-")
-
-
 def _qt_plugin_dirs() -> tuple[list[Path], list[Path]]:
     """Return existing system Qt6 and Qt5 plugin root directories."""
     qt6_dirs = [p for p in (Path("/usr/lib/qt6/plugins"), Path("/usr/lib64/qt6/plugins")) if p.is_dir()]
@@ -3228,7 +3211,6 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
     qt6_conf = base / "qt6ct" / "qt6ct.conf"
     qt5_conf = base / "qt5ct" / "qt5ct.conf"
     qtengine_conf = base / "qtengine" / "config.json"
-    kv_conf = base / "Kvantum" / "kvantum.kvconfig"
     kde_conf = base / "kdeglobals"
 
     backends: list[str] = []
@@ -3238,8 +3220,6 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
         backends.append("qt6ct")
     if qt5_conf.is_file():
         backends.append("qt5ct")
-    if kv_conf.is_file() or (base / "Kvantum").is_dir():
-        backends.append("kvantum")
     if kde_conf.is_file():
         backends.append("kdeglobals")
 
@@ -3257,10 +3237,7 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
 
     for ver_name, conf_file, roots in (("qt6ct", qt6_conf, qt6_dirs), ("qt5ct", qt5_conf, qt5_dirs)):
         style = _read_ini_appearance_value(conf_file, "style").lower()
-        if style == "kvantum" and roots:
-            if not any((d / "styles" / "libkvantum.so").is_file() for d in roots):
-                missing_plugins.append(f"{ver_name}:kvantum")
-        elif style == "breeze" and roots:
+        if style == "breeze" and roots:
             has_breeze = any((d / "styles" / name).is_file() for d in roots for name in ("breeze6.so", "breeze5.so", "breeze.so"))
             if not has_breeze:
                 missing_plugins.append(f"{ver_name}:breeze")
@@ -3273,32 +3250,6 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
         "qt5_style": _read_ini_appearance_value(qt5_conf, "style"),
         "missing_plugins": missing_plugins,
     }
-
-
-def _find_kvantum_template(
-    kvantum_dir: Path | None = None,
-    explicit_template: Path | None = None,
-) -> Path | None:
-    """Find an immutable external Kvantum template, excluding Lume-generated themes."""
-    if explicit_template is not None:
-        cand = Path(explicit_template)
-        if cand.is_dir() and not _is_lume_generated_kvantum_theme(cand.name) and next(cand.glob("*.kvconfig"), None):
-            return cand
-        return None
-    base = kvantum_dir if kvantum_dir is not None else KVANTUM_DIR
-    if not base.is_dir():
-        return None
-    try:
-        for p in sorted(base.iterdir()):
-            if (
-                p.is_dir()
-                and not _is_lume_generated_kvantum_theme(p.name)
-                and next(p.glob("*.kvconfig"), None)
-            ):
-                return p
-    except OSError:
-        return None
-    return None
 
 
 def _sync_qtct_conf(conf_path: Path, colors_file: Path, scheme_text: str) -> bool:
@@ -3356,271 +3307,133 @@ def _sync_qtct_conf(conf_path: Path, colors_file: Path, scheme_text: str) -> boo
         return False
 
 
-def generate_qt_chameleon_theme(palette: dict | None = None,
-                                config_home: Path | None = None,
-                                kvantum_dir: Path | None = None,
-                                template_dir: Path | None = None) -> Path | None:
-    """Generate Kvantum chameleon theme + independent Qt5/Qt6 color schemes without forcing styles."""
-    p = palette or get_chameleon_palette(read_current_theme_id())
-    c = p.get("colors", {})
-    d = _chameleon_derived(c)
-    tid = str(p.get("id", "")).strip().lower()
-    base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    kv_base = kvantum_dir if kvantum_dir is not None else base / "Kvantum"
-    template = _find_kvantum_template(kvantum_dir if kvantum_dir is not None else None, explicit_template=template_dir)
-    src_cfg = next(template.glob("*.kvconfig"), None) if template else None
-    out_dir = None
-    if src_cfg is not None:
-        cand_out = kv_base / "chameleon"
-        safe_dir, sym_err = check_safe_destination(cand_out, allow_missing=True)
-        if not safe_dir:
-            raise UnsafeDestinationError(sym_err or f"Destino Kvantum '{cand_out}' inseguro.")
-        prev_rec = get_ownership_record(STATE_DIR, "qt", cand_out)
-        if cand_out.exists() and prev_rec is None:
-            existing_kv = _read_text_safe(cand_out / "chameleon.kvconfig")
-            if not has_explicit_lume_marker(existing_kv):
-                raise UnsafeDestinationError(
-                    f"Tema Kvantum existente '{cand_out}' não pertence ao Lume e foi preservado."
-                )
-        try:
-            cand_out.mkdir(parents=True, exist_ok=True)
-            css = _recolor_kvconfig_text(src_cfg.read_text(encoding="utf-8"), d)
-            css = _flatten_kvantum_tabs(css)
-            if not has_explicit_lume_marker(css):
-                css = f"{OMARCHY_HEADER_PREFIX} — kvantum ({tid or 'chameleon'}).\n" + css
-            kv_file = cand_out / "chameleon.kvconfig"
-            atomic_write_text(kv_file, css, reject_symlink=True)
-            managed_files = {"chameleon.kvconfig": sha256_text(css)}
-            prev_files = dict((prev_rec or {}).get("managedFiles") or {})
-            for svg in sorted(template.glob("*.svg")):
-                dst = cand_out / svg.name
-                if dst.is_symlink():
-                    continue
-                if dst.exists():
-                    prev_h = prev_files.get(svg.name)
-                    if prev_h and sha256_file(dst) == prev_h:
-                        managed_files[svg.name] = prev_h
-                    continue
-                svg_bytes = svg.read_bytes()
-                dst.write_bytes(svg_bytes)
-                managed_files[svg.name] = hashlib.sha256(svg_bytes).hexdigest()
-            save_ownership_record(
-                STATE_DIR,
-                "qt",
-                cand_out,
-                operation="manage_dir",
-                original_existed=False if prev_rec is None else bool(prev_rec.get("originalExisted", False)),
-                managed_files=managed_files,
-            )
-            out_dir = cand_out
-        except OSError:
-            out_dir = None
-
-    scheme_text = _build_qt_scheme_text(p, tid)
-    for ver in ("qt6ct", "qt5ct"):
-        conf_path = base / ver / f"{ver}.conf"
-        if conf_path.is_file():
-            _sync_qtct_conf(conf_path, base / ver / "colors" / "Chameleon.colors", scheme_text)
-    return out_dir
-
-
-def _set_kvantum_theme(theme_name: str, kvantum_dir: Path | None = None) -> bool:
-    base = kvantum_dir if kvantum_dir is not None else KVANTUM_DIR
-    conf = base / "kvantum.kvconfig"
-    safe, _ = check_safe_destination(conf, allow_missing=False)
-    if not safe:
-        return False
-    try:
-        if not conf.is_file():
-            return False
-        text = conf.read_text(encoding="utf-8")
-        m_prev = re.search(r"^[ \t]*theme=(.+)$", text, flags=re.MULTILINE)
-        prev_val = m_prev.group(1).strip() if m_prev else None
-        if m_prev:
-            text = re.sub(r"^[ \t]*theme=.*$", f"theme={theme_name}",
-                          text, flags=re.MULTILINE, count=1)
-        else:
-            text = text.rstrip() + f"\ntheme={theme_name}\n"
-        atomic_write_text(conf, text, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "qt",
-            conf,
-            operation="modify_keys",
-            original_existed=True,
-            original_values={"theme": prev_val},
-            applied_values={"theme": theme_name},
-            managed_keys=["theme"],
-        )
-        return True
-    except Exception:
-        return False
-
-
 def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                   config_home: Path | None = None,
-                  kvantum_dir: Path | None = None,
                   data_home: Path | None = None) -> bool:
-    """Synchronize Qt5, Qt6, qtengine, Kvantum, and kdeglobals independently without forcing engines."""
+    """Synchronize Qt5/Qt6 color schemes, qtengine, and KDE colors."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
-    _base = Path(config_home) if config_home is not None else Path(
+    base = Path(config_home) if config_home is not None else Path(
         os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    _data = Path(data_home) if data_home is not None else Path(
+    data = Path(data_home) if data_home is not None else Path(
         os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
 
-    env_info = detect_qt_environment(config_home=_base)
-    qtengine_conf = _base / "qtengine" / "config.json"
-    kdeglobals_path = _base / "kdeglobals"
-    kv_base = kvantum_dir if kvantum_dir is not None else (_base / "Kvantum")
-    qt6_conf = _base / "qt6ct" / "qt6ct.conf"
-    qt5_conf = _base / "qt5ct" / "qt5ct.conf"
-    kv_template = _find_kvantum_template(kv_base)
-
+    env_info = detect_qt_environment(config_home=base)
+    qtengine_conf = base / "qtengine" / "config.json"
+    kdeglobals_path = base / "kdeglobals"
+    qt6_conf = base / "qt6ct" / "qt6ct.conf"
+    qt5_conf = base / "qt5ct" / "qt5ct.conf"
     qtengine_ok = False
-    if qtengine_conf.is_file() and active:
-        qtengine_ok = _sync_qtengine_config(tid, active, _base, qtengine_conf)
-
-    has_qt_target = (
-        qtengine_ok
-        or kdeglobals_path.is_file()
-        or kv_template is not None
-        or (kv_base / "kvantum.kvconfig").is_file()
-        or qt6_conf.is_file()
-        or qt5_conf.is_file()
-    )
+    qt5_ok = False
+    qt6_ok = False
     kde_ok = False
     warnings: list[str] = []
-    if has_qt_target and active:
-        kde_ok = _sync_kdeglobals(tid, active, kdeglobals_path)
-        scheme_text = _build_qt_scheme_text(active, tid)
-        cs_file = _data / "color-schemes" / "Lume.colors"
-        allowed_cs, orig_cs_existed, cs_err = check_standalone_write_permission(
-            STATE_DIR, "qt", cs_file
-        )
-        if allowed_cs:
-            try:
-                atomic_write_text(cs_file, scheme_text, reject_symlink=True)
-                save_ownership_record(
-                    STATE_DIR,
-                    "qt",
-                    cs_file,
-                    operation="create_file",
-                    original_existed=orig_cs_existed,
-                    content_hash=sha256_text(scheme_text),
-                )
-            except OSError as exc:
-                warnings.append(f"Falha ao escrever '{cs_file}': {exc}")
-        elif cs_err:
-            warnings.append(cs_err)
 
-    if not qtengine_ok and not kde_ok and kv_template is None \
-            and not (kv_base / "kvantum.kvconfig").is_file() \
-            and not qt6_conf.is_file() and not qt5_conf.is_file():
-        empty_details = make_adapter_status(
-            "qt",
-            available=False,
-            status="available_unconfigured",
-            steps={"generate": "skipped", "configure": "skipped", "verify": "skipped", "reload": "unverified"},
-            warnings=["Nenhum backend Qt (qt6ct, qt5ct, qtengine, Kvantum ou kdeglobals) encontrado."],
-            metadata={"environment": env_info},
-        )
-        record_adapter("qt", False, tid, details=empty_details)
-        return False
+    if active:
+        if qtengine_conf.is_file():
+            qtengine_ok = _sync_qtengine_config(tid, active, base, qtengine_conf)
+        if qt6_conf.is_file() or qt5_conf.is_file():
+            scheme_text = _build_qt_scheme_text(active, tid)
+            for ver, conf in (("qt6ct", qt6_conf), ("qt5ct", qt5_conf)):
+                if conf.is_file():
+                    _sync_qtct_conf(conf, base / ver / "colors" / "Chameleon.colors", scheme_text)
+        if kdeglobals_path.is_file():
+            kde_ok = _sync_kdeglobals(tid, active, kdeglobals_path)
+        if qtengine_conf.is_file() or qt6_conf.is_file() or qt5_conf.is_file() or kdeglobals_path.is_file():
+            scheme_text = _build_qt_scheme_text(active, tid)
+            colors_path = data / "color-schemes" / "Lume.colors"
+            allowed, original_existed, error = check_standalone_write_permission(
+                STATE_DIR, "qt", colors_path
+            )
+            if allowed:
+                try:
+                    atomic_write_text(colors_path, scheme_text, reject_symlink=True)
+                    save_ownership_record(
+                        STATE_DIR, "qt", colors_path,
+                        operation="create_file", original_existed=original_existed,
+                        content_hash=sha256_text(scheme_text),
+                    )
+                except OSError as exc:
+                    warnings.append(f"Falha ao escrever '{colors_path}': {exc}")
+            elif error:
+                warnings.append(error)
 
-    kv_conflict_err: str | None = None
-    out = None
-    try:
-        out = generate_qt_chameleon_theme(palette=active, config_home=_base, kvantum_dir=kv_base)
-    except UnsafeDestinationError as exc:
-        kv_conflict_err = str(exc)
-        warnings.append(kv_conflict_err)
-
-    qt6_present = qt6_conf.is_file()
     qt5_present = qt5_conf.is_file()
-    qt6_ok = verify_adapter("qt6", tid, active, config_home=_base) if qt6_present else False
-    qt5_ok = verify_adapter("qt5", tid, active, config_home=_base) if qt5_present else False
-
-    kv_present = (kv_base / "kvantum.kvconfig").is_file()
-    kv_ok = False
-    if out is not None and not kv_conflict_err:
-        kv_ok = _set_kvantum_theme("chameleon", kvantum_dir=kv_base)
-
+    qt6_present = qt6_conf.is_file()
+    if qt5_present:
+        qt5_ok = verify_adapter("qt5", tid, active, config_home=base)
+    if qt6_present:
+        qt6_ok = verify_adapter("qt6", tid, active, config_home=base)
     if env_info["missing_plugins"]:
         warnings.append("Plugins de estilo Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
     warnings.append("Aplicativos Qt já abertos podem exigir reinício para adotar o esquema atualizado.")
 
-    for sub_name, present, sub_ok in (
+    for sub_name, present, synced in (
         ("qt6", qt6_present, qt6_ok),
         ("qt5", qt5_present, qt5_ok),
         ("qtengine", qtengine_conf.is_file(), qtengine_ok),
-        ("kvantum", kv_present, kv_ok),
     ):
-        sub_warnings = [w for w in warnings if (sub_name in w or "Qt" in w or (sub_name == "kvantum" and kv_conflict_err and kv_conflict_err in w))]
-        if sub_name == "kvantum" and kv_conflict_err:
-            sub_status = "conflict"
-        else:
-            sub_status = "available_unconfigured" if not present else (
-                "failed" if not sub_ok else ("dependency_missing" if any(sub_name in m for m in env_info["missing_plugins"]) else "restart_required")
+        sub_status = "available_unconfigured" if not present else (
+            "failed" if not synced else (
+                "dependency_missing" if any(sub_name in missing for missing in env_info["missing_plugins"])
+                else "restart_required"
             )
-        sub_details = make_adapter_status(
+        )
+        record_adapter(sub_name, synced, tid, active if synced else None, details=make_adapter_status(
             sub_name,
             available=present,
             status=sub_status,
             steps={
-                "generate": "success" if sub_ok else ("skipped" if not present else "failed"),
-                "configure": "success" if sub_ok else ("skipped" if not present else "failed"),
-                "verify": "success" if (present and verify_adapter(sub_name, tid, active, config_home=_base)) else ("skipped" if not present else "failed"),
-                "reload": "restart_required" if sub_ok else "unverified",
+                "generate": "success" if synced else ("skipped" if not present else "failed"),
+                "configure": "success" if synced else ("skipped" if not present else "failed"),
+                "verify": "success" if (present and verify_adapter(sub_name, tid, active, config_home=base)) else ("skipped" if not present else "failed"),
+                "reload": "restart_required" if synced else "unverified",
             },
-            warnings=sub_warnings,
-            error=kv_conflict_err if (sub_name == "kvantum" and kv_conflict_err) else None,
-        )
-        record_adapter(sub_name, sub_ok, tid, active if sub_ok else None, details=sub_details)
+            warnings=[warning for warning in warnings if "Qt" in warning or sub_name in warning],
+        ))
 
-    configured_checks = [
-        flag for present, flag in (
-            (qtengine_conf.is_file(), qtengine_ok),
-            (qt6_present, qt6_ok),
-            (qt5_present, qt5_ok),
-            (kv_present and (out is not None or kv_conflict_err is not None), kv_ok),
-        ) if present
-    ]
-    ok = bool(kde_ok or any(configured_checks))
-    if kv_conflict_err and not any(configured_checks):
-        summary_status = "conflict"
-    elif configured_checks and not all(configured_checks):
-        summary_status = "partial"
+    configured = [synced for present, synced in (
+        (qtengine_conf.is_file(), qtengine_ok),
+        (qt6_present, qt6_ok),
+        (qt5_present, qt5_ok),
+    ) if present]
+    ok = bool(kde_ok or any(configured))
+    if not (qtengine_conf.is_file() or qt6_present or qt5_present or kdeglobals_path.is_file()):
+        status = "available_unconfigured"
+        error = None
+        warnings = ["Nenhum backend Qt (qt6ct, qt5ct, qtengine ou kdeglobals) encontrado."]
+    elif configured and not all(configured):
+        status = "partial"
+        error = None
     elif ok:
-        summary_status = "dependency_missing" if env_info["missing_plugins"] else "restart_required"
+        status = "dependency_missing" if env_info["missing_plugins"] else "restart_required"
+        error = None
     else:
-        summary_status = "failed"
+        status = "failed"
+        error = "Falha ao sincronizar backends Qt configurados."
 
-    qt_details = make_adapter_status(
+    record_adapter("qt", ok, tid, active if ok else None, details=make_adapter_status(
         "qt",
-        available=True,
-        status=summary_status,
+        available=bool(qtengine_conf.is_file() or qt6_present or qt5_present or kdeglobals_path.is_file()),
+        status=status,
         steps={
             "generate": "success" if ok else "failed",
             "configure": "success" if ok else "failed",
-            "verify": "success" if verify_adapter("qt", tid, active, config_home=_base) else "failed",
+            "verify": "success" if verify_adapter("qt", tid, active, config_home=base) else "failed",
             "reload": "restart_required" if ok else "unverified",
         },
         warnings=warnings,
-        error=kv_conflict_err if (summary_status == "conflict") else (None if ok else "Falha ao sincronizar backends Qt configurados."),
+        error=error,
         metadata={
             "environment": env_info,
             "targets": {
                 "qt6": "restart_required" if qt6_ok else ("available_unconfigured" if not qt6_present else "failed"),
                 "qt5": "restart_required" if qt5_ok else ("available_unconfigured" if not qt5_present else "failed"),
                 "qtengine": "restart_required" if qtengine_ok else ("available_unconfigured" if not qtengine_conf.is_file() else "failed"),
-                "kvantum": "conflict" if kv_conflict_err else ("restart_required" if kv_ok else ("available_unconfigured" if not kv_present else "failed")),
             },
         },
-    )
-    record_adapter("qt", ok, tid, active if ok else None, details=qt_details)
+    ))
     return ok
 
 
@@ -4153,7 +3966,6 @@ def apply_all_adapters(
     gtk_themes_dir: Path | None = None,
     btop_config_home: Path | None = None,
     qt_config_home: Path | None = None,
-    qt_kvantum_dir: Path | None = None,
     labwc_config_home: Path | None = None,
     mango_config_path: Path | None = None,
     omarchy_colors_path: Path | None = None,
@@ -4193,8 +4005,7 @@ def apply_all_adapters(
         "btop": lambda: sync_btop_theme(
             theme_id, theme_dict, config_home=btop_config_home),
         "qt": lambda: sync_qt_theme(
-            theme_id, theme_dict, config_home=qt_config_home,
-            kvantum_dir=qt_kvantum_dir),
+            theme_id, theme_dict, config_home=qt_config_home),
         "labwc": lambda: sync_labwc_theme(
             palette=theme_dict, config_home=labwc_config_home),
         "mango": lambda: sync_mango_theme(palette=theme_dict, config_path=mango_config_path),
