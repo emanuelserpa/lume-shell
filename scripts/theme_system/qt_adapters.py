@@ -1,0 +1,176 @@
+"""Safe qt5ct/qt6ct and KDE configuration adapters.
+
+This module owns the file update mechanics for Qt color schemes and KDE colors.
+Theme Manager remains responsible for adapter consent and orchestration.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+from .ownership import (
+    atomic_write_text,
+    check_safe_destination,
+    check_standalone_write_permission,
+    save_ownership_record,
+    sha256_text,
+)
+from .palettes import kde_scheme_blocks
+
+
+def _read_text(path: Path) -> str:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def sync_qtct_config(conf_path: Path, colors_file: Path, scheme_text: str,
+                     *, state_dir: Path) -> bool:
+    """Write a managed color scheme while preserving the user's selected Qt style."""
+    if not conf_path.is_file():
+        return False
+    safe_conf, _ = check_safe_destination(conf_path, allow_missing=False)
+    allowed_scheme, orig_scheme_existed, _ = check_standalone_write_permission(
+        state_dir, "qt", colors_file
+    )
+    if not safe_conf or not allowed_scheme:
+        return False
+    try:
+        atomic_write_text(colors_file, scheme_text, reject_symlink=True)
+        save_ownership_record(
+            state_dir, "qt", colors_file, operation="create_file",
+            original_existed=orig_scheme_existed, content_hash=sha256_text(scheme_text),
+        )
+        text = conf_path.read_text(encoding="utf-8")
+        m_csp = re.search(r"^[ \t]*color_scheme_path=(.+)$", text, flags=re.MULTILINE)
+        m_cp = re.search(r"^[ \t]*custom_palette=(.+)$", text, flags=re.MULTILINE)
+        prev_csp = m_csp.group(1).strip() if m_csp else None
+        prev_cp = m_cp.group(1).strip() if m_cp else None
+        if m_csp:
+            text = re.sub(r"^[ \t]*color_scheme_path=.*$", f"color_scheme_path={colors_file}", text, flags=re.MULTILINE, count=1)
+        else:
+            text = text.rstrip() + f"\ncolor_scheme_path={colors_file}\n"
+        if m_cp:
+            text = re.sub(r"^[ \t]*custom_palette=.*$", "custom_palette=true", text, flags=re.MULTILINE, count=1)
+        else:
+            text = text.rstrip() + "\ncustom_palette=true\n"
+        atomic_write_text(conf_path, text, reject_symlink=True)
+        save_ownership_record(
+            state_dir, "qt", conf_path, operation="modify_keys", original_existed=True,
+            original_values={"color_scheme_path": prev_csp, "custom_palette": prev_cp},
+            applied_values={"color_scheme_path": str(colors_file), "custom_palette": "true"},
+            managed_keys=["color_scheme_path", "custom_palette"],
+        )
+        return True
+    except OSError:
+        return False
+
+
+def merge_kdeglobals(existing_text: str, updates: list[tuple[str, dict[str, str]]],
+                     replace_sections: set[str]) -> str:
+    """Merge managed KDE sections without rewriting unrelated user settings."""
+    updates_map = dict(updates)
+    parsed: list[tuple[str | None, list[str]]] = []
+    current_sec: str | None = None
+    current_lines: list[str] = []
+    for line in existing_text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if current_sec is not None or current_lines:
+                parsed.append((current_sec, current_lines))
+            current_sec, current_lines = stripped[1:-1], []
+        else:
+            current_lines.append(line)
+    if current_sec is not None or current_lines:
+        parsed.append((current_sec, current_lines))
+    seen: set[str] = set()
+    out: list[str] = []
+    for sec, lines in parsed:
+        if sec is None:
+            out.extend(lines)
+            continue
+        if sec not in updates_map:
+            out.append(f"[{sec}]\n")
+            out.extend(lines)
+            if lines and not lines[-1].endswith("\n"):
+                out.append("\n")
+            continue
+        seen.add(sec)
+        entries = updates_map[sec]
+        if sec in replace_sections:
+            out.append(f"[{sec}]\n")
+            out.extend(f"{key}={value}\n" for key, value in entries.items())
+            out.append("\n")
+            continue
+        kept: list[str] = []
+        for raw_line in lines:
+            stripped = raw_line.strip()
+            if "=" in stripped and not stripped.startswith(("#", ";")):
+                if stripped.split("=", 1)[0].strip() in entries:
+                    continue
+            if stripped or kept:
+                kept.append(raw_line)
+        while kept and not kept[-1].strip():
+            kept.pop()
+        out.append(f"[{sec}]\n")
+        out.extend(kept)
+        out.extend(f"{key}={value}\n" for key, value in entries.items())
+        out.append("\n")
+    for sec, entries in updates:
+        if sec in seen:
+            continue
+        if out and not out[-1].endswith("\n\n") and out[-1].endswith("\n") and out[-1] != "\n":
+            out.append("\n")
+        out.append(f"[{sec}]\n")
+        out.extend(f"{key}={value}\n" for key, value in entries.items())
+        out.append("\n")
+    return "".join(out).rstrip() + "\n"
+
+
+def _ini_value(text: str, section: str, key: str) -> str | None:
+    current = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            current = stripped[1:-1]
+        elif current == section and "=" in stripped and not stripped.startswith(("#", ";")):
+            name, value = stripped.split("=", 1)
+            if name.strip() == key:
+                return value.strip()
+    return None
+
+
+def sync_kdeglobals(theme_id: str, palette: dict, path: Path, *, state_dir: Path) -> bool:
+    """Apply Lume's KDE color sections while preserving unrelated sections and keys."""
+    blocks = kde_scheme_blocks(palette, theme_id)
+    if not blocks:
+        return False
+    safe, _ = check_safe_destination(path, allow_missing=True)
+    if not safe:
+        return False
+    is_light = str(palette.get("category", "")).lower() == "light"
+    icon_theme = "breeze" if is_light else "breeze-dark"
+    updates = [("Icons", {"Theme": icon_theme}), ("General", {"ColorScheme": "Lume"}),
+               ("KDE", {"contrast": "0"}), *blocks]
+    try:
+        existed = path.is_file()
+        existing = _read_text(path)
+        original = {
+            "General.ColorScheme": _ini_value(existing, "General", "ColorScheme"),
+            "Icons.Theme": _ini_value(existing, "Icons", "Theme"),
+        }
+        rendered = merge_kdeglobals(existing, updates, {section for section, _ in blocks})
+        atomic_write_text(path, rendered, reject_symlink=True)
+        save_ownership_record(
+            state_dir, "qt", path, operation="modify_keys", original_existed=existed,
+            original_values=original,
+            applied_values={"General.ColorScheme": "Lume", "Icons.Theme": icon_theme},
+            managed_keys=["General.ColorScheme", "Icons.Theme", "KDE.contrast"],
+        )
+        return True
+    except Exception:
+        return False

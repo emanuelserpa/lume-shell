@@ -395,11 +395,11 @@ def prune_managed_directory_safely(
                     continue
             else:
                 # Legacy Lume-marked theme dir without ownership record: only remove known generated filenames.
+                # Legacy Kvantum SVGs may be user additions, so preserve them without per-file hashes.
                 known_legacy = (
                     rel in ("index.theme", "chameleon.kvconfig")
                     or rel.endswith(("/gtk.css", "/gtk-dark.css"))
                     or (rel.startswith(("gtk-3.0/assets/", "gtk-4.0/assets/")) and rel.endswith(".svg"))
-                    or (adapter_id == "qt" and rel.endswith(".svg"))
                 )
                 if not known_legacy:
                     preserved.append(str(fpath))

@@ -28,6 +28,7 @@ flowchart LR
 - **Comunicação explícita:** usar `pragma ComponentBehavior: Bound`, qualificar bindings pelo ID raiz e emitir sinais em vez de depender de contexto implícito do pai.
 - **Limites do compositor:** comandos nativos ficam apenas em `scripts/compositor-dispatch.sh`; workspaces/janelas preferem protocolos Wayland compartilhados via `CompositorState` e `WorkspaceModel.js`.
 - **Temas centralizados:** valores de paleta ficam apenas em `Theme.qml` e `services/ThemeState.qml`.
+- **Integrações de aparência:** `theme-manager.py` coordena consentimento e execução; `theme_system/qt_adapters.py` é dono das gravações qt5ct/qt6ct e KDE, com verificações de propriedade e restauração em `ownership.py`. Kvantum não é uma integração ativa; arquivos antigos só são limpos quando o Lume comprova sua origem sem tocar em assets desconhecidos.
 
 ## Onde buscar detalhes
 

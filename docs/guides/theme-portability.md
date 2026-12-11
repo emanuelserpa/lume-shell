@@ -1,6 +1,6 @@
 # Portabilidade de temas — Hyprland Atomic
 
-> **Nota de atualização (Theme System 2.0):** Seleção determinística de templates GTK/Qt, separação de `gtk3`/`gtk4`/`libadwaita`/`qt5`/`qt6`, respeito às engines escolhidas pelo usuário, preferências opt-in por adaptador e `theme-manager.py diagnose` somente leitura já foram implementados em `scripts/theme-manager.py`. O Theme Manager não oferece integração com Kvantum: não detecta, gera nem altera seus temas, e configurações existentes são preservadas. A restauração ainda reconhece artefatos gerados por versões antigas. O escopo ativo de distribuição empacotada continua focado em Arch Linux ([theme-schema.md](theme-schema.md)).
+> **Nota de atualização (Theme System 2.0):** Seleção determinística de templates GTK/Qt, separação de `gtk3`/`gtk4`/`libadwaita`/`qt5`/`qt6`, respeito às engines escolhidas pelo usuário, preferências opt-in por adaptador e `theme-manager.py diagnose` somente leitura já foram implementados em `scripts/theme-manager.py`. O escopo ativo de distribuição empacotada continua focado em Arch Linux ([theme-schema.md](theme-schema.md)).
 
 Este documento registra uma análise exploratória separada. O trabalho atual
 de reprodutibilidade está limitado a Arch Linux; nenhuma tarefa para Fedora,
@@ -23,9 +23,9 @@ identificadas estas condições:
 
 | Área | Configuração encontrada | Consequência a investigar ou corrigir |
 | --- | --- | --- |
-| Pacotes Qt | `recipes/recipe.yml` instala `qt6ct` e `kvantum`, mas as dotfiles não incluem suas configurações | Instalar os executáveis não prepara os arquivos esperados pelo adaptador |
+| Pacotes Qt | `recipes/recipe.yml` instala `qt6ct` e Kvantum; o Lume só integra qt5ct/qt6ct e KDE | Instalar Kvantum não ativa uma integração de tema pelo Lume |
 | Ambiente Qt | `.config/uwsm/env` define `QT_QPA_PLATFORMTHEME=qt6ct`; `.config/zsh/.zshenv` define `qt5ct` | Aplicativos lançados por caminhos diferentes podem receber ambientes diferentes |
-| Estilo Qt | UWSM força `QT_STYLE_OVERRIDE=kvantum`; o gerenciador de temas aplica cores sem controlar o estilo Qt | A configuração de sessão e o adaptador têm decisões conflitantes |
+| Estilo Qt | UWSM força `QT_STYLE_OVERRIDE=kvantum`; o Lume preserva a escolha de estilo do usuário | A política visual deve ser configurada pela sessão; o Lume atualiza cores sem ativar Kvantum |
 | Primeiro login | `hyprland-atomic-user-setup` copia arquivos ausentes e grava um marcador de versão | Não verifica nem inicializa a integração de temas |
 | GTK | O adaptador pode usar um tema instalado como base e aceita sucesso parcial de escrita | O resultado depende do ambiente; escrever CSS não prova que o aplicativo o carregou |
 
@@ -40,11 +40,12 @@ No repositório `hyprland-atomic`:
 
 1. Centralizar a política Qt no ambiente UWSM; remover a redefinição
    contraditória no Zsh.
-2. Escolher e testar um caminho principal para aplicativos Qt 6. Preparar
-   qt6ct com a paleta desejada e verificar a disponibilidade do plugin de estilo.
-   A escolha do estilo Qt fica a cargo da sessão e do usuário.
-3. Kvantum está fora da integração do Theme Manager; suas preferências e temas
-   existentes permanecem sob controle do usuário.
+2. Escolher e testar um caminho principal para aplicativos Qt 6. Configurar o
+   plugin de plataforma e estilo na sessão e verificar sua disponibilidade.
+   O Lume preserva `style=` em qt5ct/qt6ct e não controla `QT_STYLE_OVERRIDE`.
+3. Kvantum não é um adaptador ativo do Lume. O gerenciador só remove temas
+   antigos com marcador Lume verificável; mantém configurações e assets do
+   usuário.
 4. Tratar aplicativos Qt 5 separadamente nos testes; não presumir que uma
    variável apontando para qt6ct resolva as duas gerações.
 5. Encerrar e iniciar a sessão após mudanças de ambiente. Reiniciar apenas
@@ -73,9 +74,9 @@ quando essa for a política da imagem. Inserir as chaves na seção correta
 do INI, preservando as demais seções. Verificar seleção da paleta customizada
 e do estilo, além da existência do arquivo de cores.
 
-Não depender de `~/.config/Kvantum` previamente preenchido. O Theme Manager
-não lê nem grava nesse diretório; preparar qualquer configuração Kvantum fica
-fora deste projeto.
+Não depender de `~/.config/Kvantum` previamente preenchido. Configurações Qt
+devem respeitar `XDG_CONFIG_HOME`; temas Kvantum antigos não são gerados nem
+selecionados pelo Lume.
 
 O marcador de versão do setup deve permitir novas migrações: uma conta que
 já completou o primeiro login também precisa receber a correção. Gravar

@@ -61,7 +61,7 @@ notes](zen-theme.md).
   `scripts/templates/gtk-chameleon.css`; `theme-manager.py` fills its semantic
   color tokens from the active palette.
 - Wallpaper changes require a configured `awww` or `swww` backend. Theme
-  adapters such as Kitty, Ghostty, Hyprland, GTK, Qt 5/6, and labwc are optional;
+  adapters such as Kitty, Ghostty, Hyprland, GTK, qt5ct/qt6ct, KDE, and labwc are optional;
   an unavailable adapter does not prevent Quickshell from applying its palette.
 
 The clean-install package list in `docs/hyprland-install.md` includes Pillow.
@@ -106,10 +106,12 @@ libadwaita) may still require restart and Flatpak runtime themes remain outside
 global automatic overrides (`diagnose` distinguishes verified config files from
 unverified runtime appearance).
 
-Under `scripts/theme_system/`, pure responsibilities are separated into `ownership.py`,
-`preferences.py`, `chameleon.py`, `palettes.py`, and `diagnostics.py`, while per-adapter
-filesystem writers remain coordinated inside `scripts/theme-manager.py` as an explicitly
-scoped follow-up extraction target.
+Under `scripts/theme_system/`, `qt_environment.py` detects Qt configuration and
+`qt_adapters.py` owns safe qt5ct/qt6ct palette writes and KDE color updates.
+Theme Manager retains consent and synchronization orchestration. Kvantum is not
+an active adapter; the restore path only removes legacy generated files when an
+ownership record or explicit Lume marker proves ownership, and leaves unknown or
+user-edited files in place.
 
 Rapid selections update the shell palette immediately and debounce adapter
 application by 150 ms. `ThemeState` retains only the latest pending selection
