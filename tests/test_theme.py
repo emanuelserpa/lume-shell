@@ -617,7 +617,6 @@ class TestThemeManager(unittest.TestCase):
                     gtk_themes_dir=Path(self._tmpdir.name) / "home" / ".themes",
                     btop_config_home=Path(self._tmpdir.name) / "home" / ".config",
                     qt_config_home=Path(self._tmpdir.name) / "home" / ".config",
-                    qt_kvantum_dir=Path(self._tmpdir.name) / "home" / ".config" / "Kvantum",
                     enabled_adapters={aid: True for aid in tm.EXTERNAL_ADAPTER_IDS},
                 )
             self.assertTrue(adapters["lume-shell"])
@@ -786,42 +785,32 @@ class TestThemeManager(unittest.TestCase):
         base = Path(self._tmpdir.name) / "home"
         cfg = base / ".config"
         kv = cfg / "Kvantum"
-        tpl = kv / "catppuccin-mocha-pink"
-        tpl.mkdir(parents=True, exist_ok=True)
-        (tpl / "catppuccin-mocha-pink.kvconfig").write_text(
-            "window.color=#1E1E2E\ntext.color=#CDD6F4\n"
-            "highlight.color=#F5C2E74D\nlink.color=#F5C2E7\n"
-            "[Tab]\ninherits=PanelButtonCommand\nframe.top=2\n"
-            "[TabBarFrame]\nframe=true\n",
-            encoding="utf-8")
+        kv.mkdir(parents=True, exist_ok=True)
         (kv / "kvantum.kvconfig").write_text(
             "[General]\ntheme=catppuccin-mocha-pink\n", encoding="utf-8")
+        (kv / "catppuccin-mocha-pink.kvconfig").write_text(
+            "window.color=#1E1E2E\n", encoding="utf-8")
         (cfg / "qt6ct").mkdir(parents=True, exist_ok=True)
         (cfg / "qt6ct" / "qt6ct.conf").write_text(
             "[Appearance]\nstyle=kvantum\n", encoding="utf-8")
         ok = tm.sync_qt_theme(
             "catppuccin-mocha", tm.THEMES["catppuccin-mocha"],
-            config_home=cfg, kvantum_dir=kv)
+            config_home=cfg)
         self.assertTrue(ok)
-        gen = kv / "chameleon" / "chameleon.kvconfig"
-        self.assertTrue(gen.is_file())
-        content = gen.read_text(encoding="utf-8")
-        self.assertIn("window.color=#1e1e2e", content)
-        self.assertIn("highlight.color=#89b4fa4d", content.lower())
-        self.assertIn("theme=chameleon",
-                      (kv / "kvantum.kvconfig").read_text(encoding="utf-8"))
-        colors_text = (cfg / "qt6ct" / "qt6ct.conf").read_text(encoding="utf-8")
-        # User's selected style=kvantum must be preserved instead of forcing Breeze.
-        self.assertIn("style=kvantum", colors_text)
-        self.assertIn("Chameleon.colors", colors_text)
-        tab_section = gen.read_text(encoding="utf-8").split("[Tab]")[1].split("[TabBarFrame]")[0]
-        self.assertIn("frame=false", tab_section)
+        self.assertEqual((kv / "kvantum.kvconfig").read_text(encoding="utf-8"),
+                         "[General]\ntheme=catppuccin-mocha-pink\n")
+        self.assertEqual((kv / "catppuccin-mocha-pink.kvconfig").read_text(encoding="utf-8"),
+                         "window.color=#1E1E2E\n")
+        self.assertFalse((kv / "chameleon" / "chameleon.kvconfig").exists())
+        self.assertIn("qt6ct", tm.detect_qt_environment(config_home=cfg)["backends"])
+        self.assertNotIn("kvantum", tm.adapter_details_snapshot(
+            "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
         self.assertTrue(tm.adapter_in_sync(
             "qt", "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
-        # Sem Kvantum configurado: fora de sync, sem falhar
+        # Sem backend Qt configurado: fora de sync, sem falhar
         self.assertFalse(tm.sync_qt_theme(
             "catppuccin-mocha", tm.THEMES["catppuccin-mocha"],
-            config_home=base / "nocfg", kvantum_dir=base / "nokv"))
+            config_home=base / "nocfg"))
 
     def test_breeze_colors_roles(self):
         txt = tm.build_breeze_colors(tm.THEMES["catppuccin-mocha"])
@@ -1311,7 +1300,7 @@ class TestThemeManager(unittest.TestCase):
         self.assertRegex(restored_ini, r"gtk-font-name\s*=\s*Adwaita Sans 11")
         self.assertNotIn("lume-shell-lume-original", restored_ini)
 
-    def test_batch_c_deterministic_gtk_and_kvantum_template_exclusions(self):
+    def test_batch_c_deterministic_gtk_template_exclusion(self):
         # Never rely on personal developer themes or re-recolor generated templates.
         self.assertIsNone(tm._find_gtk_template())
         self.assertEqual(tm.pick_gtk_theme("dark"), "Adwaita")
@@ -1324,16 +1313,6 @@ class TestThemeManager(unittest.TestCase):
             (gen_gtk / sub / "gtk.css").write_text("window { color: #ffffff; }\n", encoding="utf-8")
         self.assertIsNone(tm._find_gtk_template(explicit_template=gen_gtk))
 
-        kv_dir = t / "Kvantum"
-        for name in ("chameleon", "lume-shell-nord"):
-            (kv_dir / name).mkdir(parents=True, exist_ok=True)
-            (kv_dir / name / f"{name}.kvconfig").write_text("window.color=#111111\n", encoding="utf-8")
-        self.assertIsNone(tm._find_kvantum_template(kvantum_dir=kv_dir))
-
-        ext = kv_dir / "nordic-kv"
-        ext.mkdir(parents=True, exist_ok=True)
-        (ext / "nordic-kv.kvconfig").write_text("window.color=#2e3440\n", encoding="utf-8")
-        self.assertEqual(tm._find_kvantum_template(kvantum_dir=kv_dir), ext)
 
     def test_batch_c_qt5_qt6_independent_and_structured_status(self):
         cfg = Path(self._tmpdir.name) / "home" / ".config"
@@ -1347,7 +1326,6 @@ class TestThemeManager(unittest.TestCase):
             "lume-original",
             tm.THEMES["lume-original"],
             config_home=cfg,
-            kvantum_dir=cfg / "Kvantum",
             data_home=data_home,
         )
         self.assertTrue(ok)
