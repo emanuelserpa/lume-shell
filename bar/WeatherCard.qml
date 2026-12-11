@@ -2,9 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.components
-import "../services/CommandResult.js" as CommandResult
 
 Rectangle {
     id: root
@@ -49,32 +47,30 @@ Rectangle {
     function doSearch() {
         const q = root.citySearchText.trim()
         if (q.length < 2) {
+            searchProc.cancel()
             root.searchResults = []
             root.searchError = ""
             return
         }
 
         root.searchError = ""
-        searchProc.command = [
+        searchProc.restart()
+    }
+
+    CommandJson {
+        id: searchProc
+        autoStart: false
+        interval: 0
+        timeoutMs: 10000
+        command: [
             "python3",
             Quickshell.shellDir + "/scripts/weather-cities.py",
             "search",
-            q
+            root.citySearchText.trim()
         ]
-
-        if (!searchProc.running)
-            searchProc.running = true
-    }
-
-    Process {
-        id: searchProc
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const response = CommandResult.decode(this.text)
-                root.searchResults = response.ok ? (response.data.results ?? []) : []
-                root.searchError = response.ok ? "" : response.error
-            }
+        onGenerationChanged: {
+            root.searchResults = result.ok ? (result.data.results ?? []) : []
+            root.searchError = result.ok ? "" : result.error
         }
     }
 

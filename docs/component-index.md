@@ -48,7 +48,7 @@ PopupCard {
 
 | API | Use it for | Contract |
 | --- | --- | --- |
-| `CommandJson` | Bounded helper queries and polling. | Set `command`, `interval` and `timeoutMs`; consume normalized `result`/`payload`; call `refresh()` or `restart()` for the current command. Do not use for one-shot writes. |
+| `CommandJson` | Bounded helper queries, polling and debounced searches; used by WeatherCard city lookup and UpdateState saved-result lookup. | `CommandJson { command: [helper, "search", query]; interval: 0; timeoutMs: 10000; autoStart: false }`; consume normalized `result`/`payload`; call `refresh()`, `restart()` or `cancel()`. `running` includes queued/in-flight work; `startupTimeoutMs` bounds failed startup detection. Use for bounded queries, not one-shot writes. Covered by `tst_command_json.qml`. |
 | `CommandAction` | One-shot JSON actions with optional bounded execution. | Set `baseCommand`, then call `run(args)`. Exactly one `succeeded` or `failed` precedes one `finished`; `started` means the process started. A positive `timeoutMs` uses the Rust bounded runner; `timeoutMs: 0` preserves direct Process behavior. Optional `refreshTarget` refreshes once after any terminal result. No streaming contract. |
 | `CommandActionResult.js` + `CommandResult.js` | Normalize helper responses. | `CommandActionResult.complete(exitCode, stdout, stderr, fallback)` combines process status and decoded `{ok, version, data, error}`; `CommandResult.decode(text)` and `.normalize(value)` handle the envelope. |
 | `CommandProcessLifecycle.js` | Restart/start state used by command components. | Pure state helpers coordinate a queued restart and detect a failed process start; keep its lifecycle rules covered by `tst_process_lifecycle.qml`. |

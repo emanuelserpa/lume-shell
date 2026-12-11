@@ -149,8 +149,8 @@ if [ -n "$SCOPE" ]; then
             ;;
         clipboard)
             python_tests=(tests.test_clipboard)
-            qml_tests=(tst_command_action.qml tst_command_action_result.qml tst_command_result.qml tst_process_lifecycle.qml)
-            qml_files=(components/CommandJson.qml components/CommandAction.qml services/EasyEffectsState.qml services/ClipboardService.qml launcher/SpotlightClipboard.qml launcher/ClipboardPreview.qml tests/qml/tst_command_action.qml)
+            qml_tests=(tst_command_action.qml tst_command_action_result.qml tst_command_result.qml tst_process_lifecycle.qml tst_command_json.qml)
+            qml_files=(components/CommandJson.qml components/CommandAction.qml services/EasyEffectsState.qml services/ClipboardService.qml launcher/SpotlightClipboard.qml launcher/ClipboardPreview.qml bar/WeatherCard.qml tests/qml/tst_command_action.qml tests/qml/tst_command_json.qml)
             ;;
         power)
             python_tests=(tests.test_battery_charge_limit tests.test_brightness tests.test_cpu_boost tests.test_energy_profile tests.test_nightlight)

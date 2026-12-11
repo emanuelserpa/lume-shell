@@ -53,6 +53,12 @@ Quickshell UI -> Python -> nmcli -> NetworkManager.
 
 Protected Wi-Fi uses Quickshell's password dialog and `nmcli --ask` over stdin.
 
+Use `CommandJson` or `CommandAction` for bounded JSON helpers and one-shot actions.
+Keep direct `Process` instances for protected stdin authentication (`NetworkPopup`,
+`LockAuth`), streaming progress (`Network` speed test), and Bluetooth device
+discovery. These need input, output or lifetime behavior the buffered helpers do
+not provide.
+
 ### Network scan behavior
 Do not continuously force Wi-Fi scans.
 
