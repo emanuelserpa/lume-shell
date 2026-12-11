@@ -2224,24 +2224,20 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
         warnings: list[str] = []
         reload_step = "unverified"
         if is_hyprland_session() and shutil.which("hyprctl"):
-            eval_cmd = (
-                f'hl.config({{ general = {{ col = {{ '
-                f'active_border = {{ colors = {{ "{active_border}" }}, angle = 45 }}, '
-                f'inactive_border = "{inactive_border}" '
-                f'}} }}, group = {{ col = {{ '
-                f'border_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
-                f'border_inactive = "{group_border_inactive}", '
-                f'border_locked_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
-                f'border_locked_inactive = "{group_border_inactive}" '
-                f'}}, groupbar = {{ col = {{ '
-                f'active = "{groupbar_active}", '
-                f'inactive = "{groupbar_inactive}", '
-                f'locked_active = "{groupbar_active}", '
-                f'locked_inactive = "{groupbar_inactive}" '
-                f'}}, text_color = "{groupbar_text_active}", '
-                f'text_color_inactive = "{groupbar_text_inactive}" '
-                f'}} }} }} }})'
-            )
+            eval_cmd = "hl.config({" + ", ".join((
+                f'["general.col.active_border"] = {{ colors = {{ "{active_border}" }}, angle = 45 }}',
+                f'["general.col.inactive_border"] = "{inactive_border}"',
+                f'["group.col.border_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
+                f'["group.col.border_inactive"] = "{group_border_inactive}"',
+                f'["group.col.border_locked_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
+                f'["group.col.border_locked_inactive"] = "{group_border_inactive}"',
+                f'["group.groupbar.col.active"] = "{groupbar_active}"',
+                f'["group.groupbar.col.inactive"] = "{groupbar_inactive}"',
+                f'["group.groupbar.col.locked_active"] = "{groupbar_active}"',
+                f'["group.groupbar.col.locked_inactive"] = "{groupbar_inactive}"',
+                f'["group.groupbar.text_color"] = "{groupbar_text_active}"',
+                f'["group.groupbar.text_color_inactive"] = "{groupbar_text_inactive}"',
+            )) + "})"
             try:
                 res = subprocess.run(
                     ["hyprctl", "eval", eval_cmd],
@@ -2252,7 +2248,8 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
                 if res.returncode == 0:
                     reload_step = "reload_requested"
                 else:
-                    warnings.append("hyprctl eval retornou erro ao atualizar sessão ao vivo.")
+                    error = (res.stderr or res.stdout or "sem detalhes").strip()
+                    warnings.append(f"hyprctl eval retornou erro ao atualizar sessão ao vivo: {error}")
             except Exception as exc:
                 warnings.append(f"Falha ao executar hyprctl eval: {exc}")
 
@@ -2559,11 +2556,19 @@ def _resolve_gtk_themes_dir(themes_dir: Path | None = None) -> Path:
         return GTK_THEMES_DIR
     home = Path.home()
     legacy = home / ".themes"
+    xdg_data = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
+    xdg_themes = xdg_data / "themes"
+    # Some installations keep the legacy ~/.themes name as a symlink to the
+    # XDG theme directory. Write through the canonical XDG path so our
+    # symlink-safety checks still protect unexpected destinations.
+    if legacy.is_symlink():
+        try:
+            if legacy.resolve() == xdg_themes.resolve():
+                return xdg_themes
+        except OSError:
+            pass
     if legacy.exists():
         return legacy
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    if xdg_data:
-        return Path(xdg_data) / "themes"
     return legacy
 
 

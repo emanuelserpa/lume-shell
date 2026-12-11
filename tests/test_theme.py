@@ -570,6 +570,27 @@ class TestThemeManager(unittest.TestCase):
             self.assertIn("groupbar_text_active = \"rgba(1e1e2eff)\"", content)
             self.assertIn("groupbar_text_inactive = \"rgba(cdd6f4ff)\"", content)
 
+    def test_sync_hyprland_live_eval_uses_supported_flat_option_keys(self):
+        import subprocess as _sp
+        from unittest.mock import patch as _patch
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
+
+        with _patch.object(tm, "is_hyprland_session", return_value=True), \
+             _patch.object(tm.shutil, "which", return_value="/usr/bin/hyprctl"), \
+             _patch.object(tm.subprocess, "run", side_effect=fake_run):
+            self.assertTrue(tm.sync_hyprland_theme(
+                tm.THEMES["catppuccin-mocha"],
+                cache_dir=Path(self._tmpdir.name) / "hypr-live"))
+        command = calls[0][2]
+        self.assertTrue(command.startswith("hl.config({[\"general.col.active_border\"]"))
+        self.assertTrue(command.endswith("})"))
+        self.assertIn('["group.groupbar.text_color"]', command)
+        self.assertNotIn("text_color =", command.replace('["group.groupbar.text_color"]', ""))
+
     def test_sync_hyprlock_theme(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -936,6 +957,18 @@ class TestThemeManager(unittest.TestCase):
             # Accent aplicado no lugar do rosa do template
             self.assertNotIn("#f5c2e7", css.replace("#89b4fa", ""))
             self.assertIn("#89b4fa", css)
+
+    def test_gtk_theme_dir_uses_canonical_xdg_path_for_legacy_symlink(self):
+        import tempfile
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir) / "home"
+            canonical = home / ".local" / "share" / "themes"
+            canonical.mkdir(parents=True)
+            (home / ".themes").symlink_to(canonical)
+            with _patch.object(tm.Path, "home", return_value=home), \
+                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(home / ".local" / "share")}):
+                self.assertEqual(tm._resolve_gtk_themes_dir(), canonical)
 
     def test_generate_gtk_per_theme_and_svg_recolor(self):
         import tempfile
