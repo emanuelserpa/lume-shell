@@ -970,6 +970,17 @@ class TestThemeManager(unittest.TestCase):
                  _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(home / ".local" / "share")}):
                 self.assertEqual(tm._resolve_gtk_themes_dir(), canonical)
 
+    def test_gtk_theme_dir_respects_custom_xdg_data_home_without_legacy_dir(self):
+        import tempfile
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir) / "home"
+            xdg_themes = Path(tmpdir) / "custom-data" / "themes"
+            with _patch.object(tm.Path, "home", return_value=home), \
+                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(xdg_themes.parent)}):
+                self.assertFalse((home / ".themes").exists())
+                self.assertEqual(tm._resolve_gtk_themes_dir(), xdg_themes)
+
     def test_generate_gtk_per_theme_and_svg_recolor(self):
         import tempfile
         from unittest.mock import patch as _patch

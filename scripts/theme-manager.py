@@ -2556,7 +2556,8 @@ def _resolve_gtk_themes_dir(themes_dir: Path | None = None) -> Path:
         return GTK_THEMES_DIR
     home = Path.home()
     legacy = home / ".themes"
-    xdg_data = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    xdg_data = Path(xdg_data_home) if xdg_data_home else home / ".local" / "share"
     xdg_themes = xdg_data / "themes"
     # Some installations keep the legacy ~/.themes name as a symlink to the
     # XDG theme directory. Write through the canonical XDG path so our
@@ -2569,6 +2570,8 @@ def _resolve_gtk_themes_dir(themes_dir: Path | None = None) -> Path:
             pass
     if legacy.exists():
         return legacy
+    if xdg_data_home:
+        return xdg_themes
     return legacy
 
 
