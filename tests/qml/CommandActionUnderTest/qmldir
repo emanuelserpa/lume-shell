@@ -1,0 +1,2 @@
+module CommandActionUnderTest
+CommandAction 1.0 CommandAction.qml

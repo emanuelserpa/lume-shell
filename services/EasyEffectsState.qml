@@ -1,9 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.components
-import "CommandResult.js" as CommandResult
 
 Item {
     id: root
@@ -38,22 +36,15 @@ Item {
         root.error = ""
     }
     function runAction(args) {
-        if (actionProc.running || root.busy) return
+        if (actionProc.busy || root.busy) return
         root.busy = true
         root.error = ""
-        actionProc.command = ["python3", "-B", Quickshell.shellDir + "/scripts/easyeffects-control.py"].concat(args)
-        actionProc.running = true
+        actionProc.run(args)
     }
     function setBypassed(value) { runAction(["bypass", value ? "on" : "off"]) }
     function loadPreset(pipeline, name) { runAction(["preset", pipeline, name]) }
     function openWindow() { runAction(["open"]) }
 
-    Timer {
-        id: refreshAfterAction
-        interval: 400
-        repeat: false
-        onTriggered: root.refresh()
-    }
     CommandJson {
         id: statusState
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/easyeffects-control.py", "status"]
@@ -61,21 +52,13 @@ Item {
         autoStart: false
         onResultChanged: root.applyStatus(statusState.result)
     }
-    Process {
+    CommandAction {
         id: actionProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.busy = false
-                const result = CommandResult.decode(this.text)
-                if (!result.ok) root.error = result.error
-                refreshAfterAction.restart()
-            }
-        }
-        onRunningChanged: {
-            if (!running && root.busy) {
-                root.busy = false
-                refreshAfterAction.restart()
-            }
-        }
+        baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/easyeffects-control.py"]
+        timeoutMs: 5000
+        refreshTarget: statusState
+        refreshDelay: 400
+        onFailed: root.error = actionProc.error
+        onFinished: root.busy = false
     }
 }

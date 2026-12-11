@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "CommandActionResult.js" as CommandActionResult
 import "../services/CommandProcessLifecycle.js" as CommandProcessLifecycle
@@ -8,6 +9,9 @@ import "../services/CommandProcessLifecycle.js" as CommandProcessLifecycle
 Item {
     id: root
     property list<string> baseCommand: []
+    // Opt in for short local actions. Zero keeps direct Process semantics for
+    // commands that are interactive, streaming, or allowed to run for a while.
+    property int timeoutMs: 0
     property string fallbackError: "Falha ao executar."
     property string error: ""
     property var result: ({ok: false, version: 1, data: ({}), error: ""})
@@ -34,7 +38,11 @@ Item {
         root._stderr = ""
         root._completionReported = false
         CommandProcessLifecycle.requestStart(root.processLifecycle)
-        proc.command = root.baseCommand.concat(args ?? [])
+        const command = root.baseCommand.concat(args ?? [])
+        proc.command = root.timeoutMs > 0
+            ? [Quickshell.shellDir + "/scripts/session-daemon.sh", "run-bounded",
+               String(root.timeoutMs), ...command]
+            : command
         startFailureTimer.restart()
         proc.running = true
         root.started()
