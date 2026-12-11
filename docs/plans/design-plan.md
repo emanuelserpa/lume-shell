@@ -2,14 +2,12 @@
 
 ## Prioridade para agentes
 
-Este é o plano ativo e prioritário do projeto, conforme instrução do usuário.
-Sua leitura é obrigatória antes de escolher ou implementar mudanças no shell;
-o contrato de execução está em [AGENTS.md](../../AGENTS.md#active-plan-priority).
-Pedidos explícitos do usuário definem o escopo. Dentro dele, atender primeiro
-à fase aplicável mais antiga ainda pendente. Em melhorias abertas, este plano
-precede roadmaps antigos, polimento opcional e refatorações propostas pelo agente.
-Atualizar o andamento com evidências; implementação sem verificação dos critérios
-não equivale a fase concluída. Preservar os contratos estáveis.
+Este é o plano ativo para melhorias visuais abertas. Consulte-o quando a tarefa
+fizer parte desse trabalho; pedidos específicos definem o escopo e não exigem a
+leitura ou execução de fases não relacionadas. Dentro do escopo visual, atender
+primeiro à fase aplicável mais antiga ainda pendente. Registrar evidências e só
+marcar uma fase concluída quando seus critérios forem verificados. Preservar os
+contratos estáveis.
 
 ## Estado de referência
 

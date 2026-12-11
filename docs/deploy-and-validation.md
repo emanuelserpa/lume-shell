@@ -27,11 +27,29 @@ The Spotlight latency probe is separate and opt-in with
 `--spotlight-latency`; it toggles the live launcher. `--visual` runs the
 compositor/environment checks.
 
-For Python tests only:
+During development, choose the scope for the affected domain:
 
 ```sh
-python3 -B -m unittest discover -s tests -p "test_*.py"
+./scripts/validate.sh --scope ui
+./scripts/validate.sh --scope themes
+./scripts/validate.sh --scope spotlight
+./scripts/validate.sh --scope clipboard
+./scripts/validate.sh --scope power
+./scripts/validate.sh --scope network
+./scripts/validate.sh --scope bluetooth
+./scripts/validate.sh --scope settings
 ```
+
+Every scope compiles Python sources, builds and tests the Rust session helper,
+runs shared command/path/backend contracts and the subsystem's QML regression
+tests, plus its Python tests and QML static checks. `ui` checks all QML and QML
+tests; other scopes lint the subsystem files and run only its mapped QML tests
+from [the current-state map](current-state.md).
+Shared compositor-boundary and theme-color guards also run. Targeted runs omit
+some repository-wide checks, so they do not replace the full offline validator
+before integration or release. Success prints one summary line; `--verbose`
+shows passing checks. Failures include the failing file/test, diagnostics and a
+reproduction command.
 
 For visual checks, see [`visual-regression-checklist.md`](visual-regression-checklist.md).
 Automated checks do not replace visual review of Wayland surfaces, popup

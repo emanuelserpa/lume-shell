@@ -31,7 +31,8 @@ flowchart LR
 
 ## Onde buscar detalhes
 
-- **Onde fica cada recurso:** [current-state.md](current-state.md)
+- **Onde fica cada recurso, quem o mantém e como validar:** [current-state.md](current-state.md)
+- **Contratos de uso de componentes e APIs compartilhados:** [component-index.md](component-index.md)
 - **Comportamento que não pode quebrar:** [stability-contract.md](stability-contract.md)
 - **Regras visuais e tokens:** [design-guidelines.md](design-guidelines.md)
 - **Guias de cada domínio:** [docs/README.md](README.md)

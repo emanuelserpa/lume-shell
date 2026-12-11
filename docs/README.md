@@ -24,8 +24,9 @@ referências para alterações específicas; não é preciso ler tudo em sequên
 
 ## Desenvolver
 
-- [Mapa do shell](current-state.md): componentes ativos e onde encontrar cada recurso.
-- [Arquitetura](architecture.md): visão simples das camadas, diagrama Mermaid e fronteiras.
+- [Mapa do shell](current-state.md): implementação, proprietário, APIs, testes e escopo de validação por subsistema.
+- [Componentes e APIs compartilhados](component-index.md): contratos curtos de uso e fronteiras reutilizáveis.
+- [Arquitetura](architecture.md): camadas e fronteiras gerais; use como referência quando a mudança atravessar módulos.
 - [Regras de contribuição](../AGENTS.md) ([atalho Claude](../CLAUDE.md)) e
   [contratos estáveis](stability-contract.md).
 - [Guia visual](design-guidelines.md), [build e validação](deploy-and-validation.md) e

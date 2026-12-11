@@ -9,22 +9,42 @@ cd "$REPO_ROOT"
 LIVE_CHECKS=false
 SPOTLIGHT_LATENCY=false
 SKIP_QMLLINT=false
-for arg in "$@"; do
+VERBOSE_OK=false
+SCOPE=""
+while (($#)); do
+    arg="$1"
+    shift
     case "$arg" in
         --offline) ;;
         --live) LIVE_CHECKS=true ;;
         --skip-qmllint) SKIP_QMLLINT=true ;;
         --spotlight-latency) SPOTLIGHT_LATENCY=true ;;
+        --verbose) VERBOSE_OK=true ;;
+        --scope)
+            if (($# == 0)); then
+                echo "--scope requer ui, themes, spotlight, clipboard, power, network, bluetooth ou settings" >&2
+                exit 2
+            fi
+            SCOPE="$1"
+            shift
+            case "$SCOPE" in
+                ui|themes|spotlight|clipboard|power|network|bluetooth|settings) ;;
+                *) echo "Escopo desconhecido: $SCOPE" >&2; exit 2 ;;
+            esac
+            ;;
         --visual) exec "$REPO_ROOT/scripts/visual-check.sh" ;;
         --help|-h)
             cat <<'HELP'
-Uso: scripts/validate.sh [--offline] [--live] [--skip-qmllint] [--spotlight-latency] [--visual]
+Uso: scripts/validate.sh [--offline] [--live] [--skip-qmllint] [--spotlight-latency] [--visual] [--scope ui|themes|spotlight|clipboard|power|network|bluetooth|settings] [--verbose]
 
 Sem opções (ou com --offline), executa verificações locais sem sondar hardware,
 rede ou IPC do shell. --live habilita sondagens reais dos helpers. --skip-qmllint
 pula apenas o qmllint (útil em containers de CI sem pacote Quickshell). A medição
 --spotlight-latency alterna o Spotlight da sessão e exige autorização explícita.
 --visual encaminha para o checklist visual interativo.
+--scope executa testes de domínio com verificações compartilhadas de contratos,
+helpers, Rust e QML. Use validação completa antes de integrar ou publicar.
+--verbose mostra cada verificação aprovada; falhas sempre incluem diagnósticos.
 HELP
             exit 0
             ;;
@@ -38,7 +58,7 @@ FAIL_COUNT=0
 
 record_ok() {
     local msg="$1"
-    echo -e "[OK] $msg"
+    [ "$VERBOSE_OK" = true ] && echo -e "[OK] $msg"
     OK_COUNT=$((OK_COUNT + 1))
 }
 
@@ -53,6 +73,177 @@ record_fail() {
     echo -e "[FAIL] $msg"
     FAIL_COUNT=$((FAIL_COUNT + 1))
 }
+
+# Focused checks for iteration. Every scope keeps the shared helper, settings
+# path, bounded-command and Rust regressions in addition to domain tests.
+if [ -n "$SCOPE" ]; then
+    case "$SCOPE" in
+        ui)
+            python_tests=(tests.test_visual_check)
+            qml_files=()
+            qml_tests=()
+            while IFS= read -r -d '' f; do qml_files+=("$f"); done < <(find . -not -path './.*' -name '*.qml' -print0 | sort -z)
+            while IFS= read -r -d '' f; do qml_tests+=("${f##*/}"); done < <(find tests/qml -maxdepth 1 -name 'tst_*.qml' -print0 | sort -z)
+            ;;
+        themes)
+            python_tests=(tests.test_theme tests.test_wallpaper_action tests.test_wallpaper_online)
+            qml_tests=(tst_theme_request.qml tst_theme_state_logic.qml tst_gallery_nav.qml)
+            qml_files=(Theme.qml launcher/ThemePreviewPane.qml services/ThemeState.qml services/GlassState.qml services/WallpaperState.qml tests/qml/tst_theme_request.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_gallery_nav.qml)
+            ;;
+        spotlight)
+            python_tests=(tests.test_spotlight_actions tests.test_emoji_ranking tests.test_system_info)
+            qml_tests=(tst_spotlight_action_logic.qml tst_spotlight_query_router.qml tst_spotlight_ranking.qml tst_app_category_logic.qml tst_app_icon_resolver.qml)
+            qml_files=(launcher/Spotlight.qml launcher/SpotlightActionBar.qml launcher/SpotlightActionCatalog.qml launcher/SpotlightActionExecutor.qml launcher/SpotlightActionPanel.qml launcher/SpotlightActions.qml launcher/SpotlightModes.qml launcher/SpotlightQueryRouter.qml launcher/SpotlightRanking.qml launcher/SpotlightResult.qml launcher/SpotlightSearch.qml launcher/SpotlightSearchController.qml launcher/SystemInfoPopup.qml)
+            ;;
+        clipboard)
+            python_tests=(tests.test_clipboard)
+            qml_tests=(tst_command_action_result.qml tst_command_result.qml tst_process_lifecycle.qml)
+            qml_files=(components/CommandJson.qml components/CommandAction.qml services/ClipboardService.qml launcher/SpotlightClipboard.qml launcher/ClipboardPreview.qml)
+            ;;
+        power)
+            python_tests=(tests.test_battery_charge_limit tests.test_brightness tests.test_cpu_boost tests.test_energy_profile tests.test_nightlight)
+            qml_tests=(tst_battery_power_policy.qml tst_idle_power_policy.qml tst_power_profile_selector.qml tst_slider_logic.qml)
+            qml_files=(bar/Battery.qml bar/BatteryPopup.qml bar/Brightness.qml bar/BrightnessPopup.qml components/PowerProfileSelector.qml services/PowerProfileState.qml services/BatteryAlertState.qml services/IdlePowerState.qml tests/qml/tst_battery_power_policy.qml tests/qml/tst_idle_power_policy.qml tests/qml/tst_power_profile_selector.qml)
+            ;;
+        network)
+            python_tests=(tests.test_network_action tests.test_network_ping)
+            qml_tests=(tst_network_action_logic.qml tst_network_ping_logic.qml)
+            qml_files=(bar/Network.qml bar/NetworkPopup.qml bar/NetworkPasswordDialog.qml tests/qml/tst_network_action_logic.qml tests/qml/tst_network_ping_logic.qml)
+            ;;
+        bluetooth)
+            python_tests=(tests.test_kdeconnect)
+            qml_tests=()
+            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml)
+            ;;
+        settings)
+            python_tests=(tests.test_bar_settings tests.test_workspace_settings)
+            qml_tests=(tst_bar_layout.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml)
+            qml_files=(bar/Bar.qml bar/Workspaces.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml)
+            ;;
+    esac
+
+    if [ "$LIVE_CHECKS" = true ] || [ "$SPOTLIGHT_LATENCY" = true ]; then
+        record_fail "--scope não combina com sondagens ao desktop; remova --live e --spotlight-latency"
+    fi
+
+    hyprctl_qml_leaks="$(grep -Rnl 'hyprctl' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
+    lua_qml_leaks="$(grep -Rnl 'hl\.dsp' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
+    if [ -n "$hyprctl_qml_leaks" ] || [ -n "$lua_qml_leaks" ]; then
+        record_fail "Compositor commands found in QML; use scripts/compositor-dispatch.sh:"$'\n'"$hyprctl_qml_leaks"$'\n'"$lua_qml_leaks"
+    else
+        record_ok "Compositor boundary"
+    fi
+
+    hardcoded_qml_colors="$(grep -RInE --include='*.qml' --exclude='Theme.qml' --exclude='ThemeState.qml' --exclude-dir='tests' '(#[[:xdigit:]]{3,8}\b|Qt\.(rgba|rgb|hsla|hsva)\s*\(\s*[0-9])' "$REPO_ROOT" 2>/dev/null || true)"
+    if [ -n "$hardcoded_qml_colors" ]; then
+        record_fail "Hardcoded QML colors found outside theme definitions:"$'\n'"$hardcoded_qml_colors"
+    else
+        record_ok "Centralized theme colors"
+    fi
+
+    py_failed=false
+    while IFS= read -r py_file; do
+        syntax_out="$(python3 -B -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "$py_file" 2>&1)" || {
+            record_fail "Python syntax error in: $py_file"$'\n'"$syntax_out"
+            py_failed=true
+        }
+    done < <(find scripts tests -type f -name '*.py' | sort)
+    [ "$py_failed" = true ] || record_ok "Python syntax"
+
+    rust_out="$(mktemp)"
+    if command -v cargo >/dev/null 2>&1; then
+        if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_out" 2>&1 \
+            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_out" 2>&1; then
+            export LUMESHELL_PREBUILT_SESSION=1
+            export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
+            record_ok "Rust build and regression tests"
+        else
+            record_fail "Rust build/tests failed; reproduce with cargo test --locked --offline --manifest-path system/lumeshell-session/Cargo.toml:"
+            tail -n 40 "$rust_out" >&2
+            echo "Full Rust log: $rust_out" >&2
+            rust_out=""
+        fi
+    elif [[ "${CI:-}" == "true" ]]; then
+        record_fail "cargo is required for scoped validation"
+    else
+        record_warn "cargo not found; Rust-backed checks may be skipped"
+    fi
+    [ -z "$rust_out" ] || rm -f "$rust_out"
+
+    common_python_tests=(tests.test_contracts tests.test_bounded_command tests.test_command_utils tests.test_lume_paths)
+    python_out="$(mktemp)"
+    if python3 -B -m unittest "${common_python_tests[@]}" "${python_tests[@]}" >"$python_out" 2>&1; then
+        record_ok "Shared contracts and $SCOPE Python tests"
+    else
+        record_fail "Python tests failed; reproduce with python3 -B -m unittest ${common_python_tests[*]} ${python_tests[*]}:"
+        cat "$python_out" >&2
+    fi
+    rm -f "$python_out"
+
+    qml_lint_bin=""
+    for cand in /usr/lib/qt6/bin/qmllint "$(command -v qmllint 2>/dev/null || true)"; do
+        [ -n "$cand" ] && [ -x "$cand" ] && { qml_lint_bin="$cand"; break; }
+    done
+    if [ "$SKIP_QMLLINT" = true ]; then
+        record_warn "qmllint skipped by request (--skip-qmllint)"
+    elif [ -z "$qml_lint_bin" ]; then
+        if [[ "${CI:-}" == "true" ]]; then record_fail "qmllint is required for scoped validation"; else record_warn "qmllint not found; scoped QML syntax check skipped"; fi
+    else
+        qml_args=(-I "$REPO_ROOT" -I /usr/lib/qt6/qml)
+        while IFS= read -r qmldir; do qml_args+=(-i "$REPO_ROOT/${qmldir#./}"); done < <(find . -not -path './.*' -name qmldir | sort)
+        qml_failed=false
+        for qml_file in "${qml_files[@]}"; do
+            if [ ! -f "$qml_file" ]; then
+                record_fail "Scoped QML entry is missing: $qml_file"
+                qml_failed=true
+                continue
+            fi
+            lint_out="$("$qml_lint_bin" "${qml_args[@]}" "$qml_file" 2>&1)" || {
+                record_fail "qmllint failed: $qml_file"$'\n'"$lint_out"
+                qml_failed=true
+            }
+        done
+        [ "$qml_failed" = true ] || record_ok "QML static checks ($SCOPE)"
+    fi
+
+    qmltestrunner_bin=""
+    for cand in /usr/lib/qt6/bin/qmltestrunner "$(command -v qmltestrunner 2>/dev/null || true)"; do
+        [ -n "$cand" ] && [ -x "$cand" ] && { qmltestrunner_bin="$cand"; break; }
+    done
+    if [ -z "$qmltestrunner_bin" ]; then
+        if [[ "${CI:-}" == "true" ]]; then record_fail "qmltestrunner is required for scoped validation"; else record_warn "qmltestrunner not found; QML behavior tests skipped"; fi
+    else
+        qml_test_out="$(mktemp)"
+        qml_test_dir="$(mktemp -d "$REPO_ROOT/tests/.qml-scope.XXXXXX")"
+        for test_file in "${qml_tests[@]}"; do
+            if [ ! -f "$REPO_ROOT/tests/qml/$test_file" ]; then
+                record_fail "Scoped QML regression test is missing: tests/qml/$test_file"
+                continue
+            fi
+            cp "$REPO_ROOT/tests/qml/$test_file" "$qml_test_dir/$test_file"
+        done
+        if [ "${#qml_tests[@]}" -eq 0 ]; then
+            record_ok "QML regression tests (none assigned to $SCOPE; Python/backend contracts cover it)"
+        elif QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$qml_test_dir" -o "$qml_test_out",txt; then
+            record_ok "QML regression tests ($SCOPE: ${#qml_tests[@]} files)"
+            rm -f "$qml_test_out"
+        else
+            record_fail "QML behavior tests failed; reproduce with QT_QPA_PLATFORM=offscreen qmltestrunner -input $qml_test_dir:"
+            tail -n 40 "$qml_test_out" >&2
+            echo "Full QML log: $qml_test_out" >&2
+            qml_test_out=""
+        fi
+        rm -rf "$qml_test_dir"
+        [ -z "$qml_test_out" ] || rm -f "$qml_test_out"
+    fi
+
+    if [ "$FAIL_COUNT" -eq 0 ]; then
+        echo "Validation passed (scope: $SCOPE): $OK_COUNT checks, $WARN_COUNT warnings"
+        exit 0
+    fi
+    echo "Validation failed (scope: $SCOPE): $FAIL_COUNT failures; rerun ./scripts/validate.sh --scope $SCOPE" >&2
+    exit 1
+fi
 
 # -----------------------------------------------------------------------------
 # A. Python Syntax Check
@@ -508,8 +699,10 @@ if command -v cargo >/dev/null 2>&1; then
         export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
     else
         record_fail "Rust build/tests failed:"$'\n'"$(tail -n 30 "$rust_test_out")"
+        echo "Full Rust log: $rust_test_out" >&2
+        rust_test_out=""
     fi
-    rm -f "$rust_test_out"
+    [ -z "$rust_test_out" ] || rm -f "$rust_test_out"
 elif [[ "${CI:-}" == "true" ]]; then
     record_fail "cargo is required in CI"
 else
@@ -555,8 +748,10 @@ else
     else
         qml_test_summary="$(tail -n 8 "$qml_test_out" | tr '\n' ' ')"
         record_fail "QML behavior tests failed: $qml_test_summary"
+        echo "Full QML log: $qml_test_out" >&2
+        qml_test_out=""
     fi
-    rm -f "$qml_test_out"
+    [ -z "$qml_test_out" ] || rm -f "$qml_test_out"
 fi
 
 # -----------------------------------------------------------------------------
