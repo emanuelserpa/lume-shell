@@ -588,6 +588,26 @@ class TestThemeManager(unittest.TestCase):
             self.assertIn("groupbar_text_active = \"rgba(1e1e2eff)\"", content)
             self.assertIn("groupbar_text_inactive = \"rgba(cdd6f4ff)\"", content)
 
+    def test_sync_hyprland_live_eval_has_balanced_config_table(self):
+        import tempfile
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = Path(tmpdir) / "hypr"
+            with patch.object(tm, "is_hyprland_session", return_value=True), \
+                 patch.object(tm.shutil, "which", return_value="/usr/bin/hyprctl"), \
+                 patch.object(tm, "check_standalone_write_permission", return_value=(True, False, None)), \
+                 patch.object(tm, "save_ownership_record"), \
+                 patch.object(tm, "record_adapter"), \
+                 patch.object(tm.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+                self.assertTrue(tm.sync_hyprland_theme(tm.THEMES["catppuccin-mocha"], cache_dir=cache_dir))
+
+            eval_cmd = run.call_args.args[0][2]
+            self.assertTrue(eval_cmd.startswith("hl.config({"))
+            self.assertTrue(eval_cmd.endswith("} } })"), eval_cmd)
+            self.assertIn('groupbar = { col = { active = "rgba(89b4faee)"', eval_cmd)
+            self.assertIn('text_color = "rgba(1e1e2eff)"', eval_cmd)
+
     def test_sync_hyprlock_theme(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
