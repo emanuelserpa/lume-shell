@@ -14,6 +14,9 @@ o [guia do pacote](../packaging/arch/README.md) para instalação e release.
 - **Desempenho:** a [auditoria](plans/security-performance-audit.md) registra as
   correções de segurança e memória e as medições que ainda faltam. A versão
   instalada localmente não define o estado da release pública.
+- **Eficiência de desenvolvimento:** este PR cobre contexto por tarefa, catálogo
+  de interfaces compartilhadas e validação por escopo. Consolidações de settings,
+  processos e módulos ficam para propostas independentes.
 
 Planos de [Spotlight](plans/spotlight-raycast-plan.md), [cores do wallpaper](plans/wallpaper-color-plan.md),
 [barra](plans/bar-flexibility-plan.md) e [Wayland](plans/wayland-backend-plan.md) só se aplicam

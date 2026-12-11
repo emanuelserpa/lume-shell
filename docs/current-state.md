@@ -1,56 +1,64 @@
 # Current shell map
 
-`shell.qml` mounts a bar, OSD, and notification toasts per screen, plus the
-Spotlight launcher and clipboard service. This page locates active components;
-use the [feature guides](README.md#refer%C3%AAncia-por-recurso-guides) for behavior and contracts.
+`shell.qml` mounts the bar, OSD and notification toasts per screen, plus
+Spotlight and clipboard services. The bar composition is explicit in
+`bar/Bar.qml`; the active surface order and hidden modules are summarized below.
+Use this map to locate the owning code, public boundary, tests and first
+validation command. Read only the linked guide and contracts needed for the task.
 
-## Bar and popups
+## Mounted surfaces
 
-The bar defaults to three main islands and can optionally merge their surfaces
-into one continuous bar. Conditional Submap, media, and status surfaces remain
-in the same explicit layout in `bar/Bar.qml`; geometry comes from `Theme.qml`.
-The surface preference is edited in Spotlight's appearance studio and stored in
-`$XDG_CONFIG_HOME/lume-shell/bar.json` (defaults to islands; migrates legacy `quickshell/bar.json`).
-
-| Area | Mounted content |
+| Position | Mounted content |
 | --- | --- |
 | Left | StartButton, Workspaces; conditional Hyprland Submap |
 | Center | Weather and Clock; Clock opens the weather/calendar dashboard |
-| Between center and right | MPRIS MediaIsland and active-mode StatusIsland; status takes priority when space is tight |
+| Between center and right | MPRIS MediaIsland and active-mode StatusIsland |
 | Right | Tray, Network, Bluetooth, Printer, SystemMonitor, UpdateControl, Battery, Audio, NotificationControl |
 
-Visibility can be conditional even when a component is mounted. NotificationControl
-opens combined notifications/Quick Settings and hosts recording controls. Updates
-have their own popup. Brightness uses Quick Settings and OSD. The standalone
-Control Center/Settings windows, old media/brightness bar widgets, and Phone
-are not mounted in the current bar.
+Visibility can be conditional. NotificationControl opens notifications and Quick
+Settings and hosts recording controls. Brightness uses Quick Settings and OSD.
+The standalone Control Center/Settings windows, Phone and old media/brightness
+bar widgets are not mounted in the current bar.
 
-## Implementation entry points
+## Subsystem entry points
 
-| Area | Start in | Reference |
+| Task | Implementation and owner | Public boundary | Tests | Guide and scope |
+| --- | --- | --- | --- | --- |
+| Bar and workspaces | `bar/Bar.qml`, `bar/Workspaces.qml`; `services/BarPreferenceState.qml`, `WorkspacePreferenceState.qml`, `WorkspaceModel.js`; Rust `session_settings.rs` | `bar-settings`, `workspace-settings`; persisted under `$XDG_CONFIG_HOME/lume-shell/` | `test_bar_settings.py`, `test_workspace_settings.py`; `tst_bar_layout.qml`, `tst_workspace_model.qml`, `tst_workspace_preferences.qml` | [bar flexibility](plans/bar-flexibility-plan.md); `settings` |
+| Spotlight | `launcher/Spotlight.qml`, `SpotlightSearchController.qml`, `SpotlightQueryRouter.qml`, `SpotlightRanking.qml`, action catalog/executor; app and window providers | Query router selects app, window, action and mode providers; action execution stays separate from catalog/ranking | `test_spotlight_actions.py`, `test_emoji_ranking.py`; `tst_spotlight_action_logic.qml`, `tst_spotlight_query_router.qml`, `tst_spotlight_ranking.qml`, app/icon tests | [Spotlight](guides/spotlight.md); `spotlight` |
+| Clipboard | `services/ClipboardService.qml`, `launcher/SpotlightClipboard.qml`, `launcher/ClipboardPreview.qml`; `clipboard_daemon.rs`, `clipboard_store.rs` | `lumeshell-session clipboard-*` commands; service owns capture and history coordination | `test_clipboard.py`; command-result and process-lifecycle QML tests | [clipboard](guides/clipboard.md); `clipboard` |
+| Themes | `Theme.qml`, `services/ThemeState.qml`, `launcher/ThemePreviewPane.qml`, `scripts/theme-manager.py`, `scripts/theme_system/` | Theme Manager CLI/JSON responses; `ThemeState` owns active theme state and requests | `test_theme.py`; `tst_theme_request.qml`, `tst_theme_state_logic.qml`, `tst_gallery_nav.qml` | [theme management](guides/theme-management.md), [portability](guides/theme-portability.md); `themes` |
+| Materials and transparency | `services/GlassState.qml`, `services/BarPreferenceState.qml`, `Theme.qml`; Rust `glass-settings` and `bar-settings` in `session_settings.rs` | `glass-settings` persists normalized alpha; theme tokens provide material surfaces | `test_bar_settings.py`; `tst_bar_layout.qml`, `tst_theme_state_logic.qml` | [theme management](guides/theme-management.md); `settings` |
+| Wallpaper | `services/WallpaperState.qml`, `launcher/ThemePreviewPane.qml`, `scripts/wallpaper-action.py`, `scripts/theme-manager.py` | `wallpaper-action.py` handles local/online galleries; Theme Manager handles color preview/application | `test_wallpaper_action.py`, `test_wallpaper_online.py`; gallery navigation QML test | [theme management](guides/theme-management.md), [wallpaper colors](plans/wallpaper-color-plan.md); `themes` |
+| Notifications | `notifications/NotificationToasts.qml`, `bar/NotificationControl.qml`, `bar/NotificationPopup.qml`, `services/NotificationState.qml`, `NotificationStoreQueue.js`; Rust `notification_store.rs` | Quickshell NotificationServer plus session-helper store commands; state owns history and DND | `test_notifications_store.py`; `tst_notification_content.qml`, `tst_notification_store_queue.qml` | [notifications](guides/notifications.md), [Quick Settings](guides/control-center.md); `ui` |
+| Audio and media | `bar/AudioPopup.qml`, `bar/MediaPopup.qml`, `bar/MediaIsland.qml`, `services/MediaState.qml`; PipeWire and MPRIS adapters | `MediaState` owns player selection; audio controls use the system audio APIs | `tst_media_player_dots.qml`, `tst_process_lifecycle.qml` | [stability contract](stability-contract.md), [EasyEffects](guides/easyeffects.md); `ui` |
+| Bluetooth | `bar/Bluetooth.qml`, `bar/BluetoothPopup.qml`, `scripts/bluetooth-action.py`, `scripts/bt_ctl.py`; Rust status helper and `scripts/kdeconnect-*` | `lumeshell-session bluetooth-status`; `bluetooth-action.py` handles adapter/device actions and `bt_ctl.py` serializes/retries `bluetoothctl` | `test_contracts.py`, `test_kdeconnect.py`; no Bluetooth QML behavior test yet (scoped lint only) | [Bluetooth](guides/bluetooth.md); `bluetooth` |
+| Network | `bar/Network.qml`, `NetworkPopup.qml`, `NetworkPasswordDialog.qml`; `scripts/network-action.py`, session helper and NetworkManager | JSON status/actions; protected Wi-Fi passwords go to `nmcli --ask` through stdin | `test_network_action.py`, `test_network_ping.py`, `tst_network_action_logic.qml`, `tst_network_ping_logic.qml` | [network](guides/network.md); `network` |
+| Power | `services/PowerProfileState.qml`, `BatteryAlertState.qml`, `IdlePowerState.qml`; battery/power commands in session helper | `energy-profile`, battery and idle-power JSON interfaces | `test_battery_charge_limit.py`, `test_brightness.py`, `test_cpu_boost.py`, `test_energy_profile.py`; battery/idle/power-selector QML tests | [power controls](guides/power-controls.md); `power` |
+| Lockscreen | `lockscreen.qml`, `lockscreen/LockscreenIsland.qml`, `services/IdlePowerState.qml`; session-lock code in `system/lumeshell-session/` | Wayland session-lock surfaces; lock actions use session helper commands | `test_lock_auth.py`; process and power-policy QML tests | [lockscreen](guides/lockscreen-prototype.md); `ui` |
+| Compositors | `services/CompositorState.qml`, `MangoState.qml`, `WorkspaceModel.js`, `scripts/compositor-dispatch.sh`; Rust `compositor.rs` | Shared Wayland protocols first; approved native adapters for confirmed gaps | `test_compositor_dispatch.py`; `tst_compositor_backend.qml`, `tst_mango_workspace.qml` | [compositor integration](setup/compositor-integration.md); `ui` |
+| Shared UI | `components/`, `Theme.qml`, `services/CommandResult.js` | QML module `qs.components`; see [component/API index](component-index.md) | `test_contracts.py`; QML command, selector, workspace and component tests | [architecture](architecture.md); `ui` |
+| Process execution | `components/CommandJson.qml`, `CommandAction.qml`, `CommandActionResult.js`, `services/CommandProcessLifecycle.js`, `CommandResult.js`; Python `command_utils.py`; Rust `bounded.rs` | `CommandJson` for bounded JSON polling; `CommandAction` for short one-shot actions; see [component/API index](component-index.md) | `test_bounded_command.py`, `test_command_utils.py`; `tst_command_result.qml`, `tst_command_action_result.qml`, `tst_process_lifecycle.qml` | [architecture](architecture.md); `ui` |
+| Settings persistence and paths | `services/BarPreferenceState.qml`, `WorkspacePreferenceState.qml`, `GlassState.qml`, `ShellPaths.qml`; Rust `session_settings.rs`, `paths.rs`; Python `lume_paths.py` | `bar-settings`, `workspace-settings`, `glass-settings`; XDG paths and atomic session-helper writes | `test_bar_settings.py`, `test_workspace_settings.py`, `test_lume_paths.py` | [architecture](architecture.md); `settings` |
+| Other mounted helpers | `services/WeatherState.qml`, `UpdateState.qml`, `ScreenRecordingState.qml`, `DownloadState.qml`; matching `bar/` or `launcher/` surface | Service-owned command adapters; see implementation and feature guide for the specific request/response | Weather, update, recording and download tests under `tests/` and `tests/qml/` | [feature guide index](README.md#refer%C3%AAncia-por-recurso-guides); `ui` |
+
+`./scripts/validate.sh --scope <name>` runs the scoped checks above. The full
+offline validator remains required before integration and release. The scope
+definitions and shared contract checks are documented in
+[build and validation](deploy-and-validation.md).
+
+## Representative task context
+
+| Change | Read first | Validation |
 | --- | --- | --- |
-| Search, apps, actions | `launcher/Spotlight.qml`, `SpotlightSearchController.qml`, `SpotlightQueryRouter.qml` | [Spotlight](guides/spotlight.md), [plan](plans/spotlight-raycast-plan.md) |
-| Clipboard | `services/ClipboardService.qml`, `launcher/SpotlightClipboard.qml`, `system/lumeshell-session/src/clipboard_store.rs` | [Clipboard](guides/clipboard.md) |
-| Themes and wallpapers | `Theme.qml`, `services/ThemeState.qml`, `launcher/ThemePreviewPane.qml` | [Themes](guides/theme-management.md) |
-| Weather and calendar | `services/WeatherState.qml`, `bar/WeatherCard.qml`, `bar/CalendarCard.qml` | [Weather](guides/weather.md), [holidays](guides/calendar-holidays.md) |
-| Network and Bluetooth | `bar/NetworkPopup.qml`, `bar/BluetoothPopup.qml` | [Network](guides/network.md), [Bluetooth](guides/bluetooth.md) |
-| Printing and phone | `bar/PrinterPopup.qml`, `bar/PhonePopup.qml` (currently hidden) | [Printing](guides/printer.md), [phone](guides/phone.md) |
-| Audio and media | `bar/AudioPopup.qml`, `bar/MediaPopup.qml`, `services/MediaState.qml` | [Stability contract](stability-contract.md), [EasyEffects](guides/easyeffects.md) |
-| Battery and power | `bar/BatteryPopup.qml`, `services/PowerProfileState.qml` | [Power](guides/power-controls.md) |
-| Notifications and Quick Settings | `services/NotificationState.qml`, `bar/NotificationPopup.qml` | [Notifications](guides/notifications.md), [Quick Settings](guides/control-center.md) |
-| OSD and recording | `osd/Osd.qml`, `services/ScreenRecordingState.qml` | [OSD](guides/osd.md), [recording](guides/screen-recording.md) |
-| Hardware monitoring | `bar/SystemMonitor.qml`, `bar/SystemMonitorPopup.qml` | [System monitor](guides/system-monitor.md) |
-| Updates | `bar/UpdateControl.qml`, `bar/SystemUpdatePopup.qml`, `services/UpdateState.qml`, `services/UpdateAvailability.js`, `scripts/update_status_json.py`, `scripts/update-log.py` | Arch, AUR, Flatpak, Homebrew, Gear Lever AppImages; result/log recovery |
-| Games and downloads | `scripts/session-daemon.sh` (`game-status`), `launcher/DownloadPanel.qml`, `services/DownloadState.qml` | [Downloads](guides/ytdlp-downloads.md); active games appear in Quick Settings |
-| Lockscreen & Idle | `lockscreen.qml`, `lockscreen/LockscreenIsland.qml`, `services/IdlePowerState.qml`, `services/IdlePowerPolicy.js`, `system/lumeshell-session/` | [Lockscreen](guides/lockscreen-prototype.md) |
-| Compositors | `services/CompositorState.qml`, `services/MangoState.qml`, `scripts/compositor-dispatch.sh` | [Integration](setup/compositor-integration.md) |
-| Display projection | `services/DisplayProjectionState.qml`, `scripts/display-projection.py` | [Projection](guides/display-projection.md), currently Hyprland only |
-| Shared UI and helpers | `components/`, `services/CommandResult.js`, `components/CommandActionResult.js`, `services/CommandProcessLifecycle.js` | [Architecture](architecture.md) |
+| Bar icon | Bar row; component index only if adding a shared icon API | `--scope ui` |
+| Add a preference | Settings row and the owning service/API | `--scope settings` |
+| Modify a popup | Owning subsystem row and component index; visual guide only for layout changes | Owning scope, or `ui` if cross-cutting |
+| Add a theme integration | Themes row, theme-management guide and ownership contract | `--scope themes` |
+| Add a Spotlight action | Spotlight row and action catalog/executor interface | `--scope spotlight` |
 
 Spotlight's system-information panel uses Fastfetch and closes only with Escape.
-Other popup dismissal rules are surface-specific; see the
-[design guide](design-guidelines.md). The [stability contract](stability-contract.md)
-records behavior that must survive refactoring.
-
-Update this map when a surface is mounted, removed, or moved. Keep implementation
-history in plans or Git, and functional details in the owning feature guide.
+Popup dismissal is surface-specific; consult the owning guide and
+[design guidelines](design-guidelines.md). The [stability contract](stability-contract.md)
+records behavior that must survive refactoring. Update this map when ownership,
+entry points or public interfaces change; keep detailed behavior in its guide.
