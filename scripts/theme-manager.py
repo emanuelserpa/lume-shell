@@ -2249,7 +2249,7 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
                 f'locked_inactive = "{groupbar_inactive}" '
                 f'}}, text_color = "{groupbar_text_active}", '
                 f'text_color_inactive = "{groupbar_text_inactive}" '
-                f'}} }} }} }})'
+                f'}} }} }})'
             )
             try:
                 res = subprocess.run(
