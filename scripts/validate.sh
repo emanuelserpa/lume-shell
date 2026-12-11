@@ -113,6 +113,19 @@ check_python_syntax() {
     [ "$py_failed" = true ] || record_ok "Python syntax ($py_count files compiled)"
 }
 
+build_qml_import_args() {
+    local output_name="$1" include_test_modules="${2:-false}" qmldir
+    local -n output_args="$output_name"
+    output_args=(-I "$REPO_ROOT" -I /usr/lib/qt6/qml)
+    while IFS= read -r qmldir; do
+        [[ "$qmldir" == ./tests/qml/* ]] && continue
+        output_args+=(-i "$REPO_ROOT/${qmldir#./}")
+    done < <(find . -not -path './.*' -name qmldir | sort)
+    if [ "$include_test_modules" = true ]; then
+        output_args+=(-I "$REPO_ROOT/tests/qml")
+    fi
+}
+
 # Focused checks for iteration. Every scope keeps the shared helper, settings
 # path, bounded-command and Rust regressions in addition to domain tests.
 if [ -n "$SCOPE" ]; then
@@ -136,8 +149,8 @@ if [ -n "$SCOPE" ]; then
             ;;
         clipboard)
             python_tests=(tests.test_clipboard)
-            qml_tests=(tst_command_action_result.qml tst_command_result.qml tst_process_lifecycle.qml)
-            qml_files=(components/CommandJson.qml components/CommandAction.qml services/ClipboardService.qml launcher/SpotlightClipboard.qml launcher/ClipboardPreview.qml)
+            qml_tests=(tst_command_action.qml tst_command_action_result.qml tst_command_result.qml tst_process_lifecycle.qml)
+            qml_files=(components/CommandJson.qml components/CommandAction.qml services/EasyEffectsState.qml services/ClipboardService.qml launcher/SpotlightClipboard.qml launcher/ClipboardPreview.qml tests/qml/tst_command_action.qml)
             ;;
         power)
             python_tests=(tests.test_battery_charge_limit tests.test_brightness tests.test_cpu_boost tests.test_energy_profile tests.test_nightlight)
@@ -209,8 +222,8 @@ if [ -n "$SCOPE" ]; then
     elif [ -z "$qml_lint_bin" ]; then
         if [[ "${CI:-}" == "true" ]]; then record_fail "qmllint is required for scoped validation"; else record_warn "qmllint not found; scoped QML syntax check skipped"; fi
     else
-        qml_args=(-I "$REPO_ROOT" -I /usr/lib/qt6/qml)
-        while IFS= read -r qmldir; do qml_args+=(-i "$REPO_ROOT/${qmldir#./}"); done < <(find . -not -path './.*' -name qmldir | sort)
+        build_qml_import_args qml_args
+        build_qml_import_args qml_test_args true
         qml_failed=false
         for qml_file in "${qml_files[@]}"; do
             if [ ! -f "$qml_file" ]; then
@@ -218,10 +231,17 @@ if [ -n "$SCOPE" ]; then
                 qml_failed=true
                 continue
             fi
-            lint_out="$("$qml_lint_bin" "${qml_args[@]}" "$qml_file" 2>&1)" || {
+            if [[ "$qml_file" == tests/qml/* ]]; then
+                lint_out="$("$qml_lint_bin" "${qml_test_args[@]}" "$qml_file" 2>&1)"
+                lint_rc=$?
+            else
+                lint_out="$("$qml_lint_bin" "${qml_args[@]}" "$qml_file" 2>&1)"
+                lint_rc=$?
+            fi
+            if [ "$lint_rc" -ne 0 ]; then
                 record_fail "qmllint failed: $qml_file"$'\n'"$lint_out"
                 qml_failed=true
-            }
+            fi
         done
         [ "$qml_failed" = true ] || record_ok "QML static checks ($SCOPE)"
     fi
@@ -295,16 +315,18 @@ elif [ -z "$qmllint_bin" ]; then
         record_warn "qmllint not found (skipping static QML check)"
     fi
 else
-    qml_import_args=(-I "$REPO_ROOT" -I /usr/lib/qt6/qml)
-    while IFS= read -r qmldir; do
-        qml_import_args+=(-i "$REPO_ROOT/${qmldir#./}")
-    done < <(find . -not -path './.*' -name qmldir | sort)
+    build_qml_import_args qml_import_args
+    build_qml_import_args qml_test_import_args true
 
     qml_lint_fail=""
     qml_lint_count=0
     while IFS= read -r qml_file; do
         qml_lint_count=$((qml_lint_count + 1))
-        lint_out="$("$qmllint_bin" "${qml_import_args[@]}" "$qml_file" 2>&1)"
+        if [[ "$qml_file" == ./tests/qml/* ]]; then
+            lint_out="$("$qmllint_bin" "${qml_test_import_args[@]}" "$qml_file" 2>&1)"
+        else
+            lint_out="$("$qmllint_bin" "${qml_import_args[@]}" "$qml_file" 2>&1)"
+        fi
         lint_rc=$?
         if [ "$lint_rc" -ne 0 ] || echo "$lint_out" | grep -qE "^Error"; then
             record_fail "qmllint error in: $qml_file"$'\n'"$lint_out"
@@ -320,9 +342,17 @@ else
         qml_files+=("$qml_file")
     done < <(find . -not -path './.*' -name "*.qml" -print0 | sort -z)
 
-    qml_policy_out="$($qmllint_bin \
-        "${qml_import_args[@]}" \
-        -W 0 \
+    production_qml_files=()
+    test_qml_files=()
+    for qml_file in "${qml_files[@]}"; do
+        if [[ "$qml_file" == tests/qml/* || "$qml_file" == ./tests/qml/* ]]; then
+            test_qml_files+=("$qml_file")
+        else
+            production_qml_files+=("$qml_file")
+        fi
+    done
+    qml_policy_rules=(
+        -W 0
         --only-explicit-categories \
         --assignment-in-condition error \
         --comma error \
@@ -336,18 +366,25 @@ else
         --unreachable-code error \
         --unqualified error \
         --var-used-before-declaration error \
-        --with error \
-        "${qml_files[@]}" 2>&1)"
-    qml_policy_rc=$?
-    if [ "$qml_policy_rc" -eq 0 ]; then
+        --with error
+    )
+    qml_policy_failed=false
+    if ! qml_policy_out="$($qmllint_bin "${qml_import_args[@]}" "${qml_policy_rules[@]}" "${production_qml_files[@]}" 2>&1)"; then
+        record_fail "qmllint quality rules failed for production QML:"$'\n'"$(echo "$qml_policy_out" | tail -n 30)"
+        qml_policy_failed=true
+    fi
+    if ((${#test_qml_files[@]} > 0)) \
+        && ! qml_policy_out="$($qmllint_bin "${qml_test_import_args[@]}" "${qml_policy_rules[@]}" "${test_qml_files[@]}" 2>&1)"; then
+        record_fail "qmllint quality rules failed for QML tests:"$'\n'"$(echo "$qml_policy_out" | tail -n 30)"
+        qml_policy_failed=true
+    fi
+    if [ "$qml_policy_failed" = false ]; then
         record_ok "qmllint strict check (zero warnings, 13 quality rules, ${#qml_files[@]} files)"
-    else
-        record_fail "qmllint quality rules failed:"$'\n'"$(echo "$qml_policy_out" | tail -n 30)"
     fi
 
     notification_test="$REPO_ROOT/tests/qml/tst_notification_content.qml"
     if [ -f "$notification_test" ]; then
-        notification_lint_out="$($qmllint_bin -W 0 "${qml_import_args[@]}" "$notification_test" 2>&1)"
+        notification_lint_out="$($qmllint_bin -W 0 "${qml_test_import_args[@]}" "$notification_test" 2>&1)"
         notification_lint_rc=$?
         if [ "$notification_lint_rc" -eq 0 ]; then
             record_ok "qmllint strict check (notification QML tests, no warnings)"
