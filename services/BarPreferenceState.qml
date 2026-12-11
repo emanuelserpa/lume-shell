@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "BarStyle.js" as BarStyle
 import "BarLayout.js" as BarLayout
 
@@ -62,12 +61,12 @@ Item {
     function setSurface(value) {
         if (!BarStyle.isValidMode(value)) return
         root.surface = value
-        if (root.loaded) saveDebounce.restart()
+        settings.scheduleSave("surface")
     }
 
     function _commitLayout(nextLayout) {
         root.layout = BarLayout.normalizeLayout(nextLayout)
-        if (root.loaded) layoutSaveDebounce.restart()
+        settings.scheduleSave("layout")
     }
 
     function moveModule(moduleId, delta) {
@@ -83,14 +82,13 @@ Item {
     }
 
     function resetLayout() {
-        layoutSaveDebounce.stop()
         root.layout = BarLayout.defaultLayout()
-        if (root.loaded) resetLayoutProc.running = true
+        settings.reset("layout")
     }
 
     function _commitClock(nextClock) {
         root.clock = BarLayout.normalizeClock(nextClock)
-        if (root.loaded) clockSaveDebounce.restart()
+        settings.scheduleSave("clock")
     }
 
     function setClockOption(key, value) {
@@ -100,171 +98,55 @@ Item {
     }
 
     function resetClock() {
-        clockSaveDebounce.stop()
         root.clock = BarLayout.defaultClock()
-        if (root.loaded) resetClockProc.running = true
+        settings.reset("clock")
     }
 
-    Timer {
-        id: saveDebounce
-        interval: 180
-        repeat: false
-        onTriggered: {
-            if (saveProc.running) {
-                restart()
-                return
-            }
-            saveProc.command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "set", root.surface]
-            saveProc.running = true
+    SettingsBinding {
+        id: settings
+        loadCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "get"]
+        value: ({ surface: root.surface, layout: root.layout, clock: root.clock })
+        debounceInterval: 180
+        fallbackErrors: ({
+            load: "Resposta inválida ao carregar preferência da barra",
+            "save:surface": "Resposta inválida ao salvar preferência da barra",
+            "save:layout": "Resposta inválida ao salvar layout da barra",
+            "save:clock": "Resposta inválida ao salvar relógio",
+            "reset:layout": "Resposta inválida ao restaurar layout da barra",
+            "reset:clock": "Resposta inválida ao restaurar relógio"
+        })
+        saveCommandFactory: function(snapshot, kind) {
+            const command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings"]
+            if (kind === "surface")
+                command.push("set", snapshot.surface)
+            else if (kind === "layout")
+                command.push("set-layout", JSON.stringify(snapshot.layout))
+            else if (kind === "clock")
+                command.push("set-clock", JSON.stringify(snapshot.clock))
+            return command
         }
-    }
-
-    Timer {
-        id: layoutSaveDebounce
-        interval: 180
-        repeat: false
-        onTriggered: {
-            if (layoutSaveProc.running || resetLayoutProc.running) {
-                restart()
-                return
-            }
-            layoutSaveProc.command = [
-                Quickshell.shellDir + "/scripts/session-daemon.sh",
-                "bar-settings", "set-layout", JSON.stringify(root.layout)
-            ]
-            layoutSaveProc.running = true
+        resetCommandFactory: function(snapshot, kind) {
+            return [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings",
+                    kind === "layout" ? "reset-layout" : "reset-clock"]
         }
-    }
-
-    Timer {
-        id: clockSaveDebounce
-        interval: 180
-        repeat: false
-        onTriggered: {
-            if (clockSaveProc.running || resetClockProc.running) {
-                restart()
-                return
+        onOperationFinished: function(operation, kind, response, snapshot, revision,
+                                      success, current, changedKinds) {
+            if (operation === "load" && success) {
+                if (!changedKinds.includes("surface") && BarStyle.isValidMode(response.surface))
+                    root.surface = response.surface
+                if (!changedKinds.includes("layout") && response.layout)
+                    root.layout = BarLayout.normalizeLayout(response.layout)
+                if (!changedKinds.includes("clock") && response.clock)
+                    root.clock = BarLayout.normalizeClock(response.clock)
+            } else if (operation === "reset" && success && current) {
+                if (kind === "layout" && response.layout)
+                    root.layout = BarLayout.normalizeLayout(response.layout)
+                if (kind === "clock" && response.clock)
+                    root.clock = BarLayout.normalizeClock(response.clock)
             }
-            clockSaveProc.command = [
-                Quickshell.shellDir + "/scripts/session-daemon.sh",
-                "bar-settings", "set-clock", JSON.stringify(root.clock)
-            ]
-            clockSaveProc.running = true
-        }
-    }
-
-    Process {
-        id: loadProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "get"]
-        running: true
-        onExited: root.loaded = true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok) {
-                        if (BarStyle.isValidMode(result.surface))
-                            root.surface = result.surface
-                        if (result.layout)
-                            root.layout = BarLayout.normalizeLayout(result.layout)
-                        if (result.clock)
-                            root.clock = BarLayout.normalizeClock(result.clock)
-                    } else {
-                        root.error = String(result.error ?? "Falha ao carregar preferência da barra")
-                    }
-                } catch (error) {
-                    root.error = "Resposta inválida ao carregar preferência da barra"
-                    console.warn("BarPreferenceState: invalid settings response:", error)
-                }
+            if (operation === "load")
                 root.loaded = true
-            }
-        }
-    }
-
-    Process {
-        id: saveProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar preferência da barra")
-                } catch (error) {
-                    root.error = "Resposta inválida ao salvar preferência da barra"
-                    console.warn("BarPreferenceState: invalid save response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: layoutSaveProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar layout da barra")
-                } catch (error) {
-                    root.error = "Resposta inválida ao salvar layout da barra"
-                    console.warn("BarPreferenceState: invalid layout save response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: resetLayoutProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "reset-layout"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok && result.layout) {
-                        root.layout = BarLayout.normalizeLayout(result.layout)
-                        root.error = ""
-                    } else if (!result.ok) {
-                        root.error = String(result.error ?? "Falha ao restaurar layout da barra")
-                    }
-                } catch (error) {
-                    root.error = "Resposta inválida ao restaurar layout da barra"
-                    console.warn("BarPreferenceState: invalid layout reset response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: clockSaveProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar relógio")
-                } catch (error) {
-                    root.error = "Resposta inválida ao salvar relógio"
-                    console.warn("BarPreferenceState: invalid clock save response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: resetClockProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bar-settings", "reset-clock"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok && result.clock) {
-                        root.clock = BarLayout.normalizeClock(result.clock)
-                        root.error = ""
-                    } else if (!result.ok) {
-                        root.error = String(result.error ?? "Falha ao restaurar relógio")
-                    }
-                } catch (error) {
-                    root.error = "Resposta inválida ao restaurar relógio"
-                    console.warn("BarPreferenceState: invalid clock reset response:", error)
-                }
-            }
+            root.error = settings.error
         }
     }
 }

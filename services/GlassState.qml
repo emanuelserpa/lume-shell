@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 Item {
     id: root
@@ -10,60 +9,33 @@ Item {
     height: 0
 
     property real alpha: 0.68
-    property string error: ""
+    readonly property string error: settings.error
+    readonly property bool loaded: settings.loaded
 
     function setAlpha(value) {
         const normalized = Math.max(0.35, Math.min(0.90, Number(value)))
         root.alpha = Math.round(normalized * 100) / 100
-        saveDebounce.restart()
+        settings.scheduleSave("alpha")
     }
 
-    Timer {
-        id: saveDebounce
-        interval: 250
-        repeat: false
-        onTriggered: {
-            if (saveProc.running) {
-                restart()
+    SettingsBinding {
+        id: settings
+        loadCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "get"]
+        value: root.alpha
+        debounceInterval: 250
+        fallbackErrors: ({
+            load: "Resposta inválida ao carregar aparência",
+            "save:alpha": "Resposta inválida ao salvar aparência"
+        })
+        saveCommandFactory: function(snapshot) {
+            return [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "set", String(snapshot)]
+        }
+        onOperationFinished: function(operation, kind, response, snapshot, revision,
+                                      success, current, changedKinds) {
+            if (operation !== "load" || !success || changedKinds.includes("alpha"))
                 return
-            }
-            saveProc.command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "set", String(root.alpha)]
-            saveProc.running = true
-        }
-    }
-
-    Process {
-        id: loadProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "get"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok && Number.isFinite(Number(result.alpha)))
-                        root.alpha = Math.max(0.35, Math.min(0.90, Number(result.alpha)))
-                    else if (!result.ok)
-                        root.error = String(result.error ?? "Falha ao carregar aparência")
-                } catch (error) {
-                    root.error = "Resposta inválida ao carregar aparência"
-                    console.warn("GlassState: invalid settings response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: saveProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar aparência")
-                } catch (error) {
-                    root.error = "Resposta inválida ao salvar aparência"
-                    console.warn("GlassState: invalid save response:", error)
-                }
-            }
+            if (response.ok && Number.isFinite(Number(response.alpha)))
+                root.alpha = Math.max(0.35, Math.min(0.90, Number(response.alpha)))
         }
     }
 }

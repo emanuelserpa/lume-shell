@@ -157,8 +157,8 @@ if [ -n "$SCOPE" ]; then
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
-            qml_tests=(tst_bar_layout.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml)
-            qml_files=(bar/Bar.qml bar/Workspaces.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml)
+            qml_tests=(tst_bar_layout.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml tst_settings_binding.qml)
+            qml_files=(bar/Bar.qml bar/Workspaces.qml services/SettingsBinding.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_settings_binding.qml)
             ;;
     esac
 
@@ -248,7 +248,8 @@ if [ -n "$SCOPE" ]; then
             else
                 record_fail "No QML regression tests are assigned to scope $SCOPE"
             fi
-        elif QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$qml_test_dir" -o "$qml_test_out",txt; then
+        elif QML2_IMPORT_PATH="$REPO_ROOT/tests/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}" \
+            QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$qml_test_dir" -o "$qml_test_out",txt; then
             record_ok "QML regression tests ($SCOPE: ${#qml_tests[@]} files)"
             rm -f "$qml_test_out"
         else
@@ -742,7 +743,8 @@ if [ -z "$qmltestrunner_bin" ]; then
     fi
 else
     qml_test_out="$(mktemp)"
-    if QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$REPO_ROOT/tests/qml" -o "$qml_test_out",txt; then
+    if QML2_IMPORT_PATH="$REPO_ROOT/tests/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}" \
+        QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$REPO_ROOT/tests/qml" -o "$qml_test_out",txt; then
         qml_test_summary="$(tail -n 2 "$qml_test_out" | tr '\n' ' ')"
         record_ok "QML behavior tests ($qml_test_summary)"
     else
