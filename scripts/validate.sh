@@ -74,6 +74,45 @@ record_fail() {
     FAIL_COUNT=$((FAIL_COUNT + 1))
 }
 
+check_compositor_boundary() {
+    local hyprctl_qml_leaks lua_qml_leaks
+    hyprctl_qml_leaks="$(grep -Rnl 'hyprctl' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
+    lua_qml_leaks="$(grep -Rnl 'hl\.dsp' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
+    if [ -n "$hyprctl_qml_leaks" ] || [ -n "$lua_qml_leaks" ]; then
+        record_fail "Compositor commands found in QML; use scripts/compositor-dispatch.sh:"$'\n'"$hyprctl_qml_leaks"$'\n'"$lua_qml_leaks"
+    elif [ ! -x "$REPO_ROOT/scripts/compositor-dispatch.sh" ]; then
+        record_fail "Missing or non-executable scripts/compositor-dispatch.sh"
+    else
+        record_ok "Compositor boundary"
+    fi
+}
+
+check_theme_color_boundary() {
+    local hardcoded_qml_colors color_count
+    hardcoded_qml_colors="$(grep -RInE --include='*.qml' \
+        --exclude='Theme.qml' --exclude='ThemeState.qml' --exclude-dir='tests' \
+        '(#[[:xdigit:]]{3,8}\b|Qt\.(rgba|rgb|hsla|hsva)\s*\(\s*[0-9])' \
+        "$REPO_ROOT" 2>/dev/null || true)"
+    if [ -z "$hardcoded_qml_colors" ]; then
+        record_ok "QML component colors use centralized theme tokens"
+    else
+        color_count=$(printf "%s\n" "$hardcoded_qml_colors" | wc -l)
+        record_fail "Hardcoded QML colors found outside theme definitions ($color_count occurrences):"$'\n'"$hardcoded_qml_colors"
+    fi
+}
+
+check_python_syntax() {
+    local py_file syntax_out py_failed=false py_count=0
+    while IFS= read -r py_file; do
+        py_count=$((py_count + 1))
+        if ! syntax_out="$(python3 -B -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "$py_file" 2>&1)"; then
+            record_fail "Python syntax error in: $py_file"$'\n'"$syntax_out"
+            py_failed=true
+        fi
+    done < <(find "$REPO_ROOT/scripts" "$REPO_ROOT/tests" -type f -name '*.py' | sort)
+    [ "$py_failed" = true ] || record_ok "Python syntax ($py_count files compiled)"
+}
+
 # Focused checks for iteration. Every scope keeps the shared helper, settings
 # path, bounded-command and Rust regressions in addition to domain tests.
 if [ -n "$SCOPE" ]; then
@@ -113,6 +152,7 @@ if [ -n "$SCOPE" ]; then
         bluetooth)
             python_tests=(tests.test_kdeconnect)
             qml_tests=()
+            coverage_gap="Bluetooth has no QML behavior tests; status/action helpers run through test_contracts and Rust unit tests, while QML receives static checks only."
             qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml)
             ;;
         settings)
@@ -126,29 +166,9 @@ if [ -n "$SCOPE" ]; then
         record_fail "--scope não combina com sondagens ao desktop; remova --live e --spotlight-latency"
     fi
 
-    hyprctl_qml_leaks="$(grep -Rnl 'hyprctl' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
-    lua_qml_leaks="$(grep -Rnl 'hl\.dsp' --include='*.qml' "$REPO_ROOT" 2>/dev/null || true)"
-    if [ -n "$hyprctl_qml_leaks" ] || [ -n "$lua_qml_leaks" ]; then
-        record_fail "Compositor commands found in QML; use scripts/compositor-dispatch.sh:"$'\n'"$hyprctl_qml_leaks"$'\n'"$lua_qml_leaks"
-    else
-        record_ok "Compositor boundary"
-    fi
-
-    hardcoded_qml_colors="$(grep -RInE --include='*.qml' --exclude='Theme.qml' --exclude='ThemeState.qml' --exclude-dir='tests' '(#[[:xdigit:]]{3,8}\b|Qt\.(rgba|rgb|hsla|hsva)\s*\(\s*[0-9])' "$REPO_ROOT" 2>/dev/null || true)"
-    if [ -n "$hardcoded_qml_colors" ]; then
-        record_fail "Hardcoded QML colors found outside theme definitions:"$'\n'"$hardcoded_qml_colors"
-    else
-        record_ok "Centralized theme colors"
-    fi
-
-    py_failed=false
-    while IFS= read -r py_file; do
-        syntax_out="$(python3 -B -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "$py_file" 2>&1)" || {
-            record_fail "Python syntax error in: $py_file"$'\n'"$syntax_out"
-            py_failed=true
-        }
-    done < <(find scripts tests -type f -name '*.py' | sort)
-    [ "$py_failed" = true ] || record_ok "Python syntax"
+    check_compositor_boundary
+    check_theme_color_boundary
+    check_python_syntax
 
     rust_out="$(mktemp)"
     if command -v cargo >/dev/null 2>&1; then
@@ -223,12 +243,16 @@ if [ -n "$SCOPE" ]; then
             cp "$REPO_ROOT/tests/qml/$test_file" "$qml_test_dir/$test_file"
         done
         if [ "${#qml_tests[@]}" -eq 0 ]; then
-            record_ok "QML regression tests (none assigned to $SCOPE; Python/backend contracts cover it)"
+            if [ -n "${coverage_gap:-}" ]; then
+                record_warn "$coverage_gap"
+            else
+                record_fail "No QML regression tests are assigned to scope $SCOPE"
+            fi
         elif QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$qml_test_dir" -o "$qml_test_out",txt; then
             record_ok "QML regression tests ($SCOPE: ${#qml_tests[@]} files)"
             rm -f "$qml_test_out"
         else
-            record_fail "QML behavior tests failed; reproduce with QT_QPA_PLATFORM=offscreen qmltestrunner -input $qml_test_dir:"
+            record_fail "QML behavior tests failed; reproduce with ./scripts/validate.sh --scope $SCOPE"
             tail -n 40 "$qml_test_out" >&2
             echo "Full QML log: $qml_test_out" >&2
             qml_test_out=""
@@ -248,19 +272,7 @@ fi
 # -----------------------------------------------------------------------------
 # A. Python Syntax Check
 # -----------------------------------------------------------------------------
-py_syntax_ok=true
-py_count=0
-while IFS= read -r py_file; do
-    py_count=$((py_count + 1))
-    if ! python3 -B -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "$py_file" 2>/dev/null; then
-        record_fail "Python syntax error in: $py_file"
-        py_syntax_ok=false
-    fi
-done < <(find scripts tests -type f -name "*.py" | sort)
-
-if [ "$py_syntax_ok" = true ]; then
-    record_ok "Python syntax ($py_count files compiled)"
-fi
+check_python_syntax
 
 # -----------------------------------------------------------------------------
 # A2. QML Static Check (qmllint)
@@ -462,19 +474,7 @@ else
     record_fail "Broken local Markdown links:"$'\n'"$broken_md_links"
 fi
 
-# Keep component colors bound to the active theme. Hex palette values,
-# numeric Qt.rgba/Qt.rgb/Qt.hsla literals belong in Theme.qml and ThemeState.qml,
-# the centralized theme definitions.
-hardcoded_qml_colors="$(grep -RInE --include='*.qml' \
-    --exclude='Theme.qml' --exclude='ThemeState.qml' --exclude-dir='tests' \
-    '(#[[:xdigit:]]{3,8}\b|Qt\.(rgba|rgb|hsla|hsva)\s*\(\s*[0-9])' \
-    "$REPO_ROOT" 2>/dev/null || true)"
-if [ -z "$hardcoded_qml_colors" ]; then
-    record_ok "QML component colors use centralized theme tokens"
-else
-    color_count=$(printf "%s\n" "$hardcoded_qml_colors" | wc -l)
-    record_fail "Hardcoded QML colors found outside theme definitions ($color_count occurrences):"$'\n'"$hardcoded_qml_colors"
-fi
+check_theme_color_boundary
 
 # -----------------------------------------------------------------------------
 # B. Executable Bits Check
@@ -757,31 +757,7 @@ fi
 # -----------------------------------------------------------------------------
 # I. Compositor Agnosticism & Leakage Check
 # -----------------------------------------------------------------------------
-agnostic_ok=true
-
-# Check for hyprctl leakage in QML
-hyprctl_qml_leaks="$(grep -Rnl "hyprctl" --include="*.qml" "$REPO_ROOT" 2>/dev/null || true)"
-if [ -n "$hyprctl_qml_leaks" ]; then
-    record_fail "Compositor leakage: direct hyprctl calls found in QML files (use scripts/compositor-dispatch.sh):\n$hyprctl_qml_leaks"
-    agnostic_ok=false
-fi
-
-# Check for Lua dispatcher syntax in QML
-lua_qml_leaks="$(grep -Rnl "hl\.dsp" --include="*.qml" "$REPO_ROOT" 2>/dev/null || true)"
-if [ -n "$lua_qml_leaks" ]; then
-    record_fail "Compositor leakage: Lua dispatcher syntax (hl.dsp) found in QML files:\n$lua_qml_leaks"
-    agnostic_ok=false
-fi
-
-# Check compositor-dispatch.sh existence and executable bit
-if [ ! -x "$REPO_ROOT/scripts/compositor-dispatch.sh" ]; then
-    record_fail "Missing or non-executable scripts/compositor-dispatch.sh"
-    agnostic_ok=false
-fi
-
-if [ "$agnostic_ok" = true ]; then
-    record_ok "Compositor agnosticism (no hyprctl/Lua leakage in UI QML)"
-fi
+check_compositor_boundary
 
 # -----------------------------------------------------------------------------
 # H. Spotlight Open-Latency Budget (150ms, explicit opt-in)

@@ -49,7 +49,8 @@ Shared compositor-boundary and theme-color guards also run. Targeted runs omit
 some repository-wide checks, so they do not replace the full offline validator
 before integration or release. Success prints one summary line; `--verbose`
 shows passing checks. Failures include the failing file/test, diagnostics and a
-reproduction command.
+reproduction command. The `bluetooth` scope reports that no Bluetooth QML
+behavior test exists yet; its status/action backend contracts still run.
 
 For visual checks, see [`visual-regression-checklist.md`](visual-regression-checklist.md).
 Automated checks do not replace visual review of Wayland surfaces, popup

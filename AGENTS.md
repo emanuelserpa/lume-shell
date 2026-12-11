@@ -8,6 +8,8 @@ implementations.
 
 Find the task row in [the current-state map](docs/current-state.md) (use `rg` or
 that section's line range), then read only its guide and applicable contracts.
+Consult the [stability contract](docs/stability-contract.md) for behaviors the
+change can affect; it is not required background for unrelated tasks.
 Use [the component index](docs/component-index.md) before creating shared UI or
 command behavior. Plans are optional context for work they cover; explicit user
 requests define scope. `CLAUDE.md` points to these same instructions.
