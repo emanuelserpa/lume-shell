@@ -1,0 +1,95 @@
+import QtQuick
+
+QtObject {
+    id: root
+    property list<string> command: []
+    property bool running: false
+    property StdioCollector stdout: StdioCollector {}
+    property StdioCollector stderr: StdioCollector {}
+    signal started()
+    signal exited(int exitCode, int exitStatus)
+
+    readonly property int fixtureIndex: command.indexOf("fixture")
+    readonly property int workspaceSettingsIndex: command.indexOf("workspace-settings")
+
+    onRunningChanged: {
+        if (running) {
+            if (String(command[fixtureIndex + 3] ?? "") === "startup-fail")
+                return
+            root.started()
+            responseTimer.restart()
+        }
+    }
+
+    property Timer responseTimer: Timer {
+        interval: {
+            if (root.workspaceSettingsIndex >= 0)
+                return 100
+            const operation = String(root.command[root.fixtureIndex + 3] ?? "load")
+            if (operation === "timeout")
+                return Math.max(1, Number(root.command[2] ?? 1))
+            return Math.max(1, Number(root.command[root.fixtureIndex + 4] ?? 0) * 1000)
+        }
+        repeat: false
+        onTriggered: {
+            if (root.workspaceSettingsIndex >= 0) {
+                const operation = String(root.command[root.workspaceSettingsIndex + 1] ?? "")
+                let result
+                if (operation === "get") {
+                    result = {
+                        ok: true,
+                        order: [4, 3, 2, 1, 5, 6, 7, 8, 9, 10],
+                        icons: { "1": "" },
+                        numberMode: "plain",
+                        barPosition: "right",
+                        workspaceCount: 6,
+                        occupiedOnly: false
+                    }
+                } else {
+                    const snapshot = JSON.parse(String(root.command[root.workspaceSettingsIndex + 2] ?? "null"))
+                    ProcessFixtureState.lastWorkspaceSave = snapshot
+                    result = { ok: true }
+                }
+                root.stdout.text = JSON.stringify(result)
+                root.stderr.text = ""
+                root.running = false
+                root.exited(0, 0)
+                Qt.callLater(function() {
+                    root.stdout.streamFinished()
+                    root.stderr.streamFinished()
+                })
+                return
+            }
+            const operation = String(root.command[root.fixtureIndex + 3] ?? "load")
+            const payload = JSON.parse(String(root.command[root.fixtureIndex + 5] ?? "null"))
+            let result
+            let exitCode = 0
+            let error = ""
+            if (operation === "fail") {
+                result = { ok: false, error: "fixture save failed" }
+                exitCode = 1
+            } else if (operation === "malformed") {
+                result = null
+            } else if (operation === "timeout") {
+                result = null
+                exitCode = 124
+                error = "command timed out"
+            } else if (operation === "load") {
+                result = { ok: true, value: "startup" }
+            } else if (operation === "reset") {
+                result = { ok: true, value: "default" }
+            } else {
+                result = { ok: true, saved: payload }
+            }
+            root.stdout.text = result === null ? "" : JSON.stringify(result)
+            root.stderr.text = error
+            // The process can exit before stream collectors signal EOF.
+            root.running = false
+            root.exited(exitCode, 0)
+            Qt.callLater(function() {
+                root.stdout.streamFinished()
+                root.stderr.streamFinished()
+            })
+        }
+    }
+}

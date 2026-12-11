@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "WorkspacePreferences.js" as WorkspacePrefs
 
 Item {
@@ -26,11 +25,24 @@ Item {
 
     property string error: ""
     property bool loaded: false
+    property var _pendingConfigEdits: ({})
+    property bool _pendingResetAll: false
 
     function _commit(nextConfig) {
-        root.config = WorkspacePrefs.normalizeConfig(nextConfig)
-        if (root.loaded)
-            saveDebounce.restart()
+        const previous = root.config
+        const normalized = WorkspacePrefs.normalizeConfig(nextConfig)
+        if (!root.loaded) {
+            const edits = Object.assign({}, root._pendingConfigEdits)
+            for (const key of Object.keys(normalized)) {
+                if (JSON.stringify(previous[key]) !== JSON.stringify(normalized[key]))
+                    edits[key] = normalized[key]
+            }
+            root._pendingConfigEdits = edits
+            root.config = normalized
+            return
+        }
+        root.config = normalized
+        settings.scheduleSave("workspace")
     }
 
     function customIconFor(workspaceId) {
@@ -160,84 +172,54 @@ Item {
     }
 
     function resetAll() {
-        saveDebounce.stop()
         root.config = WorkspacePrefs.defaultConfig()
-        resetProc.running = true
-    }
-
-    Timer {
-        id: saveDebounce
-        interval: 180
-        repeat: false
-        onTriggered: {
-            if (saveProc.running || resetProc.running) {
-                restart()
-                return
-            }
-            saveProc.command = [
-                Quickshell.shellDir + "/scripts/session-daemon.sh",
-                "workspace-settings", "set", JSON.stringify(root.config)
-            ]
-            saveProc.running = true
+        if (!root.loaded) {
+            root._pendingConfigEdits = ({})
+            root._pendingResetAll = true
+        } else {
+            settings.reset("workspace")
         }
     }
 
-    Process {
-        id: loadProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "get"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok) {
-                        root.config = WorkspacePrefs.normalizeConfig(result)
-                        root.error = ""
+    SettingsBinding {
+        id: settings
+        loadCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "get"]
+        value: root.config
+        fallbackErrors: ({
+            "load": "Resposta inválida ao carregar workspaces",
+            "save:workspace": "Resposta inválida ao salvar workspaces",
+            "reset:workspace": "Resposta inválida ao restaurar workspaces"
+        })
+        saveCommandFactory: function(snapshot) {
+            return [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "set", JSON.stringify(snapshot)]
+        }
+        resetCommandFactory: function(snapshot, kind) {
+            return [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "reset"]
+        }
+        onOperationFinished: function(operation, kind, response, snapshot, revision,
+                                      success, current, changedKinds) {
+            if (operation === "load") {
+                root.loaded = success
+                if (success) {
+                    if (root._pendingResetAll) {
+                        const edits = root._pendingConfigEdits
+                        root.config = WorkspacePrefs.mergeConfigEdits(
+                            WorkspacePrefs.defaultConfig(), edits)
+                        root._pendingResetAll = false
+                        settings.reset("workspace")
+                        if (Object.keys(edits).length > 0)
+                            settings.scheduleSave("workspace")
                     } else {
-                        root.error = String(result.error ?? "Falha ao carregar workspaces")
+                        root.config = WorkspacePrefs.mergeConfigEdits(
+                            response, root._pendingConfigEdits)
+                        if (Object.keys(root._pendingConfigEdits).length > 0)
+                            settings.scheduleSave("workspace")
                     }
-                } catch (error) {
-                    root.error = "Resposta inválida ao carregar workspaces"
-                    console.warn("WorkspacePreferenceState: invalid settings response:", error)
+                    root._pendingConfigEdits = ({})
                 }
-                root.loaded = true
-            }
-        }
-    }
-
-    Process {
-        id: saveProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    root.error = result.ok ? "" : String(result.error ?? "Falha ao salvar workspaces")
-                } catch (error) {
-                    root.error = "Resposta inválida ao salvar workspaces"
-                    console.warn("WorkspacePreferenceState: invalid save response:", error)
-                }
-            }
-        }
-    }
-
-    Process {
-        id: resetProc
-        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "workspace-settings", "reset"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const result = JSON.parse(this.text)
-                    if (result.ok) {
-                        root.config = WorkspacePrefs.normalizeConfig(result)
-                        root.error = ""
-                    } else {
-                        root.error = String(result.error ?? "Falha ao restaurar workspaces")
-                    }
-                } catch (error) {
-                    root.error = "Resposta inválida ao restaurar workspaces"
-                    console.warn("WorkspacePreferenceState: invalid reset response:", error)
-                }
-            }
+            } else if (operation === "reset" && success && current)
+                root.config = WorkspacePrefs.normalizeConfig(response)
+            root.error = settings.error
         }
     }
 }

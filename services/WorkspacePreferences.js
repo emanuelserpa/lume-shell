@@ -137,6 +137,15 @@ function normalizeConfig(raw) {
     }
 }
 
+function mergeConfigEdits(loadedConfig, edits) {
+    const merged = normalizeConfig(loadedConfig)
+    for (const key of Object.keys(edits ?? {})) {
+        if (Object.prototype.hasOwnProperty.call(merged, key))
+            merged[key] = edits[key]
+    }
+    return normalizeConfig(merged)
+}
+
 function isDefaultOrder(order) {
     const normalized = normalizeOrder(order)
     for (let i = 0; i < DEFAULT_ORDER.length; i++) {

@@ -1,0 +1,3 @@
+module WorkspacePreferenceStateUnderTest
+singleton WorkspacePreferenceState 1.0 WorkspacePreferenceState.qml
+SettingsBinding 1.0 SettingsBinding.qml
