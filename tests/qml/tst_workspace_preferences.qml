@@ -30,6 +30,26 @@ TestCase {
         verify(dirty.occupiedOnly)
     }
 
+    function test_startupEditsMergeWithoutReplacingUnrelatedPreferences() {
+        const persisted = {
+            order: [4, 3, 2, 1, 5, 6, 7, 8, 9, 10],
+            icons: { "1": "" },
+            numberMode: "plain",
+            barPosition: "right",
+            workspaceCount: 6,
+            occupiedOnly: false
+        }
+        const merged = WorkspacePrefs.mergeConfigEdits(persisted, {
+            barPosition: "center"
+        })
+        compare(merged.barPosition, "center")
+        compare(merged.order, persisted.order)
+        compare(merged.icons, persisted.icons)
+        compare(merged.numberMode, persisted.numberMode)
+        compare(merged.workspaceCount, persisted.workspaceCount)
+        compare(merged.occupiedOnly, persisted.occupiedOnly)
+    }
+
     function test_moveVisibleIdRespectsVisibleBounds() {
         let order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         order = WorkspacePrefs.moveVisibleId(order, 5, 1, -1)

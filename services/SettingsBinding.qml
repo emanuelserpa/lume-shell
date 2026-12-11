@@ -16,6 +16,8 @@ Item {
     property var resetCommandFactory: null
     property var fallbackErrors: ({})
     property int debounceInterval: 180
+    property int timeoutMs: 15000
+    property int startupTimeoutMs: 2000
     property bool autoLoad: true
     property bool loaded: false
     property string error: ""
@@ -35,6 +37,11 @@ Item {
     property string _stderr: ""
     property bool _started: false
     property bool _completed: false
+    property bool _stdoutFinished: false
+    property bool _stderrFinished: false
+    property bool _exitPending: false
+    property int _pendingExitCode: 0
+    property int _startToken: 0
 
     signal operationFinished(string operation, string kind, var response,
                              var snapshot, int revision, bool success,
@@ -121,8 +128,19 @@ Item {
         root._stderr = ""
         root._started = false
         root._completed = false
+        root._stdoutFinished = false
+        root._stderrFinished = false
+        root._exitPending = false
+        root._pendingExitCode = 0
+        process.command = [Quickshell.shellDir + "/scripts/session-daemon.sh",
+                           "run-bounded", String(root.timeoutMs), ...args]
+        const token = ++root._startToken
         startFailureTimer.restart()
-        process.running = true
+        Qt.callLater(function() {
+            if (root._startToken === token && root._activeOperation !== ""
+                    && !process.running)
+                process.running = true
+        })
     }
 
     function _pump() {
@@ -165,6 +183,7 @@ Item {
         if (root._completed || root._activeOperation === "")
             return
         root._completed = true
+        root._startToken++
         startFailureTimer.stop()
 
         let response = null
@@ -200,6 +219,24 @@ Item {
         root._pump()
     }
 
+    function _finishWhenReady() {
+        if (root._exitPending && root._stdoutFinished && root._stderrFinished)
+            root._finish(root._pendingExitCode)
+    }
+
+    function _startupFailed() {
+        if (root._started || root._activeOperation === "" || root._completed)
+            return
+        // Ignore an exit event caused by stopping a process that never started.
+        root._completed = true
+        process.running = false
+        root._completed = false
+        root._stderr = "O processo auxiliar não iniciou."
+        root._stdoutFinished = true
+        root._stderrFinished = true
+        root._finish(127)
+    }
+
     Component.onCompleted: {
         if (root.autoLoad)
             root.load()
@@ -214,29 +251,39 @@ Item {
 
     Timer {
         id: startFailureTimer
-        interval: 2000
+        interval: root.startupTimeoutMs
         repeat: false
         onTriggered: {
-            if (!root._started && !process.running)
-                root._finish(127)
+            if (!root._started)
+                root._startupFailed()
         }
     }
 
     Process {
         id: process
-        command: root._activeCommand
+        command: []
         onStarted: {
             root._started = true
             startFailureTimer.stop()
         }
         stdout: StdioCollector {
-            onStreamFinished: root._stdout = this.text
+            onStreamFinished: {
+                root._stdout = this.text
+                root._stdoutFinished = true
+                root._finishWhenReady()
+            }
         }
         stderr: StdioCollector {
-            onStreamFinished: root._stderr = this.text
+            onStreamFinished: {
+                root._stderr = this.text
+                root._stderrFinished = true
+                root._finishWhenReady()
+            }
         }
         onExited: function(exitCode, exitStatus) {
-            root._finish(exitCode)
+            root._pendingExitCode = exitCode
+            root._exitPending = true
+            root._finishWhenReady()
         }
     }
 }

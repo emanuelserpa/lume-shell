@@ -25,9 +25,23 @@ Item {
 
     property string error: ""
     property bool loaded: false
+    property var _pendingConfigEdits: ({})
+    property bool _pendingResetAll: false
 
     function _commit(nextConfig) {
-        root.config = WorkspacePrefs.normalizeConfig(nextConfig)
+        const previous = root.config
+        const normalized = WorkspacePrefs.normalizeConfig(nextConfig)
+        if (!root.loaded) {
+            const edits = Object.assign({}, root._pendingConfigEdits)
+            for (const key of Object.keys(normalized)) {
+                if (JSON.stringify(previous[key]) !== JSON.stringify(normalized[key]))
+                    edits[key] = normalized[key]
+            }
+            root._pendingConfigEdits = edits
+            root.config = normalized
+            return
+        }
+        root.config = normalized
         settings.scheduleSave("workspace")
     }
 
@@ -159,7 +173,12 @@ Item {
 
     function resetAll() {
         root.config = WorkspacePrefs.defaultConfig()
-        settings.reset("workspace")
+        if (!root.loaded) {
+            root._pendingConfigEdits = ({})
+            root._pendingResetAll = true
+        } else {
+            settings.reset("workspace")
+        }
     }
 
     SettingsBinding {
@@ -180,9 +199,24 @@ Item {
         onOperationFinished: function(operation, kind, response, snapshot, revision,
                                       success, current, changedKinds) {
             if (operation === "load") {
-                root.loaded = true
-                if (success && !changedKinds.includes("workspace"))
-                    root.config = WorkspacePrefs.normalizeConfig(response)
+                root.loaded = success
+                if (success) {
+                    if (root._pendingResetAll) {
+                        const edits = root._pendingConfigEdits
+                        root.config = WorkspacePrefs.mergeConfigEdits(
+                            WorkspacePrefs.defaultConfig(), edits)
+                        root._pendingResetAll = false
+                        settings.reset("workspace")
+                        if (Object.keys(edits).length > 0)
+                            settings.scheduleSave("workspace")
+                    } else {
+                        root.config = WorkspacePrefs.mergeConfigEdits(
+                            response, root._pendingConfigEdits)
+                        if (Object.keys(root._pendingConfigEdits).length > 0)
+                            settings.scheduleSave("workspace")
+                    }
+                    root._pendingConfigEdits = ({})
+                }
             } else if (operation === "reset" && success && current)
                 root.config = WorkspacePrefs.normalizeConfig(response)
             root.error = settings.error
