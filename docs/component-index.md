@@ -58,6 +58,8 @@ PopupCard {
 | `ShellPaths.qml`, `scripts/lume_paths.py`, `paths.rs` | Application-owned paths and migration. | Use the existing XDG-aware `lume-shell` locations and migration helpers; do not derive a second path scheme. |
 | `session_settings.rs` | Durable shell preferences. | `bar-settings`, `workspace-settings`, `glass-settings` validate/normalize JSON and persist atomically. Domain defaults stay in their owning service. |
 | `scripts/theme_system/` | Theme Manager internals. | Reuse `chameleon`, `diagnostics`, `ownership`, `palettes` and `preferences`; keep CLI/JSON compatibility and ownership safeguards in `theme-manager.py`. |
+| `scripts/theme_system/qt_environment.py` | Read-only Qt5/Qt6 environment detection. | `detect_qt_environment(config_home=...)` reports configured Qt style and missing plugins. It does not activate or change a style. |
+| `scripts/theme_system/qt_adapters.py` | qt5ct/qt6ct palette writes and KDE color updates. | Use `sync_qtct_config(..., state_dir=...)` and `sync_kdeglobals(..., state_dir=...)` through Theme Manager. Preserve selected Qt style, unrelated keys, consent and ownership checks; legacy Kvantum files are restoration-only. |
 
 For module ownership and regression tests, see the [current-state map](current-state.md).
 For process/security boundaries, read the relevant section of the
