@@ -20,7 +20,7 @@ ADAPTER_CATALOG = (
     {"id": "gtk3", "name": "GTK 3", "category": "toolkits", "description": "Tema gerado e Preferências GTK 3", "restartRequired": True, "supportsRestore": True},
     {"id": "gtk4", "name": "GTK 4", "category": "toolkits", "description": "Tema GTK 4 e color-scheme GSettings", "restartRequired": True, "supportsRestore": True},
     {"id": "libadwaita", "name": "Libadwaita", "category": "toolkits", "description": "Bloco CSS gerenciado e accent GSettings", "restartRequired": True, "supportsRestore": True},
-    {"id": "qt", "name": "Qt 5 / Qt 6", "category": "toolkits", "description": "qt5ct, qt6ct, qtengine e KDE color-schemes", "restartRequired": True, "supportsRestore": True},
+    {"id": "qt", "name": "Qt 5 / Qt 6", "category": "toolkits", "description": "qt5ct, qt6ct e KDE color-schemes", "restartRequired": True, "supportsRestore": True},
     {"id": "kitty", "name": "Kitty", "category": "terminals", "description": "Paleta ANSI 16 cores e remote-control restrito por socket", "restartRequired": False, "supportsRestore": True},
     {"id": "ghostty", "name": "Ghostty", "category": "terminals", "description": "Tema de terminal e broadcast OSC ao vivo", "restartRequired": False, "supportsRestore": True},
     {"id": "hyprland", "name": "Hyprland", "category": "compositors", "description": "Bordas, grupos e realce em tempo real via theme.lua", "restartRequired": False, "supportsRestore": True},
@@ -253,15 +253,16 @@ def inspect_adapter_evidence(
         kde_txt = _read_text_quiet(cfg_home / "kdeglobals")
         qt6_txt = _read_text_quiet(cfg_home / "qt6ct" / "qt6ct.conf")
         qt5_txt = _read_text_quiet(cfg_home / "qt5ct" / "qt5ct.conf")
+        kv_txt = _read_text_quiet(cfg_home / "Kvantum" / "kvantum.kvconfig")
         if has_explicit_lume_marker(qte_scheme):
             return "awaiting_consent", "legacy_lume"
         for ver_dir in ("qt6ct", "qt5ct"):
             ch_txt = _read_text_quiet(cfg_home / ver_dir / "colors" / "Chameleon.colors")
             if has_explicit_lume_marker(ch_txt):
                 return "awaiting_consent", "legacy_lume"
-        if "ColorScheme=Lume" in kde_txt or "Chameleon.colors" in qt6_txt or "Chameleon.colors" in qt5_txt:
+        if "ColorScheme=Lume" in kde_txt or "Chameleon.colors" in qt6_txt or "Chameleon.colors" in qt5_txt or "theme=chameleon" in kv_txt:
             return ("awaiting_consent", "legacy_lume") if _prior_sync_ok("qt") else ("ambiguous", "ambiguous")
-        if kde_txt or qt6_txt or qt5_txt:
+        if kde_txt or qt6_txt or qt5_txt or kv_txt:
             return "third_party", "external"
         return "fresh", "none"
 

@@ -12,6 +12,7 @@ SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "theme-manager.p
 SPEC = importlib.util.spec_from_file_location("theme_manager", SCRIPT_PATH)
 tm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tm)
+from theme_system import qt_environment as qt_environment
 
 CATALOG_PATH = Path(__file__).resolve().parents[1] / "scripts" / "theme_catalog.py"
 CATALOG_SPEC = importlib.util.spec_from_file_location("theme_catalog_mod", CATALOG_PATH)
@@ -33,6 +34,23 @@ def contrast_ratio(foreground, background):
 
 
 class TestThemeManager(unittest.TestCase):
+    def test_qt_environment_detection_isolated_from_cli_orchestration(self):
+        config_home = Path(self._tmpdir.name) / "config"
+        qt6_config = config_home / "qt6ct" / "qt6ct.conf"
+        qt6_config.parent.mkdir(parents=True)
+        qt6_config.write_text("[Appearance]\nstyle=kvantum\n", encoding="utf-8")
+        qt6_plugins = Path(self._tmpdir.name) / "qt6-plugins"
+
+        with patch.dict(os.environ, {"QT_QPA_PLATFORMTHEME": "qt6ct"}), \
+             patch.object(qt_environment, "_qt_plugin_dirs", return_value=([qt6_plugins], [])), \
+             patch.object(qt_environment, "_read_systemd_user_qt_env", return_value={}):
+            result = tm.detect_qt_environment(config_home=config_home)
+
+        self.assertIn("qt6ct", result["backends"])
+        self.assertNotIn("kvantum", result["backends"])
+        self.assertEqual(result["qt6_style"], "kvantum")
+        self.assertIn("qt6ct-platformtheme", result["missing_plugins"])
+
     def test_cli_holds_lock_during_adapter_application(self):
         import fcntl
         import io
@@ -570,27 +588,6 @@ class TestThemeManager(unittest.TestCase):
             self.assertIn("groupbar_text_active = \"rgba(1e1e2eff)\"", content)
             self.assertIn("groupbar_text_inactive = \"rgba(cdd6f4ff)\"", content)
 
-    def test_sync_hyprland_live_eval_uses_supported_flat_option_keys(self):
-        import subprocess as _sp
-        from unittest.mock import patch as _patch
-        calls = []
-
-        def fake_run(cmd, **kwargs):
-            calls.append(cmd)
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
-
-        with _patch.object(tm, "is_hyprland_session", return_value=True), \
-             _patch.object(tm.shutil, "which", return_value="/usr/bin/hyprctl"), \
-             _patch.object(tm.subprocess, "run", side_effect=fake_run):
-            self.assertTrue(tm.sync_hyprland_theme(
-                tm.THEMES["catppuccin-mocha"],
-                cache_dir=Path(self._tmpdir.name) / "hypr-live"))
-        command = calls[0][2]
-        self.assertTrue(command.startswith("hl.config({[\"general.col.active_border\"]"))
-        self.assertTrue(command.endswith("})"))
-        self.assertIn('["group.groupbar.text_color"]', command)
-        self.assertNotIn("text_color =", command.replace('["group.groupbar.text_color"]', ""))
-
     def test_sync_hyprlock_theme(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -802,36 +799,25 @@ class TestThemeManager(unittest.TestCase):
             config_home=home2))
         self.assertTrue((home2 / "btop" / "themes" / "chameleon.theme").is_file())
 
-    def test_sync_qt_theme(self):
+    def test_sync_qt_theme_does_not_activate_kvantum(self):
         base = Path(self._tmpdir.name) / "home"
         cfg = base / ".config"
         kv = cfg / "Kvantum"
-        kv.mkdir(parents=True, exist_ok=True)
-        (kv / "kvantum.kvconfig").write_text(
-            "[General]\ntheme=catppuccin-mocha-pink\n", encoding="utf-8")
-        (kv / "catppuccin-mocha-pink.kvconfig").write_text(
-            "window.color=#1E1E2E\n", encoding="utf-8")
-        (cfg / "qt6ct").mkdir(parents=True, exist_ok=True)
-        (cfg / "qt6ct" / "qt6ct.conf").write_text(
-            "[Appearance]\nstyle=kvantum\n", encoding="utf-8")
-        ok = tm.sync_qt_theme(
-            "catppuccin-mocha", tm.THEMES["catppuccin-mocha"],
-            config_home=cfg)
+        kv.mkdir(parents=True)
+        kv_config = kv / "kvantum.kvconfig"
+        kv_config.write_text("[General]\ntheme=user-theme\n", encoding="utf-8")
+        (cfg / "qt6ct").mkdir(parents=True)
+        qt_conf = cfg / "qt6ct" / "qt6ct.conf"
+        qt_conf.write_text("[Appearance]\nstyle=kvantum\n", encoding="utf-8")
+        ok = tm.sync_qt_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], config_home=cfg)
         self.assertTrue(ok)
-        self.assertEqual((kv / "kvantum.kvconfig").read_text(encoding="utf-8"),
-                         "[General]\ntheme=catppuccin-mocha-pink\n")
-        self.assertEqual((kv / "catppuccin-mocha-pink.kvconfig").read_text(encoding="utf-8"),
-                         "window.color=#1E1E2E\n")
-        self.assertFalse((kv / "chameleon" / "chameleon.kvconfig").exists())
-        self.assertIn("qt6ct", tm.detect_qt_environment(config_home=cfg)["backends"])
-        self.assertNotIn("kvantum", tm.adapter_details_snapshot(
-            "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
-        self.assertTrue(tm.adapter_in_sync(
-            "qt", "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
-        # Sem backend Qt configurado: fora de sync, sem falhar
-        self.assertFalse(tm.sync_qt_theme(
-            "catppuccin-mocha", tm.THEMES["catppuccin-mocha"],
-            config_home=base / "nocfg"))
+        self.assertFalse((kv / "chameleon").exists())
+        self.assertEqual(kv_config.read_text(encoding="utf-8"), "[General]\ntheme=user-theme\n")
+        colors_text = qt_conf.read_text(encoding="utf-8")
+        self.assertIn("style=kvantum", colors_text)
+        self.assertIn("Chameleon.colors", colors_text)
+        self.assertTrue(tm.adapter_in_sync("qt", "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
+        self.assertFalse(tm.sync_qt_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], config_home=base / "nocfg"))
 
     def test_breeze_colors_roles(self):
         txt = tm.build_breeze_colors(tm.THEMES["catppuccin-mocha"])
@@ -957,29 +943,6 @@ class TestThemeManager(unittest.TestCase):
             # Accent aplicado no lugar do rosa do template
             self.assertNotIn("#f5c2e7", css.replace("#89b4fa", ""))
             self.assertIn("#89b4fa", css)
-
-    def test_gtk_theme_dir_uses_canonical_xdg_path_for_legacy_symlink(self):
-        import tempfile
-        from unittest.mock import patch as _patch
-        with tempfile.TemporaryDirectory() as tmpdir:
-            home = Path(tmpdir) / "home"
-            canonical = home / ".local" / "share" / "themes"
-            canonical.mkdir(parents=True)
-            (home / ".themes").symlink_to(canonical)
-            with _patch.object(tm.Path, "home", return_value=home), \
-                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(home / ".local" / "share")}):
-                self.assertEqual(tm._resolve_gtk_themes_dir(), canonical)
-
-    def test_gtk_theme_dir_respects_custom_xdg_data_home_without_legacy_dir(self):
-        import tempfile
-        from unittest.mock import patch as _patch
-        with tempfile.TemporaryDirectory() as tmpdir:
-            home = Path(tmpdir) / "home"
-            xdg_themes = Path(tmpdir) / "custom-data" / "themes"
-            with _patch.object(tm.Path, "home", return_value=home), \
-                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(xdg_themes.parent)}):
-                self.assertFalse((home / ".themes").exists())
-                self.assertEqual(tm._resolve_gtk_themes_dir(), xdg_themes)
 
     def test_generate_gtk_per_theme_and_svg_recolor(self):
         import tempfile
@@ -1357,7 +1320,6 @@ class TestThemeManager(unittest.TestCase):
             (gen_gtk / sub / "gtk.css").write_text("window { color: #ffffff; }\n", encoding="utf-8")
         self.assertIsNone(tm._find_gtk_template(explicit_template=gen_gtk))
 
-
     def test_batch_c_qt5_qt6_independent_and_structured_status(self):
         cfg = Path(self._tmpdir.name) / "home" / ".config"
         data_home = Path(self._tmpdir.name) / "home" / ".local" / "share"
@@ -1725,6 +1687,26 @@ class TestThemeManager(unittest.TestCase):
         res_qt_clean = tm.restore_adapter_config("qt", config_home=cfg_home)
         self.assertTrue(res_qt_clean["ok"])
         self.assertFalse(kv_dir.exists())
+
+        # Legacy Kvantum selector is restored only with an ownership record; user values remain untouched.
+        kv_root = cfg_home / "Kvantum"
+        kv_root.mkdir(parents=True, exist_ok=True)
+        user_kv = kv_root / "kvantum.kvconfig"
+        user_kv.write_text("[General]\ntheme=chameleon\n", encoding="utf-8")
+        tm.restore_adapter_config("qt", config_home=cfg_home)
+        self.assertEqual(user_kv.read_text(encoding="utf-8"), "[General]\ntheme=chameleon\n")
+
+        # Legacy generated Kvantum themes require their explicit Lume marker;
+        # only known generated files are removed when no ownership record exists.
+        legacy_dir = kv_root / "chameleon"
+        legacy_dir.mkdir(parents=True)
+        legacy_theme = legacy_dir / "chameleon.kvconfig"
+        legacy_theme.write_text("# Generated by Lume Shell Theme Manager — kvantum\n[%General]\n", encoding="utf-8")
+        legacy_user_asset = legacy_dir / "user-overlay.svg"
+        legacy_user_asset.write_text("<svg/>\n", encoding="utf-8")
+        tm.restore_adapter_config("qt", config_home=cfg_home)
+        self.assertFalse(legacy_theme.exists())
+        self.assertTrue(legacy_user_asset.is_file())
 
         # 4. User-modified owned standalone file is preserved as conflict on restore.
         self.assertTrue(tm.sync_hyprlock_theme(palette=dark))

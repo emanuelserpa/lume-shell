@@ -121,6 +121,16 @@ from theme_system.preferences import (
     load_adapter_preferences_report,
     save_adapter_preferences_file,
 )
+from theme_system.qt_environment import (
+    _qt_plugin_dirs,
+    _read_ini_appearance_value,
+    _read_systemd_user_qt_env,
+    detect_qt_environment,
+)
+from theme_system.qt_adapters import (
+    sync_kdeglobals as _sync_kdeglobals_impl,
+    sync_qtct_config as _sync_qtct_config,
+)
 
 STATE_DIR = state_dir()
 STATE_FILE = STATE_DIR / "theme.json"
@@ -1182,7 +1192,7 @@ def restore_adapter_config(
             "theme",
             r"^[ \t]*theme[ \t]*=[ \t]*(.+?)[ \t]*$",
             lambda v: f"theme={v}",
-            lambda v: v == "chameleon",
+            lambda v: False,
             restored,
             preserved,
             conflicts,
@@ -1589,7 +1599,6 @@ def verify_adapter(
                 return _verify_qtct("qt6ct")
             if name == "qtengine":
                 return _verify_qtengine()
-
             qtengine_conf = cfg_home / "qtengine" / "config.json"
             if qtengine_conf.is_file():
                 if not _verify_qtengine():
@@ -2224,20 +2233,24 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
         warnings: list[str] = []
         reload_step = "unverified"
         if is_hyprland_session() and shutil.which("hyprctl"):
-            eval_cmd = "hl.config({" + ", ".join((
-                f'["general.col.active_border"] = {{ colors = {{ "{active_border}" }}, angle = 45 }}',
-                f'["general.col.inactive_border"] = "{inactive_border}"',
-                f'["group.col.border_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
-                f'["group.col.border_inactive"] = "{group_border_inactive}"',
-                f'["group.col.border_locked_active"] = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}',
-                f'["group.col.border_locked_inactive"] = "{group_border_inactive}"',
-                f'["group.groupbar.col.active"] = "{groupbar_active}"',
-                f'["group.groupbar.col.inactive"] = "{groupbar_inactive}"',
-                f'["group.groupbar.col.locked_active"] = "{groupbar_active}"',
-                f'["group.groupbar.col.locked_inactive"] = "{groupbar_inactive}"',
-                f'["group.groupbar.text_color"] = "{groupbar_text_active}"',
-                f'["group.groupbar.text_color_inactive"] = "{groupbar_text_inactive}"',
-            )) + "})"
+            eval_cmd = (
+                f'hl.config({{ general = {{ col = {{ '
+                f'active_border = {{ colors = {{ "{active_border}" }}, angle = 45 }}, '
+                f'inactive_border = "{inactive_border}" '
+                f'}} }}, group = {{ col = {{ '
+                f'border_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
+                f'border_inactive = "{group_border_inactive}", '
+                f'border_locked_active = {{ colors = {{ "{group_border_active}" }}, angle = 45 }}, '
+                f'border_locked_inactive = "{group_border_inactive}" '
+                f'}}, groupbar = {{ col = {{ '
+                f'active = "{groupbar_active}", '
+                f'inactive = "{groupbar_inactive}", '
+                f'locked_active = "{groupbar_active}", '
+                f'locked_inactive = "{groupbar_inactive}" '
+                f'}}, text_color = "{groupbar_text_active}", '
+                f'text_color_inactive = "{groupbar_text_inactive}" '
+                f'}} }} }} }})'
+            )
             try:
                 res = subprocess.run(
                     ["hyprctl", "eval", eval_cmd],
@@ -2248,8 +2261,7 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
                 if res.returncode == 0:
                     reload_step = "reload_requested"
                 else:
-                    error = (res.stderr or res.stdout or "sem detalhes").strip()
-                    warnings.append(f"hyprctl eval retornou erro ao atualizar sessão ao vivo: {error}")
+                    warnings.append("hyprctl eval retornou erro ao atualizar sessão ao vivo.")
             except Exception as exc:
                 warnings.append(f"Falha ao executar hyprctl eval: {exc}")
 
@@ -2556,22 +2568,11 @@ def _resolve_gtk_themes_dir(themes_dir: Path | None = None) -> Path:
         return GTK_THEMES_DIR
     home = Path.home()
     legacy = home / ".themes"
-    xdg_data_home = os.environ.get("XDG_DATA_HOME")
-    xdg_data = Path(xdg_data_home) if xdg_data_home else home / ".local" / "share"
-    xdg_themes = xdg_data / "themes"
-    # Some installations keep the legacy ~/.themes name as a symlink to the
-    # XDG theme directory. Write through the canonical XDG path so our
-    # symlink-safety checks still protect unexpected destinations.
-    if legacy.is_symlink():
-        try:
-            if legacy.resolve() == xdg_themes.resolve():
-                return xdg_themes
-        except OSError:
-            pass
     if legacy.exists():
         return legacy
-    if xdg_data_home:
-        return xdg_themes
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        return Path(xdg_data) / "themes"
     return legacy
 
 
@@ -3165,387 +3166,83 @@ def _set_btop_theme(theme_name: str, config_home: Path | None = None) -> bool:
         return False
 
 
-def _qt_plugin_dirs() -> tuple[list[Path], list[Path]]:
-    """Return existing system Qt6 and Qt5 plugin root directories."""
-    qt6_dirs = [p for p in (Path("/usr/lib/qt6/plugins"), Path("/usr/lib64/qt6/plugins")) if p.is_dir()]
-    qt5_dirs = [p for p in (Path("/usr/lib/qt/plugins"), Path("/usr/lib/qt5/plugins"), Path("/usr/lib64/qt5/plugins")) if p.is_dir()]
-    return qt6_dirs, qt5_dirs
-
-
-def _read_systemd_user_qt_env() -> dict[str, str]:
-    env_vars = {}
-    if not shutil.which("systemctl"):
-        return env_vars
-    try:
-        res = subprocess.run(
-            ["systemctl", "--user", "show-environment"],
-            capture_output=True, text=True, timeout=1,
-        )
-        if res.returncode == 0:
-            for line in res.stdout.splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    if k in ("QT_QPA_PLATFORMTHEME", "QT_STYLE_OVERRIDE", "XDG_CURRENT_DESKTOP"):
-                        env_vars[k] = v
-    except Exception:
-        pass
-    return env_vars
-
-
-def _read_ini_appearance_value(conf_path: Path, key: str) -> str:
-    text = _read_text_safe(conf_path)
-    m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.+?)\s*$", text, flags=re.MULTILINE)
-    return m.group(1).strip() if m else ""
-
-
-def detect_qt_environment(config_home: Path | None = None) -> dict:
-    """Inspect active Qt5/Qt6 backends, process/systemd env vars, and plugin availability."""
-    base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    shell_env = {
-        k: os.environ.get(k, "")
-        for k in ("QT_QPA_PLATFORMTHEME", "QT_STYLE_OVERRIDE", "XDG_CURRENT_DESKTOP")
-        if os.environ.get(k)
-    }
-    systemd_env = _read_systemd_user_qt_env()
-    qt6_conf = base / "qt6ct" / "qt6ct.conf"
-    qt5_conf = base / "qt5ct" / "qt5ct.conf"
-    qtengine_conf = base / "qtengine" / "config.json"
-    kde_conf = base / "kdeglobals"
-
-    backends: list[str] = []
-    if qtengine_conf.is_file():
-        backends.append("qtengine")
-    if qt6_conf.is_file():
-        backends.append("qt6ct")
-    if qt5_conf.is_file():
-        backends.append("qt5ct")
-    if kde_conf.is_file():
-        backends.append("kdeglobals")
-
-    qt6_dirs, qt5_dirs = _qt_plugin_dirs()
-    missing_plugins: list[str] = []
-    platform_theme = shell_env.get("QT_QPA_PLATFORMTHEME") or systemd_env.get("QT_QPA_PLATFORMTHEME", "")
-    if platform_theme:
-        lower_pt = platform_theme.lower()
-        if "qt6ct" in lower_pt and qt6_dirs:
-            if not any((d / "platformthemes" / "libqt6ct.so").is_file() for d in qt6_dirs):
-                missing_plugins.append("qt6ct-platformtheme")
-        if "qt5ct" in lower_pt and qt5_dirs:
-            if not any((d / "platformthemes" / "libqt5ct.so").is_file() for d in qt5_dirs):
-                missing_plugins.append("qt5ct-platformtheme")
-
-    for ver_name, conf_file, roots in (("qt6ct", qt6_conf, qt6_dirs), ("qt5ct", qt5_conf, qt5_dirs)):
-        style = _read_ini_appearance_value(conf_file, "style").lower()
-        if style == "breeze" and roots:
-            has_breeze = any((d / "styles" / name).is_file() for d in roots for name in ("breeze6.so", "breeze5.so", "breeze.so"))
-            if not has_breeze:
-                missing_plugins.append(f"{ver_name}:breeze")
-
-    return {
-        "shell_env": shell_env,
-        "systemd_env": systemd_env,
-        "backends": backends,
-        "qt6_style": _read_ini_appearance_value(qt6_conf, "style"),
-        "qt5_style": _read_ini_appearance_value(qt5_conf, "style"),
-        "missing_plugins": missing_plugins,
-    }
-
-
-def _sync_qtct_conf(conf_path: Path, colors_file: Path, scheme_text: str) -> bool:
-    """Write qt5ct/qt6ct palette file and select it without overwriting the user's style=."""
-    if not conf_path.is_file():
-        return False
-    safe_conf, _ = check_safe_destination(conf_path, allow_missing=False)
-    allowed_scheme, orig_scheme_existed, _ = check_standalone_write_permission(
-        STATE_DIR, "qt", colors_file
-    )
-    if not safe_conf or not allowed_scheme:
-        return False
-    try:
-        atomic_write_text(colors_file, scheme_text, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "qt",
-            colors_file,
-            operation="create_file",
-            original_existed=orig_scheme_existed,
-            content_hash=sha256_text(scheme_text),
-        )
-
-        text = conf_path.read_text(encoding="utf-8")
-        m_csp = re.search(r"^[ \t]*color_scheme_path=(.+)$", text, flags=re.MULTILINE)
-        m_cp = re.search(r"^[ \t]*custom_palette=(.+)$", text, flags=re.MULTILINE)
-        prev_csp = m_csp.group(1).strip() if m_csp else None
-        prev_cp = m_cp.group(1).strip() if m_cp else None
-
-        if m_csp:
-            text = re.sub(
-                r"^[ \t]*color_scheme_path=.*$",
-                f"color_scheme_path={colors_file}",
-                text, flags=re.MULTILINE, count=1,
-            )
-        else:
-            text = text.rstrip() + f"\ncolor_scheme_path={colors_file}\n"
-        if m_cp:
-            text = re.sub(r"^[ \t]*custom_palette=.*$", "custom_palette=true", text, flags=re.MULTILINE, count=1)
-        else:
-            text = text.rstrip() + "\ncustom_palette=true\n"
-        atomic_write_text(conf_path, text, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "qt",
-            conf_path,
-            operation="modify_keys",
-            original_existed=True,
-            original_values={"color_scheme_path": prev_csp, "custom_palette": prev_cp},
-            applied_values={"color_scheme_path": str(colors_file), "custom_palette": "true"},
-            managed_keys=["color_scheme_path", "custom_palette"],
-        )
-        return True
-    except OSError:
-        return False
+def generate_qt_chameleon_theme(palette: dict | None = None, config_home: Path | None = None) -> None:
+    """Generate independent qt5ct/qt6ct color schemes without changing the selected style."""
+    p = palette or get_chameleon_palette(read_current_theme_id())
+    tid = str(p.get("id", "")).strip().lower()
+    base = Path(config_home) if config_home is not None else Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    scheme_text = _build_qt_scheme_text(p, tid)
+    for ver in ("qt6ct", "qt5ct"):
+        conf_path = base / ver / f"{ver}.conf"
+        if conf_path.is_file():
+            _sync_qtct_config(conf_path, base / ver / "colors" / "Chameleon.colors", scheme_text, state_dir=STATE_DIR)
 
 
 def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                   config_home: Path | None = None,
                   data_home: Path | None = None) -> bool:
-    """Synchronize Qt5/Qt6 color schemes, qtengine, and KDE colors."""
+    """Synchronize configured qt5ct/qt6ct, qtengine, and KDE color settings."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
-    base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    data = Path(data_home) if data_home is not None else Path(
-        os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-
+    base = Path(config_home) if config_home is not None else Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    data = Path(data_home) if data_home is not None else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
     env_info = detect_qt_environment(config_home=base)
     qtengine_conf = base / "qtengine" / "config.json"
     kdeglobals_path = base / "kdeglobals"
-    qt6_conf = base / "qt6ct" / "qt6ct.conf"
-    qt5_conf = base / "qt5ct" / "qt5ct.conf"
-    qtengine_ok = False
-    qt5_ok = False
-    qt6_ok = False
-    kde_ok = False
+    qt6_conf, qt5_conf = base / "qt6ct" / "qt6ct.conf", base / "qt5ct" / "qt5ct.conf"
+    has_targets = qtengine_conf.is_file() or kdeglobals_path.is_file() or qt6_conf.is_file() or qt5_conf.is_file()
+    qtengine_ok = bool(qtengine_conf.is_file() and active and _sync_qtengine_config(tid, active, base, qtengine_conf))
+    kde_ok = bool(has_targets and active and _sync_kdeglobals_impl(tid, active, kdeglobals_path, state_dir=STATE_DIR))
     warnings: list[str] = []
-
+    if not has_targets:
+        details = make_adapter_status("qt", available=False, status="available_unconfigured",
+            steps={"generate": "skipped", "configure": "skipped", "verify": "skipped", "reload": "unverified"},
+            warnings=["Nenhum backend qt5ct, qt6ct, qtengine ou kdeglobals encontrado."], metadata={"environment": env_info})
+        record_adapter("qt", False, tid, details=details)
+        return False
     if active:
-        if qtengine_conf.is_file():
-            qtengine_ok = _sync_qtengine_config(tid, active, base, qtengine_conf)
-        if qt6_conf.is_file() or qt5_conf.is_file():
-            scheme_text = _build_qt_scheme_text(active, tid)
-            for ver, conf in (("qt6ct", qt6_conf), ("qt5ct", qt5_conf)):
-                if conf.is_file():
-                    _sync_qtct_conf(conf, base / ver / "colors" / "Chameleon.colors", scheme_text)
-        if kdeglobals_path.is_file():
-            kde_ok = _sync_kdeglobals(tid, active, kdeglobals_path)
-        if qtengine_conf.is_file() or qt6_conf.is_file() or qt5_conf.is_file() or kdeglobals_path.is_file():
-            scheme_text = _build_qt_scheme_text(active, tid)
-            colors_path = data / "color-schemes" / "Lume.colors"
-            allowed, original_existed, error = check_standalone_write_permission(
-                STATE_DIR, "qt", colors_path
-            )
-            if allowed:
-                try:
-                    atomic_write_text(colors_path, scheme_text, reject_symlink=True)
-                    save_ownership_record(
-                        STATE_DIR, "qt", colors_path,
-                        operation="create_file", original_existed=original_existed,
-                        content_hash=sha256_text(scheme_text),
-                    )
-                except OSError as exc:
-                    warnings.append(f"Falha ao escrever '{colors_path}': {exc}")
-            elif error:
-                warnings.append(error)
-
-    qt5_present = qt5_conf.is_file()
-    qt6_present = qt6_conf.is_file()
-    if qt5_present:
-        qt5_ok = verify_adapter("qt5", tid, active, config_home=base)
-    if qt6_present:
-        qt6_ok = verify_adapter("qt6", tid, active, config_home=base)
+        generate_qt_chameleon_theme(active, base)
+        scheme = _build_qt_scheme_text(active, tid)
+        color_scheme = data / "color-schemes" / "Lume.colors"
+        allowed, original_exists, error = check_standalone_write_permission(STATE_DIR, "qt", color_scheme)
+        if allowed:
+            try:
+                atomic_write_text(color_scheme, scheme, reject_symlink=True)
+                save_ownership_record(STATE_DIR, "qt", color_scheme, operation="create_file", original_existed=original_exists, content_hash=sha256_text(scheme))
+            except OSError as exc:
+                warnings.append(f"Falha ao escrever '{color_scheme}': {exc}")
+        elif error:
+            warnings.append(error)
+    qt6_present, qt5_present = qt6_conf.is_file(), qt5_conf.is_file()
+    qt6_ok = verify_adapter("qt6", tid, active, config_home=base) if qt6_present and active else False
+    qt5_ok = verify_adapter("qt5", tid, active, config_home=base) if qt5_present and active else False
     if env_info["missing_plugins"]:
-        warnings.append("Plugins de estilo Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
+        warnings.append("Plugins Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
     warnings.append("Aplicativos Qt já abertos podem exigir reinício para adotar o esquema atualizado.")
-
-    for sub_name, present, synced in (
-        ("qt6", qt6_present, qt6_ok),
-        ("qt5", qt5_present, qt5_ok),
-        ("qtengine", qtengine_conf.is_file(), qtengine_ok),
-    ):
-        sub_status = "available_unconfigured" if not present else (
-            "failed" if not synced else (
-                "dependency_missing" if any(sub_name in missing for missing in env_info["missing_plugins"])
-                else "restart_required"
-            )
-        )
-        record_adapter(sub_name, synced, tid, active if synced else None, details=make_adapter_status(
-            sub_name,
-            available=present,
-            status=sub_status,
-            steps={
-                "generate": "success" if synced else ("skipped" if not present else "failed"),
-                "configure": "success" if synced else ("skipped" if not present else "failed"),
-                "verify": "success" if (present and verify_adapter(sub_name, tid, active, config_home=base)) else ("skipped" if not present else "failed"),
-                "reload": "restart_required" if synced else "unverified",
-            },
-            warnings=[warning for warning in warnings if "Qt" in warning or sub_name in warning],
-        ))
-
-    configured = [synced for present, synced in (
-        (qtengine_conf.is_file(), qtengine_ok),
-        (qt6_present, qt6_ok),
-        (qt5_present, qt5_ok),
-    ) if present]
+    configured = []
+    for name, present, ok in (("qt6", qt6_present, qt6_ok), ("qt5", qt5_present, qt5_ok), ("qtengine", qtengine_conf.is_file(), qtengine_ok)):
+        if present:
+            configured.append(ok)
+        status = "failed" if present and not ok else ("restart_required" if ok else "available_unconfigured")
+        sub = make_adapter_status(name, available=present, status=status,
+            steps={"generate": "success" if ok else ("skipped" if not present else "failed"),
+                   "configure": "success" if ok else ("skipped" if not present else "failed"),
+                   "verify": "success" if ok else ("skipped" if not present else "failed"),
+                   "reload": "restart_required" if ok else "unverified"}, warnings=warnings)
+        record_adapter(name, ok, tid, active if ok else None, details=sub)
     ok = bool(kde_ok or any(configured))
-    if not (qtengine_conf.is_file() or qt6_present or qt5_present or kdeglobals_path.is_file()):
-        status = "available_unconfigured"
-        error = None
-        warnings = ["Nenhum backend Qt (qt6ct, qt5ct, qtengine ou kdeglobals) encontrado."]
-    elif configured and not all(configured):
-        status = "partial"
-        error = None
-    elif ok:
-        status = "dependency_missing" if env_info["missing_plugins"] else "restart_required"
-        error = None
-    else:
-        status = "failed"
-        error = "Falha ao sincronizar backends Qt configurados."
-
-    record_adapter("qt", ok, tid, active if ok else None, details=make_adapter_status(
-        "qt",
-        available=bool(qtengine_conf.is_file() or qt6_present or qt5_present or kdeglobals_path.is_file()),
-        status=status,
-        steps={
-            "generate": "success" if ok else "failed",
-            "configure": "success" if ok else "failed",
-            "verify": "success" if verify_adapter("qt", tid, active, config_home=base) else "failed",
-            "reload": "restart_required" if ok else "unverified",
-        },
-        warnings=warnings,
-        error=error,
-        metadata={
-            "environment": env_info,
-            "targets": {
-                "qt6": "restart_required" if qt6_ok else ("available_unconfigured" if not qt6_present else "failed"),
-                "qt5": "restart_required" if qt5_ok else ("available_unconfigured" if not qt5_present else "failed"),
-                "qtengine": "restart_required" if qtengine_ok else ("available_unconfigured" if not qtengine_conf.is_file() else "failed"),
-            },
-        },
-    ))
+    status = "partial" if configured and not all(configured) else ("restart_required" if ok else "failed")
+    details = make_adapter_status("qt", available=True, status=status,
+        steps={"generate": "success" if ok else "failed", "configure": "success" if ok else "failed",
+               "verify": "success" if verify_adapter("qt", tid, active, config_home=base) else "failed",
+               "reload": "restart_required" if ok else "unverified"}, warnings=warnings,
+        error=None if ok else "Falha ao sincronizar backends Qt configurados.",
+        metadata={"environment": env_info, "targets": {"qt6": "restart_required" if qt6_ok else ("available_unconfigured" if not qt6_present else "failed"),
+                  "qt5": "restart_required" if qt5_ok else ("available_unconfigured" if not qt5_present else "failed"),
+                  "qtengine": "restart_required" if qtengine_ok else ("available_unconfigured" if not qtengine_conf.is_file() else "failed")}})
+    record_adapter("qt", ok, tid, active if ok else None, details=details)
     return ok
-
-
-def _merge_kdeglobals(existing_text: str, updates: list[tuple[str, dict[str, str]]],
-                      replace_sections: set[str]) -> str:
-    """Update managed sections in kdeglobals while preserving unrelated user sections."""
-    updates_map = dict(updates)
-    parsed: list[tuple[str | None, list[str]]] = []
-    current_sec: str | None = None
-    current_lines: list[str] = []
-
-    for line in existing_text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if current_sec is not None or current_lines:
-                parsed.append((current_sec, current_lines))
-            current_sec = stripped[1:-1]
-            current_lines = []
-        else:
-            current_lines.append(line)
-    if current_sec is not None or current_lines:
-        parsed.append((current_sec, current_lines))
-
-    seen: set[str] = set()
-    out: list[str] = []
-    for sec, lines in parsed:
-        if sec is None:
-            out.extend(lines)
-            continue
-        if sec not in updates_map:
-            out.append(f"[{sec}]\n")
-            out.extend(lines)
-            if lines and not lines[-1].endswith("\n"):
-                out.append("\n")
-            continue
-        seen.add(sec)
-        entries = updates_map[sec]
-        if sec in replace_sections:
-            out.append(f"[{sec}]\n")
-            for k, v in entries.items():
-                out.append(f"{k}={v}\n")
-            out.append("\n")
-            continue
-        kept: list[str] = []
-        for raw_line in lines:
-            s = raw_line.strip()
-            if "=" in s and not s.startswith("#") and not s.startswith(";"):
-                key = s.split("=", 1)[0].strip()
-                if key in entries:
-                    continue
-            if s or kept:
-                kept.append(raw_line)
-        while kept and not kept[-1].strip():
-            kept.pop()
-        out.append(f"[{sec}]\n")
-        out.extend(kept)
-        for k, v in entries.items():
-            out.append(f"{k}={v}\n")
-        out.append("\n")
-
-    for sec, entries in updates:
-        if sec in seen:
-            continue
-        if out and not out[-1].endswith("\n\n") and out[-1].endswith("\n"):
-            if len(out) > 0 and out[-1] != "\n":
-                out.append("\n")
-        out.append(f"[{sec}]\n")
-        for k, v in entries.items():
-            out.append(f"{k}={v}\n")
-        out.append("\n")
-
-    return "".join(out).rstrip() + "\n"
-
-
-def _sync_kdeglobals(tid: str, palette: dict, kdeglobals_path: Path) -> bool:
-    blocks = _kde_scheme_blocks(palette, tid)
-    if not blocks:
-        return False
-    safe, _ = check_safe_destination(kdeglobals_path, allow_missing=True)
-    if not safe:
-        return False
-    is_light = str(palette.get("category", "")).lower() == "light"
-    icon_theme = "breeze" if is_light else "breeze-dark"
-    updates: list[tuple[str, dict[str, str]]] = [
-        ("Icons", {"Theme": icon_theme}),
-        ("General", {"ColorScheme": "Lume"}),
-        ("KDE", {"contrast": "0"}),
-        *blocks,
-    ]
-    replace_sections = {sec for sec, _ in blocks}
-    try:
-        orig_existed = kdeglobals_path.is_file()
-        existing = _read_text_safe(kdeglobals_path)
-        orig_values = {
-            "General.ColorScheme": _read_ini_key_raw(existing, "General", "ColorScheme"),
-            "Icons.Theme": _read_ini_key_raw(existing, "Icons", "Theme"),
-        }
-        rendered = _merge_kdeglobals(existing, updates, replace_sections)
-        atomic_write_text(kdeglobals_path, rendered, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "qt",
-            kdeglobals_path,
-            operation="modify_keys",
-            original_existed=orig_existed,
-            original_values=orig_values,
-            applied_values={"General.ColorScheme": "Lume", "Icons.Theme": icon_theme},
-            managed_keys=["General.ColorScheme", "Icons.Theme", "KDE.contrast"],
-        )
-        return True
-    except Exception:
-        return False
 
 
 def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_conf: Path) -> bool:

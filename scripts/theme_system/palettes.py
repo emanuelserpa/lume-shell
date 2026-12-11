@@ -1,4 +1,4 @@
-"""Pure palette derivation, CSS/SVG recoloring, and KDE/Omarchy formatters."""
+"""Pure palette derivation, CSS/SVG/Kvantum template recoloring, and KDE/Omarchy formatters."""
 
 from __future__ import annotations
 
@@ -226,6 +226,20 @@ def libadwaita_recolor_css(theme_dict: dict | None) -> str:
 """
 
 
+def recolor_kvconfig_text(text: str, d: dict) -> str:
+    def sub8(m):
+        mapped = chameleon_for_template_hex("#" + m.group(1), d)
+        return (mapped + m.group(2)) if mapped else m.group(0)
+
+    text = re.sub(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})\b", sub8, text)
+
+    def sub6(m):
+        mapped = chameleon_for_template_hex(m.group(0), d)
+        return mapped if mapped else m.group(0)
+
+    return re.sub(r"#[0-9a-fA-F]{6}\b", sub6, text)
+
+
 def triplet(hex_str: str) -> str:
     r, g, b = hex_to_rgb(hex_str)
     return f"{r}, {g}, {b}"
@@ -295,6 +309,17 @@ def recolor_rgb_triplets(text: str, d: dict) -> str:
         return f"{r}, {g}, {b}"
 
     return re.sub(r"(\d{1,3}), (\d{1,3}), (\d{1,3})", sub, text)
+
+
+def flatten_kvantum_tabs(css: str) -> str:
+    def section(name: str, body: str) -> str:
+        lines = [line for line in body.splitlines() if not line.startswith("frame=")]
+        return f"[{name}]\n" + "\n".join(lines) + "\nframe=false\n"
+
+    def sub_tab(m):
+        return section("Tab", m.group(1))
+
+    return re.sub(r"\[Tab\]\n((?:[^\[]*\n)*?)(?=\[|\Z)", sub_tab, css, count=1)
 
 
 def mix_hex(hex_a: str, hex_b: str, weight_b: float) -> str:
