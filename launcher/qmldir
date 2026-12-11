@@ -1,4 +1,7 @@
 module qs.launcher
+AppearanceSettingsPanel 1.0 AppearanceSettingsPanel.qml
+WallpaperLocalPanel 1.0 WallpaperLocalPanel.qml
+WallpaperOnlinePanel 1.0 WallpaperOnlinePanel.qml
 AppCategorySidebar 1.0 AppCategorySidebar.qml
 BarLayoutSection 1.0 BarLayoutSection.qml
 AppsProvider 1.0 AppsProvider.qml

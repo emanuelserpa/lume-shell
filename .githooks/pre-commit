@@ -69,6 +69,7 @@ if [ "$RUN_QML_TESTS" = true ]; then
         [ -n "$cand" ] && [ -x "$cand" ] && { testrunner_bin="$cand"; break; }
     done
     if [ -n "$testrunner_bin" ] && [ -d "$REPO_ROOT/tests/qml" ]; then
-        QT_QPA_PLATFORM=offscreen "$testrunner_bin" -input "$REPO_ROOT/tests/qml" >/dev/null
+        QML2_IMPORT_PATH="$REPO_ROOT/tests/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}" \
+            QT_QPA_PLATFORM=offscreen "$testrunner_bin" -input "$REPO_ROOT/tests/qml" >/dev/null
     fi
 fi
