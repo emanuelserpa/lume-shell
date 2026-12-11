@@ -165,8 +165,8 @@ if [ -n "$SCOPE" ]; then
         bluetooth)
             python_tests=(tests.test_kdeconnect)
             qml_tests=()
-            coverage_gap="Bluetooth has no QML behavior tests; status/action helpers run through test_contracts and Rust unit tests, while QML receives static checks only."
-            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml)
+            coverage_gap="Standalone Bluetooth QML behavior tests run in full validation; this scoped check covers static QML, status/action contracts, and Rust core tests."
+            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml apps/lume-bluetooth/qml/MainWindow.qml apps/lume-bluetooth/qml/AdapterHeader.qml apps/lume-bluetooth/qml/DeviceDetailsDrawer.qml apps/lume-bluetooth/qml/DeviceSectionList.qml apps/lume-bluetooth/qml/PairingDialog.qml apps/lume-bluetooth/qml/SettingsDialog.qml tests/qml/tst_lume_bluetooth.qml)
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
@@ -186,7 +186,8 @@ if [ -n "$SCOPE" ]; then
     rust_out="$(mktemp)"
     if command -v cargo >/dev/null 2>&1; then
         if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_out" 2>&1 \
-            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_out" 2>&1; then
+            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_out" 2>&1 \
+            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_out" 2>&1; then
             export LUMESHELL_PREBUILT_SESSION=1
             export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
             record_ok "Rust build and regression tests"
@@ -730,7 +731,8 @@ export LUMESHELL_PREBUILT_SESSION=0
 if command -v cargo >/dev/null 2>&1; then
     rust_test_out="$(mktemp)"
     if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_test_out" 2>&1 \
-        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_test_out" 2>&1; then
+        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_test_out" 2>&1 \
+        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_test_out" 2>&1; then
         rust_passed="$(grep -Eo '[0-9]+ passed' "$rust_test_out" | awk '{s+=$1} END {print s+0}')"
         record_ok "Rust unit/integration tests (${rust_passed} passed)"
         export LUMESHELL_PREBUILT_SESSION=1

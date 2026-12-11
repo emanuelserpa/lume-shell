@@ -105,68 +105,7 @@ fn sort_bt_devices(list: &mut [BtDevice]) {
     });
 }
 
-pub(crate) fn is_address_like(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    if bytes.len() != 17 {
-        return false;
-    }
-    let sep = bytes[2];
-    if sep != b':' && sep != b'-' {
-        return false;
-    }
-    for (idx, &ch) in bytes.iter().enumerate() {
-        if idx % 3 == 2 {
-            if ch != sep {
-                return false;
-            }
-        } else if !ch.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    true
-}
-
-pub(crate) fn is_uuid_like(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    if bytes.len() == 32 {
-        return bytes.iter().all(|b| b.is_ascii_hexdigit());
-    }
-    if bytes.len() != 36 {
-        return false;
-    }
-    for (idx, &ch) in bytes.iter().enumerate() {
-        if matches!(idx, 8 | 13 | 18 | 23) {
-            if ch != b'-' {
-                return false;
-            }
-        } else if !ch.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    true
-}
-
-fn has_hex_prefix(s: &str) -> bool {
-    let mut rest = s.as_bytes();
-    let mut pairs = 0usize;
-    while rest.len() >= 3 && rest[0].is_ascii_hexdigit() && rest[1].is_ascii_hexdigit() {
-        if matches!(rest[2], b'-' | b'_' | b':') {
-            pairs += 1;
-            rest = &rest[3..];
-        } else {
-            break;
-        }
-    }
-    pairs >= 2
-}
-
-pub(crate) fn has_human_name(name: &str) -> bool {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    !is_address_like(trimmed) && !is_uuid_like(trimmed) && !has_hex_prefix(trimmed)
-}
+use lume_bluetooth_core::types::has_human_name;
 
 fn bt_error_json(err: &str) -> String {
     format!(
@@ -1087,6 +1026,88 @@ mod tests {
         assert!(json.contains(r#""tooltip":"Bluetooth: My Headphones • 85%""#), "{json}");
         assert!(json.contains(r#""discovered":[]"#), "{json}");
         assert!(json.contains(r#""paired_devices":[{"mac":"AA:BB:CC:DD:EE:02""#), "{json}");
+    }
+
+    #[test]
+    fn bluetooth_unpowered_and_multi_adapter_contracts() {
+        let mut objects = BTreeMap::new();
+        objects.insert(
+            "/org/bluez/hci0".to_string(),
+            dict(vec![(
+                "org.bluez.Adapter1",
+                dict(vec![
+                    ("Address", DbusVal::Str("14:5A:FC:18:15:D2".into())),
+                    ("Alias", DbusVal::Str("hci0".into())),
+                    ("Powered", DbusVal::Bool(false)),
+                ]),
+            )]),
+        );
+        objects.insert(
+            "/org/bluez/hci0/dev_1".to_string(),
+            dict(vec![(
+                "org.bluez.Device1",
+                dict(vec![
+                    ("Address", DbusVal::Str("AA:BB:CC:DD:EE:10".into())),
+                    ("Alias", DbusVal::Str("Mouse".into())),
+                    ("Adapter", DbusVal::Str("/org/bluez/hci0".into())),
+                    ("Paired", DbusVal::Bool(true)),
+                    ("Connected", DbusVal::Bool(true)),
+                ]),
+            )]),
+        );
+        let off_json = bluetooth_json_from_objects(&objects);
+        assert!(off_json.contains(r#""powered":false"#), "{off_json}");
+        assert!(off_json.contains(r#""connected_count":0"#), "{off_json}");
+        assert!(off_json.contains(r#""tooltip":"Bluetooth desligado""#), "{off_json}");
+
+        // Turn hci0 on, add 2 more connected devs + 1 device on secondary hci1 adapter.
+        objects.insert(
+            "/org/bluez/hci0".to_string(),
+            dict(vec![(
+                "org.bluez.Adapter1",
+                dict(vec![
+                    ("Address", DbusVal::Str("14:5A:FC:18:15:D2".into())),
+                    ("Alias", DbusVal::Str("hci0".into())),
+                    ("Powered", DbusVal::Bool(true)),
+                ]),
+            )]),
+        );
+        for (path, mac, alias) in [
+            ("/org/bluez/hci0/dev_2", "AA:BB:CC:DD:EE:11", "Alfa"),
+            ("/org/bluez/hci0/dev_3", "AA:BB:CC:DD:EE:12", "Beta"),
+        ] {
+            objects.insert(
+                path.to_string(),
+                dict(vec![(
+                    "org.bluez.Device1",
+                    dict(vec![
+                        ("Address", DbusVal::Str(mac.into())),
+                        ("Alias", DbusVal::Str(alias.into())),
+                        ("Adapter", DbusVal::Str("/org/bluez/hci0".into())),
+                        ("Paired", DbusVal::Bool(true)),
+                        ("Connected", DbusVal::Bool(true)),
+                    ]),
+                )]),
+            );
+        }
+        objects.insert(
+            "/org/bluez/hci1/dev_4".to_string(),
+            dict(vec![(
+                "org.bluez.Device1",
+                dict(vec![
+                    ("Address", DbusVal::Str("AA:BB:CC:DD:EE:99".into())),
+                    ("Alias", DbusVal::Str("OtherAdapterDev".into())),
+                    ("Adapter", DbusVal::Str("/org/bluez/hci1".into())),
+                    ("Paired", DbusVal::Bool(true)),
+                    ("Connected", DbusVal::Bool(true)),
+                ]),
+            )]),
+        );
+
+        let multi_json = bluetooth_json_from_objects(&objects);
+        assert!(multi_json.contains(r#""connected_count":3"#), "{multi_json}");
+        assert!(multi_json.contains(r#""tooltip":"Bluetooth: Alfa, Beta +1""#), "{multi_json}");
+        assert!(!multi_json.contains("OtherAdapterDev"), "{multi_json}");
     }
 
     #[test]

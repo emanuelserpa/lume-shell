@@ -1,0 +1,8 @@
+module apps.lume_bluetooth
+MainWindow 1.0 MainWindow.qml
+AdapterHeader 1.0 AdapterHeader.qml
+DeviceSectionList 1.0 DeviceSectionList.qml
+DeviceDetailsDrawer 1.0 DeviceDetailsDrawer.qml
+PairingDialog 1.0 PairingDialog.qml
+SettingsDialog 1.0 SettingsDialog.qml
+BluetoothLogic 1.0 BluetoothLogic.js
