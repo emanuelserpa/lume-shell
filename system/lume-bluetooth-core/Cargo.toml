@@ -1,0 +1,10 @@
+[package]
+name = "lume-bluetooth-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Desktop-independent BlueZ D-Bus core for Lume Bluetooth and Lume Shell"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

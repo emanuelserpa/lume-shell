@@ -12,7 +12,9 @@ QtObject {
         const categories = actionCatalog.configCategories().filter(item =>
             logic.normalize(item.title).includes(q) || logic.normalize(item.subtitle).includes(q))
         const actions = actionCatalog.allSettingsActions().filter(item =>
-            logic.normalize(item.title).includes(q) || logic.normalize(item.subtitle).includes(q))
+            logic.normalize(item.title).includes(q)
+            || logic.normalize(item.subtitle).includes(q)
+            || (item.aliases ?? []).some(alias => logic.normalize(alias).includes(q)))
         return resultModel.normalizeAll(categories.concat(actions), "commands", catalog)
     }
 }

@@ -225,9 +225,10 @@ QtObject {
         return [
             {
                 kind: "app_exec",
-                command: ["blueberry"],
-                title: "Dispositivos Bluetooth",
-                subtitle: "Abrir painel de pareamento e conexões Bluetooth",
+                command: ["lume-bluetooth"],
+                title: "Bluetooth Settings / Configurações Bluetooth",
+                subtitle: "Manage Bluetooth devices and connections / Gerenciar dispositivos e conexões Bluetooth",
+                aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan

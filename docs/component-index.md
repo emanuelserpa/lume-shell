@@ -46,6 +46,26 @@ PopupCard {
 
 ## Command and state interfaces
 
+### Bluetooth core and native window
+
+- Rust API: `lume_bluetooth_core::{BluetoothCore, LibdbusTransport,
+  CoreSnapshot}`. Keep BlueZ work off the UI thread; pass typed commands and
+  snapshots across the worker channel. A snapshot can be adapted to the
+  existing popup contract with `snapshot.to_legacy_popup_value()`.
+- Minimal backend setup: `let mut core = BluetoothCore::new(
+  LibdbusTransport::connect()?, AgentConfig::default());` then
+  `core.register_client("client-id")` and `core.init(now_ms)`.
+- Discovery: `core.start_discovery(client_id, adapter_path, now_ms,
+  Some(30_000))`; renew the lease while the UI is active and call
+  `core.stop_discovery(client_id, now_ms)` when it closes. It will not stop an
+  external session it did not start.
+- The `apps/lume-bluetooth` window consumes `current_palette.json`; use
+  `lume-bluetooth --mock` for hardware-free UI checks. It is activated from the
+  popup and Spotlight, with one process per user runtime directory.
+- `lumeshell-session bluetooth-discovery` is the popup's long-running discovery
+  owner. Let the Quickshell `Process` lifetime own it; do not add a direct
+  `bluetoothctl scan off` that could stop another client.
+
 | API | Use it for | Contract |
 | --- | --- | --- |
 | `CommandJson` | Bounded helper queries, polling and debounced searches; used by WeatherCard city lookup and UpdateState saved-result lookup. | `CommandJson { command: [helper, "search", query]; interval: 0; timeoutMs: 10000; autoStart: false }`; consume normalized `result`/`payload`; call `refresh()`, `restart()` or `cancel()`. `running` includes queued/in-flight work; `startupTimeoutMs` bounds failed startup detection. Use for bounded queries, not one-shot writes. Covered by `tst_command_json.qml`. |

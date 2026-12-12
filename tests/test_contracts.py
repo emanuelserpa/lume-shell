@@ -254,6 +254,37 @@ class TestContracts(unittest.TestCase):
         self.assertEqual(payload_err["action"], "power-on")
         self.assertEqual(payload_err["error"], "Dispositivo indisponível.")
 
+        # Mocked dispatch & error mapping contracts (isolated from real BlueZ)
+        with patch.object(bt_action_mod, "run_bt", return_value=(0, "", "")) as mock_bt, \
+             patch.object(sys, "argv", ["bluetooth-action.py", "connect", "AA:BB:CC:DD:EE:01"]):
+            buf_conn = io.StringIO()
+            with patch("sys.stdout", buf_conn):
+                rc = bt_action_mod.main()
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(buf_conn.getvalue())["ok"])
+            self.assertEqual(
+                [c.args[0] for c in mock_bt.call_args_list],
+                [["bluetoothctl", "connect", "AA:BB:CC:DD:EE:01"]],
+            )
+
+        with patch.object(bt_action_mod, "run_bt", return_value=(1, "", "org.bluez.Error.AuthenticationFailed")), \
+             patch.object(sys, "argv", ["bluetooth-action.py", "pair", "AA:BB:CC:DD:EE:02"]):
+            buf_auth = io.StringIO()
+            with patch("sys.stdout", buf_auth):
+                rc = bt_action_mod.main()
+            self.assertEqual(rc, 1)
+            err_payload = json.loads(buf_auth.getvalue())
+            self.assertFalse(err_payload["ok"])
+            self.assertIn("autenticação", err_payload["error"].lower())
+
+        with patch.object(bt_action_mod, "run_bt", return_value=(124, "", "tempo esgotado")), \
+             patch.object(sys, "argv", ["bluetooth-action.py", "disconnect", "AA:BB:CC:DD:EE:02"]):
+            buf_to = io.StringIO()
+            with patch("sys.stdout", buf_to):
+                rc = bt_action_mod.main()
+            self.assertEqual(rc, 1)
+            self.assertIn("expirou", json.loads(buf_to.getvalue())["error"])
+
     def test_network_action_contract(self):
         buf = io.StringIO()
         with patch("sys.stdout", buf):

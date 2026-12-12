@@ -1,4 +1,5 @@
 mod bounded;
+mod bluetooth_discovery;
 mod clipboard_daemon;
 mod clipboard_store;
 mod compositor;
@@ -44,6 +45,7 @@ USAGE:
   lumeshell-session sensors                       Print hardware temperature and fan RPM JSON
   lumeshell-session network-status [--scan]       Print NetworkManager status JSON via D-Bus
   lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
+  lumeshell-session bluetooth-discovery           Own popup discovery until this process exits
   lumeshell-session kdeconnect-status             Print KDE Connect status JSON via session D-Bus
   lumeshell-session brightness-status             Print active backlight brightness JSON
   lumeshell-session brightness-action <args...>   Set/dim/restore backlight brightness JSON
@@ -194,6 +196,12 @@ fn main() -> ExitCode {
         }
         "bluetooth-status" => {
             println!("{}", status::bluetooth_status_json());
+        }
+        "bluetooth-discovery" => {
+            if let Err(err) = bluetooth_discovery::run() {
+                eprintln!("Bluetooth discovery stopped: {err}");
+                return ExitCode::from(1);
+            }
         }
         "kdeconnect-status" => {
             println!("{}", hw::kdeconnect_status_json());
