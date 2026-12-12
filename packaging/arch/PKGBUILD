@@ -19,6 +19,9 @@ optdepends=(
   'networkmanager: network controls'
   'network-manager-applet: advanced network connection editor'
   'bluez: Bluetooth controls'
+  'bluez-utils: bluetoothctl for quick Bluetooth actions'
+  'libxkbcommon: Wayland input for the Bluetooth settings window'
+  'libglvnd: OpenGL rendering for the Bluetooth settings window'
   'pipewire: audio controls'
   'wireplumber: audio device management'
   'xdg-utils: opening URLs and applications'
@@ -68,6 +71,7 @@ prepare() {
       --exclude='__pycache__' \
       --exclude='./packaging/arch/src' --exclude='./packaging/arch/pkg' \
       --exclude='./system/lumeshell-session/target' \
+      --exclude='./apps/lume-bluetooth/target' \
       --exclude='*.pkg.tar.*' --exclude='*.src.tar.*' --exclude='*.bundle' \
       --exclude='./power/cpu-boost.json' --exclude='./state' \
       -cf - . | tar -C "$srcdir/lume-shell" -xf -
@@ -81,11 +85,25 @@ prepare() {
       --locked \
       --manifest-path "$srcdir/lume-shell/system/lumeshell-session/Cargo.toml"
   fi
+  if [[ ! -d "$srcdir/lume-shell/apps/lume-bluetooth/vendor" ]]; then
+    cargo fetch \
+      --locked \
+      --offline \
+      --manifest-path "$srcdir/lume-shell/apps/lume-bluetooth/Cargo.toml" \
+      || cargo fetch \
+      --locked \
+      --manifest-path "$srcdir/lume-shell/apps/lume-bluetooth/Cargo.toml"
+  fi
 }
 
 build() {
   cargo build \
     --manifest-path "$srcdir/lume-shell/system/lumeshell-session/Cargo.toml" \
+    --release \
+    --offline \
+    --locked
+  cargo build \
+    --manifest-path "$srcdir/lume-shell/apps/lume-bluetooth/Cargo.toml" \
     --release \
     --offline \
     --locked
@@ -112,6 +130,8 @@ package() {
     "$pkgdir/usr/lib/lume-shell/setup-regreet.sh"
   install -Dm755 "$srcdir/lume-shell/system/lumeshell-session/target/release/lumeshell-session" \
     "$pkgdir/usr/lib/lume-shell/lumeshell-session"
+  install -Dm755 "$srcdir/lume-shell/apps/lume-bluetooth/target/release/lume-bluetooth" \
+    "$pkgdir/usr/bin/lume-bluetooth"
   install -Dm644 "$root/packaging/arch/greetd/config.toml" \
     "$share/greetd/config.toml"
   install -Dm644 "$root/packaging/arch/greetd/regreet.toml" \

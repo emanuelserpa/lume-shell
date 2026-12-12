@@ -66,8 +66,6 @@ def main():
     mac = sys.argv[2]
 
     if action == "connect":
-        run_bt(["bluetoothctl", "power", "on"], timeout=4)
-        run_bt(["bluetoothctl", "trust", mac], timeout=4)
         return run(action, ["bluetoothctl", "connect", mac], timeout=20)
 
     if action == "disconnect":
@@ -81,16 +79,7 @@ def main():
         return run(action, ["bluetoothctl", "remove", mac], timeout=8)
 
     if action == "pair":
-        # Works directly for devices that do not require an interactive
-        # passkey exchange. Advanced cases can still use Blueberry.
-        rc = run(action, ["bluetoothctl", "pair", mac], timeout=35)
-        if rc != 0:
-            return rc
-
-        # Best-effort trust + connect after successful pairing.
-        run_bt(["bluetoothctl", "trust", mac], timeout=8)
-        run_bt(["bluetoothctl", "connect", mac], timeout=15)
-        return 0
+        return run(action, ["bluetoothctl", "pair", mac], timeout=35)
 
     return result(False, action, "Ação Bluetooth desconhecida.")
 

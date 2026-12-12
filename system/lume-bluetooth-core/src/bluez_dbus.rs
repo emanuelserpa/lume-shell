@@ -32,6 +32,10 @@ const DBUS_MESSAGE_TYPE_ERROR: c_int = 3;
 const MAX_PENDING_AGENT_CALLS: usize = 16;
 const MAX_INFLIGHT_DBUS_CALLS: usize = 16;
 
+fn is_authorized_bluez_sender(sender: &str, current_bluez_owner: Option<&str>) -> bool {
+    current_bluez_owner == Some(sender)
+}
+
 #[repr(C)]
 struct DBusError {
     name: *const c_char,
@@ -414,6 +418,35 @@ impl LibdbusTransport {
         }
     }
 
+    fn send_error_reply(&self, incoming: *mut DBusMessage, name: &str, detail: &str) {
+        let error_name = cstr(name);
+        let error_detail = cstr(detail);
+        let reply = unsafe { dbus_message_new_error(incoming, error_name.as_ptr(), error_detail.as_ptr()) };
+        if !reply.is_null() {
+            unsafe {
+                dbus_connection_send(self.conn, reply, ptr::null_mut());
+                dbus_connection_flush(self.conn);
+                dbus_message_unref(reply);
+            }
+        }
+    }
+
+    fn is_bluez_sender(&mut self, msg: *mut DBusMessage) -> bool {
+        let sender_ptr = unsafe { dbus_message_get_sender(msg) };
+        if sender_ptr.is_null() { return false; }
+        let sender = unsafe { CStr::from_ptr(sender_ptr) }.to_string_lossy().into_owned();
+        let owner = self.send_with_reply(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            |iter| append_dbus_arg(iter, &DbusArg::Str(BLUEZ_BUS.to_string())),
+            1000,
+        );
+        let owner = match owner { Ok(Some(DbusVal::Str(owner))) => Some(owner), _ => None };
+        is_authorized_bluez_sender(&sender, owner.as_deref())
+    }
+
     fn is_method(msg: *mut DBusMessage, iface: &str, member: &str) -> bool {
         let ci = cstr(iface);
         let cm = cstr(member);
@@ -440,20 +473,19 @@ impl LibdbusTransport {
         raw: RawMsg,
         device_path: String,
         auth: AuthRequestKind,
-    ) -> BusEvent {
+    ) -> Option<BusEvent> {
         if self.pending_agent_calls.len() >= MAX_PENDING_AGENT_CALLS {
-            if let Some(oldest) = self.pending_agent_calls.keys().copied().min() {
-                let _ = self.reply_agent_call(oldest, Err(ErrorCode::AuthRejected));
-            }
+            self.send_error_reply(raw.0, "org.bluez.Error.Rejected", "Too many pending pairing authentication requests");
+            return None;
         }
         let call_id = self.next_call_id;
         self.next_call_id = self.next_call_id.wrapping_add(1).max(1);
         self.pending_agent_calls.insert(call_id, raw);
-        BusEvent::AgentCall {
+        Some(BusEvent::AgentCall {
             call_id,
             device_path,
             auth,
-        }
+        })
     }
 }
 
@@ -785,6 +817,14 @@ impl BluezTransport for LibdbusTransport {
 
             let path = Self::message_path(msg);
             if path == LUME_AGENT_PATH || self.registered_agent_path.as_deref() == Some(path.as_str()) {
+                if !self.is_bluez_sender(msg) {
+                    self.send_error_reply(
+                        msg,
+                        "org.freedesktop.DBus.Error.AccessDenied",
+                        "Only the current org.bluez owner may invoke this pairing agent",
+                    );
+                    continue;
+                }
                 if Self::is_method(msg, "org.bluez.Agent1", "Cancel") {
                     self.send_empty_reply(msg);
                     events.push(BusEvent::AgentCancel);
@@ -798,7 +838,7 @@ impl BluezTransport for LibdbusTransport {
                 if Self::is_method(msg, "org.bluez.Agent1", "RequestPinCode") {
                     let args = read_all_args(msg);
                     let dev = args.first().and_then(DbusVal::as_str).unwrap_or("").to_string();
-                    events.push(self.queue_agent_call(raw, dev, AuthRequestKind::RequestPinCode));
+                    if let Some(event) = self.queue_agent_call(raw, dev, AuthRequestKind::RequestPinCode) { events.push(event); }
                     continue;
                 }
                 if Self::is_method(msg, "org.bluez.Agent1", "DisplayPinCode") {
@@ -818,7 +858,7 @@ impl BluezTransport for LibdbusTransport {
                 if Self::is_method(msg, "org.bluez.Agent1", "RequestPasskey") {
                     let args = read_all_args(msg);
                     let dev = args.first().and_then(DbusVal::as_str).unwrap_or("").to_string();
-                    events.push(self.queue_agent_call(raw, dev, AuthRequestKind::RequestPasskey));
+                    if let Some(event) = self.queue_agent_call(raw, dev, AuthRequestKind::RequestPasskey) { events.push(event); }
                     continue;
                 }
                 if Self::is_method(msg, "org.bluez.Agent1", "DisplayPasskey") {
@@ -846,32 +886,32 @@ impl BluezTransport for LibdbusTransport {
                     let args = read_all_args(msg);
                     let dev = args.first().and_then(DbusVal::as_str).unwrap_or("").to_string();
                     let passkey = args.get(1).and_then(DbusVal::as_u32).unwrap_or(0);
-                    events.push(self.queue_agent_call(
+                    if let Some(event) = self.queue_agent_call(
                         raw,
                         dev,
                         AuthRequestKind::RequestConfirmation { passkey },
-                    ));
+                    ) { events.push(event); }
                     continue;
                 }
                 if Self::is_method(msg, "org.bluez.Agent1", "RequestAuthorization") {
                     let args = read_all_args(msg);
                     let dev = args.first().and_then(DbusVal::as_str).unwrap_or("").to_string();
-                    events.push(self.queue_agent_call(
+                    if let Some(event) = self.queue_agent_call(
                         raw,
                         dev,
                         AuthRequestKind::RequestAuthorization,
-                    ));
+                    ) { events.push(event); }
                     continue;
                 }
                 if Self::is_method(msg, "org.bluez.Agent1", "AuthorizeService") {
                     let args = read_all_args(msg);
                     let dev = args.first().and_then(DbusVal::as_str).unwrap_or("").to_string();
                     let uuid = args.get(1).and_then(DbusVal::as_str).unwrap_or("").to_string();
-                    events.push(self.queue_agent_call(
+                    if let Some(event) = self.queue_agent_call(
                         raw,
                         dev,
                         AuthRequestKind::AuthorizeService { uuid },
-                    ));
+                    ) { events.push(event); }
                     continue;
                 }
             }
@@ -982,6 +1022,7 @@ extern "C" {
     ) -> *mut DBusMessage;
     fn dbus_message_unref(msg: *mut DBusMessage);
     fn dbus_message_get_path(msg: *mut DBusMessage) -> *const c_char;
+    fn dbus_message_get_sender(msg: *mut DBusMessage) -> *const c_char;
     fn dbus_message_is_method_call(
         msg: *mut DBusMessage,
         iface: *const c_char,
@@ -1014,4 +1055,17 @@ extern "C" {
         iter: *mut DBusMessageIter,
         sub: *mut DBusMessageIter,
     ) -> c_int;
+}
+
+#[cfg(test)]
+mod authorization_tests {
+    use super::is_authorized_bluez_sender;
+
+    #[test]
+    fn pairing_agent_accepts_only_the_current_bluez_unique_owner() {
+        assert!(is_authorized_bluez_sender(":1.42", Some(":1.42")));
+        assert!(!is_authorized_bluez_sender(":1.43", Some(":1.42")));
+        assert!(!is_authorized_bluez_sender(":1.42", None));
+        assert!(!is_authorized_bluez_sender("org.bluez", Some(":1.42")));
+    }
 }

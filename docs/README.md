@@ -63,7 +63,7 @@ os planos em sequência.
 - [Cores do wallpaper](plans/wallpaper-color-plan.md)
 - [Backend Wayland genérico](plans/wayland-backend-plan.md)
 - [Padronização de caminhos em lume-shell](plans/lume-shell-paths-plan.md)
-- [Lume Bluetooth (aplicativo standalone e backend compartilhado)](plans/lume-bluetooth.md)
+- [Lume Bluetooth (janela nativa de configurações do shell)](plans/lume-bluetooth.md)
 - [Histórico do plano visual](history/design-plan-log.md) e
   [roadmap legado](plans/roadmap.md)
 

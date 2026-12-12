@@ -264,11 +264,7 @@ class TestContracts(unittest.TestCase):
             self.assertTrue(json.loads(buf_conn.getvalue())["ok"])
             self.assertEqual(
                 [c.args[0] for c in mock_bt.call_args_list],
-                [
-                    ["bluetoothctl", "power", "on"],
-                    ["bluetoothctl", "trust", "AA:BB:CC:DD:EE:01"],
-                    ["bluetoothctl", "connect", "AA:BB:CC:DD:EE:01"],
-                ],
+                [["bluetoothctl", "connect", "AA:BB:CC:DD:EE:01"]],
             )
 
         with patch.object(bt_action_mod, "run_bt", return_value=(1, "", "org.bluez.Error.AuthenticationFailed")), \

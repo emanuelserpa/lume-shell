@@ -1,12 +1,10 @@
 pub mod bluez_dbus;
 pub mod core;
-pub mod ffi;
 pub mod transport;
 pub mod types;
 
 pub use bluez_dbus::LibdbusTransport;
 pub use core::BluetoothCore;
-pub use ffi::CoreCommand;
 pub use transport::{AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError};
 pub use types::{
     AdapterInfo, AgentConfig, AgentPrompt, AgentReply, AuthRequestKind, CoreError, CoreSnapshot,
@@ -408,14 +406,42 @@ mod tests {
             1
         );
 
-        // Pre-existing external discovery (discovering=true initially) must NOT be stopped by Lume!
+        // Another connection is already scanning. BlueZ grants each connection
+        // its own StartDiscovery session; releasing ours leaves theirs active.
         let mut tr_ext = MockTransport::new();
         tr_ext.insert_adapter("/org/bluez/hci0", "14:5A:FC:18:15:D2", "t14", true, true);
         let mut core_ext = BluetoothCore::new(tr_ext, AgentConfig::default());
         core_ext.init(1000).unwrap();
         core_ext.start_discovery("standalone-app", None, 1100, Some(10_000)).unwrap();
         core_ext.stop_discovery("standalone-app", 1200).unwrap();
-        assert!(core_ext.transport().calls.is_empty());
+        assert_eq!(core_ext.transport().calls.iter().filter(|(_, _, m, _)| m == "StartDiscovery").count(), 1);
+        assert_eq!(core_ext.transport().calls.iter().filter(|(_, _, m, _)| m == "StopDiscovery").count(), 1);
+        assert!(core_ext.snapshot().scan_active); // external adapter state remains discovering
+        assert!(!core_ext.snapshot().scan_owned_by_lume);
+    }
+
+    #[test]
+    fn discovery_sessions_are_owned_and_released_per_adapter() {
+        let mut tr = MockTransport::new();
+        tr.insert_adapter("/org/bluez/hci0", "14:5A:FC:18:15:D2", "built-in", true, false);
+        tr.insert_adapter("/org/bluez/hci1", "AA:00:00:00:00:01", "USB", true, false);
+        let mut core = BluetoothCore::new(tr, AgentConfig::default());
+        core.init(1000).unwrap();
+        core.start_discovery("popup", Some("/org/bluez/hci0"), 1100, Some(10_000)).unwrap();
+        core.start_discovery("settings", Some("/org/bluez/hci1"), 1200, Some(10_000)).unwrap();
+
+        let starts: Vec<_> = core.transport().calls.iter().filter(|(_, _, method, _)| method == "StartDiscovery").map(|(path, _, _, _)| path.as_str()).collect();
+        assert_eq!(starts, vec!["/org/bluez/hci0", "/org/bluez/hci1"]);
+
+        core.stop_discovery("popup", 1300).unwrap();
+        let stops: Vec<_> = core.transport().calls.iter().filter(|(_, _, method, _)| method == "StopDiscovery").map(|(path, _, _, _)| path.as_str()).collect();
+        assert_eq!(stops, vec!["/org/bluez/hci0"]);
+
+        core.select_adapter("/org/bluez/hci1").unwrap();
+        assert!(core.snapshot().scan_owned_by_lume);
+        core.stop_discovery("settings", 1400).unwrap();
+        let stops: Vec<_> = core.transport().calls.iter().filter(|(_, _, method, _)| method == "StopDiscovery").map(|(path, _, _, _)| path.as_str()).collect();
+        assert_eq!(stops, vec!["/org/bluez/hci0", "/org/bluez/hci1"]);
     }
 
     #[test]
@@ -605,34 +631,4 @@ mod tests {
         assert!(unpaired_count <= 128, "expected <= 128 unpaired, got {unpaired_count}");
     }
 
-    #[test]
-    fn json_command_dispatcher_roundtrips_rename_trust_and_invalid_input() {
-        let mut tr = MockTransport::new();
-        tr.insert_adapter("/org/bluez/hci0", "14:5A:FC:18:15:D2", "t14", true, false);
-        tr.insert_device(
-            "/org/bluez/hci0/dev_1",
-            "/org/bluez/hci0",
-            "AA:BB:CC:DD:EE:01",
-            "Speaker",
-            "audio-card",
-            true,
-            false,
-            None,
-        );
-        let mut core = BluetoothCore::new(tr, AgentConfig::default());
-        core.init(1000).unwrap();
-
-        let snap_json = core
-            .dispatch_json(
-                r#"{"action":"rename","device_path":"/org/bluez/hci0/dev_1","alias":"Desk Speaker"}"#,
-                1100,
-            )
-            .unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&snap_json).unwrap();
-        assert_eq!(parsed["version"], 1);
-        assert_eq!(parsed["pending_ops"][0]["kind"], "rename");
-
-        let bad_cmd = core.dispatch_json(r#"{"action":"unknown_op"}"#, 1200).unwrap_err();
-        assert_eq!(bad_cmd.code, ErrorCode::InvalidInput);
-    }
 }

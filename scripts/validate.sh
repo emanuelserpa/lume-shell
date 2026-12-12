@@ -5,6 +5,7 @@ export PYTHONDONTWRITEBYTECODE=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
+SESSION_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/system/lumeshell-session/target}"
 
 LIVE_CHECKS=false
 SPOTLIGHT_LATENCY=false
@@ -163,10 +164,9 @@ if [ -n "$SCOPE" ]; then
             qml_files=(bar/Network.qml bar/NetworkPopup.qml bar/NetworkPasswordDialog.qml tests/qml/tst_network_action_logic.qml tests/qml/tst_network_ping_logic.qml)
             ;;
         bluetooth)
-            python_tests=(tests.test_kdeconnect)
-            qml_tests=()
-            coverage_gap="Standalone Bluetooth QML behavior tests run in full validation; this scoped check covers static QML, status/action contracts, and Rust core tests."
-            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml apps/lume-bluetooth/qml/MainWindow.qml apps/lume-bluetooth/qml/AdapterHeader.qml apps/lume-bluetooth/qml/DeviceDetailsDrawer.qml apps/lume-bluetooth/qml/DeviceSectionList.qml apps/lume-bluetooth/qml/PairingDialog.qml apps/lume-bluetooth/qml/SettingsDialog.qml tests/qml/tst_lume_bluetooth.qml)
+            python_tests=(tests.test_bluetooth_action tests.test_kdeconnect)
+            qml_tests=(tst_spotlight_ranking.qml)
+            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml)
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
@@ -187,9 +187,10 @@ if [ -n "$SCOPE" ]; then
     if command -v cargo >/dev/null 2>&1; then
         if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_out" 2>&1 \
             && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_out" 2>&1 \
-            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_out" 2>&1; then
+            && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_out" 2>&1 \
+            && CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --manifest-path "$REPO_ROOT/apps/lume-bluetooth/Cargo.toml" >>"$rust_out" 2>&1; then
             export LUMESHELL_PREBUILT_SESSION=1
-            export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
+            export LUMESHELL_SESSION_BIN="$SESSION_TARGET_DIR/debug/lumeshell-session"
             record_ok "Rust build and regression tests"
         else
             record_fail "Rust build/tests failed; reproduce with cargo test --locked --offline --manifest-path system/lumeshell-session/Cargo.toml:"
@@ -255,31 +256,34 @@ if [ -n "$SCOPE" ]; then
         if [[ "${CI:-}" == "true" ]]; then record_fail "qmltestrunner is required for scoped validation"; else record_warn "qmltestrunner not found; QML behavior tests skipped"; fi
     else
         qml_test_out="$(mktemp)"
-        qml_test_dir="$(mktemp -d "$REPO_ROOT/tests/.qml-scope.XXXXXX")"
-        for test_file in "${qml_tests[@]}"; do
-            if [ ! -f "$REPO_ROOT/tests/qml/$test_file" ]; then
-                record_fail "Scoped QML regression test is missing: tests/qml/$test_file"
-                continue
-            fi
-            cp "$REPO_ROOT/tests/qml/$test_file" "$qml_test_dir/$test_file"
-        done
+        qml_test_rc=0
         if [ "${#qml_tests[@]}" -eq 0 ]; then
             if [ -n "${coverage_gap:-}" ]; then
                 record_warn "$coverage_gap"
             else
                 record_fail "No QML regression tests are assigned to scope $SCOPE"
             fi
-        elif QML2_IMPORT_PATH="$REPO_ROOT/tests/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}" \
-            QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$qml_test_dir" -o "$qml_test_out",txt; then
-            record_ok "QML regression tests ($SCOPE: ${#qml_tests[@]} files)"
-            rm -f "$qml_test_out"
         else
-            record_fail "QML behavior tests failed; reproduce with ./scripts/validate.sh --scope $SCOPE"
-            tail -n 40 "$qml_test_out" >&2
-            echo "Full QML log: $qml_test_out" >&2
-            qml_test_out=""
+            for test_file in "${qml_tests[@]}"; do
+                if [ ! -f "$REPO_ROOT/tests/qml/$test_file" ]; then
+                    record_fail "Scoped QML regression test is missing: tests/qml/$test_file"
+                    qml_test_rc=1
+                    continue
+                fi
+                if ! QML2_IMPORT_PATH="$REPO_ROOT/tests/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}" \
+                    QT_QPA_PLATFORM=offscreen "$qmltestrunner_bin" -input "$REPO_ROOT/tests/qml/$test_file" -o -,txt >>"$qml_test_out" 2>&1; then
+                    qml_test_rc=1
+                fi
+            done
+            if [ "$qml_test_rc" -eq 0 ]; then
+                record_ok "QML regression tests ($SCOPE: ${#qml_tests[@]} files)"
+            else
+                record_fail "QML behavior tests failed; reproduce with ./scripts/validate.sh --scope $SCOPE"
+                tail -n 40 "$qml_test_out" >&2
+                echo "Full QML log: $qml_test_out" >&2
+                qml_test_out=""
+            fi
         fi
-        rm -rf "$qml_test_dir"
         [ -z "$qml_test_out" ] || rm -f "$qml_test_out"
     fi
 
@@ -732,11 +736,12 @@ if command -v cargo >/dev/null 2>&1; then
     rust_test_out="$(mktemp)"
     if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_test_out" 2>&1 \
         && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_test_out" 2>&1 \
-        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_test_out" 2>&1; then
+        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_test_out" 2>&1 \
+        && CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --manifest-path "$REPO_ROOT/apps/lume-bluetooth/Cargo.toml" >>"$rust_test_out" 2>&1; then
         rust_passed="$(grep -Eo '[0-9]+ passed' "$rust_test_out" | awk '{s+=$1} END {print s+0}')"
         record_ok "Rust unit/integration tests (${rust_passed} passed)"
         export LUMESHELL_PREBUILT_SESSION=1
-        export LUMESHELL_SESSION_BIN="$REPO_ROOT/system/lumeshell-session/target/debug/lumeshell-session"
+        export LUMESHELL_SESSION_BIN="$SESSION_TARGET_DIR/debug/lumeshell-session"
     else
         record_fail "Rust build/tests failed:"$'\n'"$(tail -n 30 "$rust_test_out")"
         echo "Full Rust log: $rust_test_out" >&2

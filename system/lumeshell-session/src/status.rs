@@ -7,7 +7,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const VERSION: u32 = 1;
-const BLUEZ_BUS: &str = "org.bluez";
 const NM_BUS: &str = "org.freedesktop.NetworkManager";
 const NM_ROOT_PATH: &str = "/org/freedesktop";
 const NM_MANAGER_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -20,6 +19,7 @@ const NM_AP_SEC_KEY_MGMT_802_1X: u32 = 0x200;
 const NM_AP_SEC_KEY_MGMT_SAE: u32 = 0x400;
 const NM_AP_SEC_KEY_MGMT_OWE: u32 = 0x800;
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BtDevice {
     mac: String,
@@ -82,6 +82,7 @@ fn opt_json_str(value: Option<&str>) -> String {
     }
 }
 
+#[cfg(test)]
 fn format_bt_device_json(dev: &BtDevice) -> String {
     format!(
         "{{\"mac\":\"{}\",\"name\":\"{}\",\"alias\":\"{}\",\"paired\":{},\"trusted\":{},\"connected\":{},\"blocked\":{},\"icon\":\"{}\",\"battery\":{}}}",
@@ -97,6 +98,7 @@ fn format_bt_device_json(dev: &BtDevice) -> String {
     )
 }
 
+#[cfg(test)]
 fn sort_bt_devices(list: &mut [BtDevice]) {
     list.sort_by(|a, b| {
         let ka = if a.alias.is_empty() { &a.name } else { &a.alias };
@@ -105,16 +107,20 @@ fn sort_bt_devices(list: &mut [BtDevice]) {
     });
 }
 
+#[cfg(test)]
 use lume_bluetooth_core::types::has_human_name;
 
 fn bt_error_json(err: &str) -> String {
-    format!(
-        "{{\"ok\":false,\"version\":{},\"available\":false,\"error\":{},\"powered\":false,\"discoverable\":false,\"pairable\":false,\"controller\":\"\",\"controller_alias\":\"\",\"connected_count\":0,\"connected\":[],\"paired_devices\":[],\"discovered\":[],\"text\":\"󰂲\",\"tooltip\":\"Bluetooth indisponível\"}}",
-        VERSION,
-        opt_json_str(Some(err))
-    )
+    serde_json::json!({
+        "ok": false, "version": VERSION, "available": false, "error": err,
+        "powered": false, "discoverable": false, "pairable": false,
+        "controller": "", "controller_alias": "", "connected_count": 0,
+        "connected": [], "paired_devices": [], "discovered": [],
+        "text": "󰂲", "tooltip": "Bluetooth indisponível"
+    }).to_string()
 }
 
+#[cfg(test)]
 pub(crate) fn bluetooth_json_from_objects(objects: &BTreeMap<String, DbusVal>) -> String {
     let mut adapter: Option<(&str, &BTreeMap<String, DbusVal>)> = None;
     for (path, ifaces_val) in objects {
@@ -270,13 +276,19 @@ pub(crate) fn bluetooth_json_from_objects(objects: &BTreeMap<String, DbusVal>) -
 }
 
 pub fn bluetooth_status_json() -> String {
-    let bus = match SystemBus::connect() {
-        Ok(b) => b,
-        Err(err) => return bt_error_json(&err),
+    use lume_bluetooth_core::{AgentConfig, BluetoothCore, LibdbusTransport};
+    let transport = match LibdbusTransport::connect() {
+        Ok(transport) => transport,
+        Err(err) => return bt_error_json(&err.message),
     };
-    match bus.get_managed_objects(BLUEZ_BUS, "/", 4000) {
-        Ok(objects) => bluetooth_json_from_objects(&objects),
-        Err(err) => bt_error_json(&err),
+    let mut core = BluetoothCore::new(transport, AgentConfig::default());
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    match core.init(now_ms) {
+        Ok(_) => core.snapshot().to_legacy_popup_value().to_string(),
+        Err(err) => bt_error_json(&err.detail),
     }
 }
 

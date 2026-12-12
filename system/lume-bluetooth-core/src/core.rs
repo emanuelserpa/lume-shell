@@ -149,7 +149,7 @@ pub struct BluetoothCore<T: BluezTransport> {
     next_op_id: u64,
     next_prompt_id: u64,
     scan_leases: BTreeMap<String, (String, u64)>, // client_id -> (adapter_path, expires_at_ms)
-    discovery_owned_by_lume: Option<String>,       // adapter path if Lume initiated scan
+    discovery_owned_by_lume: BTreeSet<String>,     // per-adapter sessions started by this connection
     agent_registered: bool,
     active_prompt: Option<ActivePromptRecord>,
     active_clients: BTreeSet<String>,
@@ -171,7 +171,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
             next_op_id: 1,
             next_prompt_id: 1,
             scan_leases: BTreeMap::new(),
-            discovery_owned_by_lume: None,
+            discovery_owned_by_lume: BTreeSet::new(),
             agent_registered: false,
             active_prompt: None,
             active_clients: BTreeSet::new(),
@@ -426,17 +426,21 @@ impl<T: BluezTransport> BluetoothCore<T> {
             });
         }
         let adapter = self.resolve_powered_adapter(adapter_path, now_ms)?;
-        let already_discovering = self
-            .adapters
-            .get(&adapter)
-            .map(|a| a.discovering)
-            .unwrap_or(false);
         let ttl = ttl_ms.unwrap_or(DEFAULT_DISCOVERY_TTL_MS).max(1000);
         let expires_at = now_ms.saturating_add(ttl);
 
         self.register_client(client_id);
 
-        if !already_discovering && self.discovery_owned_by_lume.is_none() {
+        if let Some((old_adapter, _)) = self.scan_leases.get(client_id).cloned() {
+            if old_adapter != adapter {
+                self.scan_leases.remove(client_id);
+                if !self.scan_leases.values().any(|(leased, _)| leased == &old_adapter) {
+                    self.stop_owned_discovery(&old_adapter, now_ms)?;
+                }
+            }
+        }
+
+        if !self.discovery_owned_by_lume.contains(&adapter) {
             self.transport
                 .call_method(&adapter, "org.bluez.Adapter1", "StartDiscovery", &[], 5000)
                 .map_err(|e| {
@@ -449,7 +453,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
                     self.push_error(ce.clone());
                     ce
                 })?;
-            self.discovery_owned_by_lume = Some(adapter.clone());
+            self.discovery_owned_by_lume.insert(adapter.clone());
         }
 
         self.scan_leases
@@ -459,19 +463,22 @@ impl<T: BluezTransport> BluetoothCore<T> {
 
     pub fn stop_discovery(&mut self, client_id: &str, now_ms: u64) -> Result<(), CoreError> {
         let removed = self.scan_leases.remove(client_id);
-        if removed.is_none() || !self.scan_leases.is_empty() {
-            return Ok(());
-        }
-        self.stop_owned_discovery(now_ms)
-    }
-
-    fn stop_owned_discovery(&mut self, now_ms: u64) -> Result<(), CoreError> {
-        let Some(adapter) = self.discovery_owned_by_lume.take() else {
+        let Some((adapter, _)) = removed else {
             return Ok(());
         };
+        if self.scan_leases.values().any(|(leased, _)| leased == &adapter) {
+            return Ok(());
+        }
+        self.stop_owned_discovery(&adapter, now_ms)
+    }
+
+    fn stop_owned_discovery(&mut self, adapter: &str, now_ms: u64) -> Result<(), CoreError> {
+        if !self.discovery_owned_by_lume.remove(adapter) {
+            return Ok(());
+        }
         let is_powered = self
             .adapters
-            .get(&adapter)
+            .get(adapter)
             .map(|a| a.powered)
             .unwrap_or(false);
         if !is_powered {
@@ -479,7 +486,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
         }
         if let Err(err) =
             self.transport
-                .call_method(&adapter, "org.bluez.Adapter1", "StopDiscovery", &[], 4000)
+                .call_method(adapter, "org.bluez.Adapter1", "StopDiscovery", &[], 4000)
         {
             let code = err.to_error_code();
             if !matches!(
@@ -489,7 +496,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
                 let ce = CoreError {
                     code,
                     detail: err.message,
-                    target_path: Some(adapter),
+                    target_path: Some(adapter.to_string()),
                     at_ms: now_ms,
                 };
                 self.push_error(ce.clone());
@@ -1044,9 +1051,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
                         self.discovered_order.retain(|x| x != p);
                     }
                     self.scan_leases.retain(|_, (ap, _)| ap != &object_path);
-                    if self.discovery_owned_by_lume.as_deref() == Some(object_path.as_str()) {
-                        self.discovery_owned_by_lume = None;
-                    }
+                    self.discovery_owned_by_lume.remove(&object_path);
                     if self.active_adapter_path.as_deref() == Some(object_path.as_str()) {
                         self.active_adapter_path = self.adapters.keys().next().cloned();
                     }
@@ -1141,9 +1146,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
                     adapter.powered = v;
                     if !v {
                         self.scan_leases.retain(|_, (ap, _)| ap != path);
-                        if self.discovery_owned_by_lume.as_deref() == Some(path) {
-                            self.discovery_owned_by_lume = None;
-                        }
+                        self.discovery_owned_by_lume.remove(path);
                     }
                 }
                 if let Some(v) = changed.get("Discovering").and_then(DbusVal::as_bool) {
@@ -1308,9 +1311,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
         let code = error.to_error_code();
         if method == "StartDiscovery" {
             self.scan_leases.retain(|_, (ap, _)| ap != object_path);
-            if self.discovery_owned_by_lume.as_deref() == Some(object_path) {
-                self.discovery_owned_by_lume = None;
-            }
+            self.discovery_owned_by_lume.remove(object_path);
         }
         let mut op_ids = Vec::new();
         for op in &self.pending_ops {
@@ -1357,7 +1358,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
         self.discovered_order.clear();
         self.active_adapter_path = None;
         self.scan_leases.clear();
-        self.discovery_owned_by_lume = None;
+        self.discovery_owned_by_lume.clear();
         if let Some(active) = self.active_prompt.take() {
             if !active.is_display_only {
                 let _ = self
@@ -1686,9 +1687,13 @@ impl<T: BluezTransport> BluetoothCore<T> {
             .active_adapter_path
             .as_deref()
             .and_then(|p| self.adapters.get(p));
+        let active_path = self.active_adapter_path.as_deref();
         let scan_active = active_adapter.map(|a| a.discovering).unwrap_or(false)
-            || !self.scan_leases.is_empty();
-        let scan_expires_at_ms = self.scan_leases.values().map(|(_, e)| *e).max();
+            || active_path.is_some_and(|path| self.scan_leases.values().any(|(ap, _)| ap == path));
+        let scan_owned = active_path.is_some_and(|path| self.discovery_owned_by_lume.contains(path));
+        let scan_expires_at_ms = active_path.and_then(|path| {
+            self.scan_leases.values().filter(|(ap, _)| ap == path).map(|(_, e)| *e).max()
+        });
 
         CoreSnapshot {
             version: VERSION,
@@ -1699,7 +1704,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
             pending_ops: self.pending_ops.clone(),
             active_prompt: self.active_prompt.as_ref().map(|r| r.prompt.clone()),
             scan_active,
-            scan_owned_by_lume: self.discovery_owned_by_lume.is_some(),
+            scan_owned_by_lume: scan_owned,
             scan_expires_at_ms,
             agent_registered: self.agent_registered,
             errors: self.errors.iter().cloned().collect(),

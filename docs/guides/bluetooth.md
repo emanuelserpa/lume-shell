@@ -1,100 +1,45 @@
-# Bluetooth Module
+# Bluetooth
 
-## Current components
+Lume Bluetooth is the shell's native device-management window. It stays in this
+monorepo and is opened from the Bluetooth popup or Spotlight.
 
-- `bar/Bluetooth.qml`
-- `bar/BluetoothPopup.qml`
-- `scripts/session-daemon.sh bluetooth-status` (`lumeshell-session`) — BlueZ D-Bus adapter and device status
-- `scripts/bluetooth-action.py`
+## Ownership and entry points
 
-## Bar behavior
+- `apps/lume-bluetooth/` is the Rust/egui window. It uses `eframe` with the
+  `glow` renderer on Wayland and X11; `--mock` runs deterministic sample data.
+- `system/lume-bluetooth-core/` owns typed BlueZ state, operations, discovery
+  leases, authentication prompts and operation confirmation.
+- The window uses a private D-Bus connection and performs BlueZ work on a
+  worker thread. It does not start a daemon. A session socket activates the
+  existing window on repeated launches.
+- `lumeshell-session bluetooth-status` exposes the core's legacy popup JSON
+  view. `lumeshell-session bluetooth-discovery` owns the popup's scan until
+  that helper exits; BlueZ releases that client's discovery when its connection
+  closes. External scans are not stopped by Lume.
+- `bar/Bluetooth.qml` keeps its quick actions and opens the native window.
+  `launcher/SpotlightActions.qml` registers one localized settings result.
 
-Typical states:
-- off -> grey Bluetooth-off icon;
-- on, no connection -> cyan Bluetooth;
-- connected -> green Bluetooth + count.
+## Behavior contracts
 
-Interactions:
-- left click -> popup;
-- middle click -> power toggle.
-- the popup header gear opens Blueberry advanced settings.
+- Pairing, connection and explicit trust are separate operations. Pairing or
+  connecting never trusts a device implicitly.
+- Forget requires confirmation. Agent prompts are bounded, authenticated to the
+  current `org.bluez` owner, time-limited and rejected if another interactive
+  prompt is already active.
+- `BluetoothCore::start_discovery` leases preserve externally owned discovery
+  and coordinate clients sharing a connection. Keep discovery bounded and stop
+  only sessions Lume started.
+- Use the canonical `$XDG_STATE_HOME/lume-shell/current_palette.json`; semantic
+  defaults match `Theme.qml`. Palette changes update the window without restart.
+- Keep English and Brazilian Portuguese labels together in the small native
+  translation table; honor the system `LANG`.
 
-## Popup behavior
+## Validation
 
-Supports:
-- power state;
-- connected devices;
-- paired devices;
-- discovered devices;
-- connect;
-- disconnect;
-- pair;
-- battery where BlueZ exposes it;
-- contextual state/errors;
-- Blueberry fallback.
-
-The header layout is shared through `components/PopupHeader.qml`; Bluetooth
-retains ownership of its live status text, scan action, settings action, and
-power switch.
-
-The discovered-device empty message uses `components/EmptyState.qml` while
-keeping the scan-dependent wording in the Bluetooth popup.
-
-When four or more devices are present, the popup offers a debounced search by
-device name or MAC address. Filtering does not alter Bluetooth discovery or
-pairing state.
-
-The bar uses the shared `ActionFeedback.qml` for action busy state and
-target-specific errors. Discovery remains a separate long-running process.
-Controller status is normalized by `CommandJson.result` before the bar and
-dashboard consume its `data` fields; device discovery and actions retain their
-own process lifecycles.
-
-## Discovery policy
-
-Discovery should only be active while useful.
-
-Do not create permanent background discovery traffic.
-
-`Bluetooth.qml` is mounted as an autonomous bar component in the right bar island
-(just like `Audio.qml`), rendering its own Tabler SVG `Pill` and anchoring
-`BluetoothPopup` directly to its bar indicator. Left click toggles `BluetoothPopup`,
-and middle or right click toggles adapter power. Device discovery, pairing,
-connection actions, and feedback remain owned by the Bluetooth module.
-
-## UX posture
-
-The current Bluetooth implementation is considered good enough.
-
-Future work should be polish, not a rewrite, unless explicit need appears.
-
-Good polish candidates:
-- more compact empty state;
-- better scanning indicator;
-- per-device icons;
-- cleaner device naming;
-- refined activity spinner/state.
-
-## Avoid
-
-Do not rewrite to raw BlueZ D-Bus solely for architecture aesthetics.
-
-Do not destabilize pairing/connect behavior.
-
-## Native API evaluation
-
-Quickshell 0.3.2 exposes a BlueZ-backed `Quickshell.Bluetooth` API with adapter
-power/discovery state and device name, address, connection, pairing, trust, and
-battery properties. This can support a read-only comparison of the adapter and
-known-device state without replacing the current action path.
-
-The current popup distinguishes paired and discovered devices and controls a
-discovery process only while useful. A read-only API probe cannot reproduce
-discovery results unless scanning is enabled, which is an active radio operation;
-therefore the probe must not set `discovering` or call pairing/connection
-functions. The API also does not remove the need to validate authenticated
-pairing behavior against the existing `bluetoothctl` flow.
-
-Conclusion: the native API is worth considering for passive adapter/connected
-state if a concrete reliability or duplication issue appears. It does not
-justify a migration by itself. The active helper and UI remain unchanged.
+Run `./scripts/validate.sh --scope bluetooth`. It covers Bluetooth helper
+contracts, the session/core Rust tests, native app tests and QML lint for the
+popup. `lume-bluetooth --mock` supports UI checks without Bluetooth hardware.
+Its opaque palette surface and device-list layout were checked in a graphical
+session. Keyboard/focus behavior, hardware pairing, BlueZ restart recovery and
+external-manager coexistence still need a real session/device check before
+release.
