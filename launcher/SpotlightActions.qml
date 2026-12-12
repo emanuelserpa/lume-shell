@@ -222,12 +222,14 @@ QtObject {
     }
 
     function connectionActions() {
+        const locale = Qt.locale().name.toLowerCase().replace("-", "_")
+        const ptBr = locale.startsWith("pt_br")
         return [
             {
                 kind: "app_exec",
                 command: ["lume-bluetooth"],
-                title: "Bluetooth Settings / Configurações Bluetooth",
-                subtitle: "Manage Bluetooth devices and connections / Gerenciar dispositivos e conexões Bluetooth",
+                title: ptBr ? "Configurações Bluetooth" : "Bluetooth Settings",
+                subtitle: ptBr ? "Gerenciar dispositivos e conexões Bluetooth" : "Manage Bluetooth devices and connections",
                 aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",

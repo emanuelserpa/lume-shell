@@ -1,14 +1,17 @@
 use eframe::egui;
 use lume_bluetooth_core::{
-    AdapterInfo, AgentConfig, AgentPrompt, AgentReply, AuthRequestKind, BluetoothCore,
-    CoreSnapshot, DeviceCategory, DeviceInfo, LibdbusTransport,
+    AdapterInfo, AgentConfig, AgentPrompt, AgentReply, AuthRequestKind, BluetoothCore, CoreError,
+    CoreSnapshot, DeviceCategory, DeviceInfo, ErrorCode, LibdbusTransport, OperationKind,
+    OperationPhase,
 };
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -22,11 +25,16 @@ enum Language {
 
 impl Language {
     fn current() -> Self {
-        if std::env::var("LANG")
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
             .unwrap_or_default()
             .to_ascii_lowercase()
-            .starts_with("pt_br")
-        {
+            .split(['.', '@'])
+            .next()
+            .unwrap_or_default()
+            .replace('-', "_");
+        if locale == "pt_br" {
             Self::PtBr
         } else {
             Self::En
@@ -66,22 +74,30 @@ enum Event {
 }
 
 enum Activation {
-    Listener(UnixListener),
+    Listener(UnixListener, PathBuf, u64, u64),
     AlreadyRunning,
     Unavailable,
 }
 
-fn activation_path() -> Option<PathBuf> {
+fn activation_path_in(dir: &std::path::Path, mock: bool) -> PathBuf {
+    dir.join(if mock {
+        "lume-bluetooth-mock.sock"
+    } else {
+        "lume-bluetooth.sock"
+    })
+}
+
+fn activation_path(mock: bool) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
     let metadata = std::fs::metadata(&dir).ok()?;
     if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
         return None;
     }
-    Some(dir.join("lume-bluetooth.sock"))
+    Some(activation_path_in(&dir, mock))
 }
 
-fn prepare_activation() -> Activation {
-    let Some(path) = activation_path() else {
+fn prepare_activation(mock: bool) -> Activation {
+    let Some(path) = activation_path(mock) else {
         return Activation::Unavailable;
     };
     if let Ok(mut stream) = UnixStream::connect(&path) {
@@ -98,29 +114,69 @@ fn prepare_activation() -> Activation {
     }
     match UnixListener::bind(&path) {
         Ok(listener) => {
-            if let Ok(metadata) = std::fs::symlink_metadata(&path) {
-                let mut perms = metadata.permissions();
-                perms.set_mode(0o600);
-                let _ = std::fs::set_permissions(&path, perms);
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                return Activation::Unavailable;
+            };
+            if !metadata.file_type().is_socket() {
+                return Activation::Unavailable;
             }
-            Activation::Listener(listener)
+            let mut perms = metadata.permissions();
+            perms.set_mode(0o600);
+            if std::fs::set_permissions(&path, perms).is_err()
+                || listener.set_nonblocking(true).is_err()
+            {
+                return Activation::Unavailable;
+            }
+            use std::os::unix::fs::MetadataExt;
+            Activation::Listener(listener, path, metadata.dev(), metadata.ino())
         }
-        Err(_) => Activation::Unavailable,
+        Err(_) => {
+            if let Ok(mut stream) = UnixStream::connect(&path) {
+                let _ = stream.write_all(b"activate\n");
+                Activation::AlreadyRunning
+            } else {
+                Activation::Unavailable
+            }
+        }
     }
 }
 
-fn serve_activation(listener: UnixListener, events: mpsc::Sender<Event>, repaint: egui::Context) {
+fn serve_activation(
+    listener: UnixListener,
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    events: mpsc::Sender<Event>,
+    repaint: egui::Context,
+    shutdown: Arc<AtomicBool>,
+) {
     thread::Builder::new()
         .name("lume-bluetooth-activation".into())
         .spawn(move || {
-            for incoming in listener.incoming() {
-                let Ok(mut stream) = incoming else { break };
-                let mut request = [0; 32];
-                let size = stream.read(&mut request).unwrap_or(0);
-                if request[..size].starts_with(b"activate") {
-                    let _ = events.send(Event::Activate);
-                    repaint.request_repaint();
+            while !shutdown.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                        let mut request = [0; 9];
+                        if stream.read_exact(&mut request).is_ok() && request == *b"activate\n" {
+                            let _ = events.send(Event::Activate);
+                            repaint.request_repaint();
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(40));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
                 }
+            }
+            use std::os::unix::fs::MetadataExt;
+            if std::fs::symlink_metadata(&path).is_ok_and(|metadata| {
+                metadata.file_type().is_socket()
+                    && metadata.dev() == device
+                    && metadata.ino() == inode
+            }) {
+                let _ = std::fs::remove_file(path);
             }
         })
         .ok();
@@ -128,24 +184,36 @@ fn serve_activation(listener: UnixListener, events: mpsc::Sender<Event>, repaint
 
 #[derive(Clone, Debug, PartialEq)]
 struct Theme {
+    light: bool,
     bg: egui::Color32,
     surface: egui::Color32,
     hover: egui::Color32,
     fg: egui::Color32,
     muted: egui::Color32,
     accent: egui::Color32,
+    accent_foreground: egui::Color32,
+    green: egui::Color32,
+    yellow: egui::Color32,
+    red: egui::Color32,
+    error: egui::Color32,
     border: egui::Color32,
 }
 
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            light: false,
             bg: c("#1e1e2e"),
             surface: c("#313244"),
             hover: c("#45475a"),
             fg: c("#cdd6f4"),
             muted: c("#bac2de"),
             accent: c("#89b4fa"),
+            accent_foreground: c("#1e1e2e"),
+            green: c("#a6e3a1"),
+            yellow: c("#f9e2af"),
+            red: c("#f38ba8"),
+            error: c("#f38ba8"),
             border: c("#585b70"),
         }
     }
@@ -153,7 +221,7 @@ impl Default for Theme {
 
 impl Theme {
     fn raised_surface(&self) -> egui::Color32 {
-        self.bg.lerp_to_gamma(self.hover, 0.38)
+        self.surface
     }
 }
 
@@ -256,6 +324,64 @@ fn draw_device_icon(
     }
 }
 
+fn draw_battery_icon(painter: &egui::Painter, rect: egui::Rect, percent: u8, color: egui::Color32) {
+    let body = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() - 3.0, rect.height()));
+    painter.rect_stroke(
+        body,
+        2.0,
+        egui::Stroke::new(1.2, color),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(body.right() + 0.5, body.center().y - 2.0),
+            egui::vec2(2.0, 4.0),
+        ),
+        1.0,
+        color,
+    );
+    if percent > 0 {
+        let inner = body.shrink(2.0);
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                inner.min,
+                egui::vec2(
+                    inner.width() * f32::from(percent.min(100)) / 100.0,
+                    inner.height(),
+                ),
+            ),
+            1.0,
+            color,
+        );
+    }
+}
+
+fn battery_color(theme: &Theme, percent: u8) -> egui::Color32 {
+    if percent > 35 {
+        theme.green
+    } else if percent > 15 {
+        theme.yellow
+    } else {
+        theme.red
+    }
+}
+
+fn configure_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    if let Ok(bytes) = std::fs::read("/usr/share/fonts/noto/NotoSans-Regular.ttf") {
+        fonts.font_data.insert(
+            "lume-noto-sans".into(),
+            Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "lume-noto-sans".into());
+    }
+    ctx.set_fonts(fonts);
+}
+
 fn palette_path() -> PathBuf {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -281,13 +407,28 @@ fn read_theme(path: &PathBuf) -> Theme {
             .unwrap_or(fallback)
     };
     let d = Theme::default();
+    let bg = get("backgroundOpaque", d.bg);
+    let [r, g, b, _] = bg.to_srgba_unmultiplied();
+    let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
     Theme {
-        bg: get("backgroundOpaque", d.bg),
-        surface: get("surface", d.surface),
+        light: luminance > 145.0,
+        bg,
+        surface: get(
+            "surfaceContainer",
+            get("surfaceElevated", get("surface", d.surface)),
+        ),
         hover: get("surfaceHover", d.hover),
-        fg: get("foreground", d.fg),
+        fg: get(
+            "onSurface",
+            get("surfaceForeground", get("foreground", d.fg)),
+        ),
         muted: get("textMuted", d.muted),
-        accent: get("accent", d.accent),
+        accent: get("primary", get("accent", d.accent)),
+        accent_foreground: get("onPrimary", get("primaryForeground", d.accent_foreground)),
+        green: get("green", d.green),
+        yellow: get("yellow", d.yellow),
+        red: get("red", d.red),
+        error: get("error", d.error),
         border: get("border", d.border),
     }
 }
@@ -389,6 +530,51 @@ fn mock_snapshot() -> CoreSnapshot {
     snapshot
 }
 
+fn mock_snapshot_for(scenario: Option<&str>) -> CoreSnapshot {
+    let mut state = mock_snapshot();
+    match scenario.unwrap_or("default") {
+        "disabled" => {
+            if let Some(adapter) = state.adapters.first_mut() {
+                adapter.powered = false;
+                adapter.discovering = false;
+            }
+            state.scan_active = false;
+            state.scan_owned_by_lume = false;
+        }
+        "no-adapter" => {
+            state.adapters.clear();
+            state.active_adapter_path = None;
+            state.devices.clear();
+            state.scan_active = false;
+            state.scan_owned_by_lume = false;
+        }
+        "empty" => {
+            state.devices.clear();
+            state.scan_active = false;
+            state.scan_owned_by_lume = false;
+        }
+        "low-battery" => {
+            if let Some(device) = state.devices.iter_mut().find(|device| device.connected) {
+                device.battery = Some(15);
+            }
+        }
+        "error" => state.errors.push(CoreError {
+            code: ErrorCode::PermissionDenied,
+            detail: "Mock Bluetooth operation failed".into(),
+            target_path: None,
+            at_ms: now_ms(),
+        }),
+        "pairing" => {
+            if let Some(device) = state.devices.iter().find(|device| !device.paired) {
+                let path = device.path.clone();
+                apply_mock_command(&mut state, Command::Pair(path));
+            }
+        }
+        _ => {}
+    }
+    state
+}
+
 fn apply_mock_command(state: &mut CoreSnapshot, command: Command) {
     match command {
         Command::Power(on) => {
@@ -488,11 +674,11 @@ fn spawn_mock_backend(
     commands: Receiver<Command>,
     events: mpsc::Sender<Event>,
     repaint: egui::Context,
+    mut state: CoreSnapshot,
 ) {
     thread::Builder::new()
         .name("lume-bluetooth-mock".into())
         .spawn(move || {
-            let mut state = mock_snapshot();
             let _ = events.send(Event::Snapshot(state.clone()));
             repaint.request_repaint();
             while let Ok(command) = commands.recv() {
@@ -515,16 +701,20 @@ fn spawn_backend(
     commands: Receiver<Command>,
     events: mpsc::Sender<Event>,
     repaint: egui::Context,
-    mock: bool,
+    mock: Option<CoreSnapshot>,
+    shutdown: Arc<AtomicBool>,
 ) {
-    if mock {
-        spawn_mock_backend(commands, events, repaint);
+    if let Some(state) = mock {
+        spawn_mock_backend(commands, events, repaint, state);
         return;
     }
     thread::Builder::new()
         .name("lume-bluetooth-bluez".into())
         .spawn(move || {
             let mut core = loop {
+                if shutdown.load(Ordering::Acquire) {
+                    return;
+                }
                 match LibdbusTransport::connect() {
                     Ok(transport) => break BluetoothCore::new(transport, AgentConfig::default()),
                     Err(e) => {
@@ -548,7 +738,7 @@ fn spawn_backend(
             let mut theme_stamp = std::fs::metadata(&theme_file)
                 .and_then(|m| m.modified())
                 .ok();
-            loop {
+            while !shutdown.load(Ordering::Acquire) {
                 while let Ok(command) = commands.try_recv() {
                     let result = match command {
                         Command::Power(on) => core.set_powered(None, on, now_ms()).map(|_| ()),
@@ -616,7 +806,7 @@ fn spawn_backend(
                         repaint.request_repaint();
                         thread::sleep(Duration::from_secs(1));
                         let mut recovered = false;
-                        while !recovered {
+                        while !recovered && !shutdown.load(Ordering::Acquire) {
                             match LibdbusTransport::connect() {
                                 Ok(transport) => {
                                     core = BluetoothCore::new(transport, AgentConfig::default());
@@ -651,6 +841,7 @@ fn spawn_backend(
                     repaint.request_repaint();
                 }
             }
+            core.unregister_client(CLIENT_ID, now_ms());
         })
         .ok();
 }
@@ -666,11 +857,20 @@ struct App {
     rename: Option<(String, String)>,
     forget: Option<(String, String)>,
     pin: String,
+    rename_value: String,
+    shutdown: Arc<AtomicBool>,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
+    }
 }
 
 impl App {
-    fn toggle(ui: &mut egui::Ui, on: bool, theme: &Theme) -> egui::Response {
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(40.0, 24.0), egui::Sense::click());
+    fn toggle(ui: &mut egui::Ui, on: bool, theme: &Theme, label: &str) -> egui::Response {
+        let response = ui.add_sized(egui::vec2(40.0, 24.0), egui::Button::new("").frame(false));
+        let rect = response.rect;
         let enabled = on ^ response.clicked();
         let track = if enabled { theme.accent } else { theme.hover };
         ui.painter().rect_filled(rect, 12.0, track);
@@ -680,10 +880,17 @@ impl App {
         } else {
             rect.left() + radius + 3.0
         };
-        ui.painter()
-            .circle_filled(egui::pos2(x, rect.center().y), radius, theme.bg);
+        ui.painter().circle_filled(
+            egui::pos2(x, rect.center().y),
+            radius,
+            if enabled {
+                theme.accent_foreground
+            } else {
+                theme.fg
+            },
+        );
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, "Bluetooth")
+            egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, label)
         });
         if response.has_focus() {
             ui.painter().rect_stroke(
@@ -731,6 +938,19 @@ impl App {
         let trusted = device.trusted;
         let battery = device.battery;
         let pairing = device.pairing;
+        let pending_kind = self
+            .snapshot
+            .pending_ops
+            .iter()
+            .find(|operation| {
+                operation.target_path == path
+                    && matches!(
+                        operation.phase,
+                        OperationPhase::Requested | OperationPhase::Pending
+                    )
+            })
+            .map(|operation| operation.kind);
+        let busy = pending_kind.is_some();
         egui::Frame::new()
             .fill(if connected {
                 self.theme.raised_surface()
@@ -745,34 +965,94 @@ impl App {
                         ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
                     ui.painter().rect_filled(icon_rect, 8.0, self.theme.hover);
                     draw_device_icon(ui.painter(), icon_rect, device.category, self.theme.accent);
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(&name).size(16.0).color(self.theme.fg));
-                        let mut secondary = if connected {
-                            self.language.text("Conectado", "Connected").to_owned()
-                        } else if paired {
-                            self.language
-                                .text("Desconectado", "Disconnected")
-                                .to_owned()
-                        } else {
-                            self.language
-                                .text("Disponível para parear", "Available to pair")
-                                .to_owned()
-                        };
-                        if let Some(pct) = battery {
-                            secondary.push_str(&format!(" · {pct}%"));
-                        }
-                        if pairing {
-                            secondary.push_str(" · ");
-                            secondary.push_str(self.language.text("pareando…", "pairing…"));
-                        }
-                        ui.label(egui::RichText::new(secondary).small().color(if connected {
-                            self.theme.accent
-                        } else {
-                            self.theme.muted
-                        }));
-                    });
+                    let action_width = if pairing {
+                        202.0
+                    } else if connected {
+                        74.0
+                    } else {
+                        144.0
+                    };
+                    let name_width = (ui.available_width() - action_width - 20.0).max(48.0);
+                    let text_height = if connected && battery.is_some() {
+                        56.0
+                    } else {
+                        40.0
+                    };
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(name_width, text_height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_max_width(name_width);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&name).size(16.0).color(self.theme.fg),
+                                )
+                                .truncate(),
+                            );
+                            let mut secondary = if let Some(kind) = pending_kind {
+                                match kind {
+                                    OperationKind::Connect => {
+                                        self.language.text("Conectando…", "Connecting…").to_owned()
+                                    }
+                                    OperationKind::Disconnect => self
+                                        .language
+                                        .text("Desconectando…", "Disconnecting…")
+                                        .to_owned(),
+                                    OperationKind::Pair => {
+                                        self.language.text("Pareando…", "Pairing…").to_owned()
+                                    }
+                                    OperationKind::Remove => {
+                                        self.language.text("Removendo…", "Removing…").to_owned()
+                                    }
+                                    OperationKind::Rename => {
+                                        self.language.text("Renomeando…", "Renaming…").to_owned()
+                                    }
+                                    _ => self.language.text("Aguarde…", "Working…").to_owned(),
+                                }
+                            } else if connected {
+                                self.language.text("Conectado", "Connected").to_owned()
+                            } else if paired {
+                                self.language
+                                    .text("Desconectado", "Disconnected")
+                                    .to_owned()
+                            } else {
+                                self.language
+                                    .text("Disponível para parear", "Available to pair")
+                                    .to_owned()
+                            };
+                            if pairing {
+                                secondary.push_str(" · ");
+                                secondary.push_str(self.language.text("pareando…", "pairing…"));
+                            }
+                            ui.label(egui::RichText::new(secondary).small().color(if connected {
+                                self.theme.accent
+                            } else {
+                                self.theme.muted
+                            }));
+                            if connected {
+                                if let Some(percent) = battery.filter(|value| *value <= 100) {
+                                    let color = battery_color(&self.theme, percent);
+                                    ui.horizontal(|ui| {
+                                        let (rect, _) = ui.allocate_exact_size(
+                                            egui::vec2(18.0, 11.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        draw_battery_icon(ui.painter(), rect, percent, color);
+                                        ui.label(
+                                            egui::RichText::new(format!("{percent}%"))
+                                                .small()
+                                                .color(color),
+                                        )
+                                        .on_hover_text(
+                                            self.language.text("Nível de bateria", "Battery level"),
+                                        );
+                                    });
+                                }
+                            }
+                        },
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("›", |ui| {
+                        ui.menu_button(self.language.text("Ações", "Actions"), |ui| {
                             if connected
                                 && ui
                                     .button(self.language.text("Desconectar", "Disconnect"))
@@ -785,6 +1065,7 @@ impl App {
                                 .button(self.language.text("Renomear", "Rename"))
                                 .clicked()
                             {
+                                self.rename_value = name.clone();
                                 self.rename = Some((path.clone(), name.clone()));
                                 ui.close();
                             }
@@ -809,9 +1090,16 @@ impl App {
                                 ui.close();
                             }
                         });
-                        if pairing {
+                        if pairing || busy {
                             if ui
-                                .button(self.language.text("Cancelar pareamento", "Cancel pairing"))
+                                .add_enabled(
+                                    pairing,
+                                    egui::Button::new(if pairing {
+                                        self.language.text("Cancelar pareamento", "Cancel pairing")
+                                    } else {
+                                        self.language.text("Aguarde…", "Working…")
+                                    }),
+                                )
                                 .clicked()
                             {
                                 self.send(Command::CancelPair(path.clone()));
@@ -820,15 +1108,30 @@ impl App {
                             // Connected-device actions live in the compact details menu.
                         } else if paired {
                             if ui
-                                .button(self.language.text("Conectar", "Connect"))
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(
+                                        egui::RichText::new(
+                                            self.language.text("Conectar", "Connect"),
+                                        )
+                                        .strong()
+                                        .color(self.theme.accent_foreground),
+                                    )
+                                    .fill(self.theme.accent),
+                                )
                                 .clicked()
                             {
                                 self.send(Command::Connect(path.clone()));
                             }
                         } else if ui
                             .add_enabled(
-                                !pairing,
-                                egui::Button::new(self.language.text("Parear", "Pair")),
+                                !busy,
+                                egui::Button::new(
+                                    egui::RichText::new(self.language.text("Parear", "Pair"))
+                                        .strong()
+                                        .color(self.theme.accent_foreground),
+                                )
+                                .fill(self.theme.accent),
                             )
                             .clicked()
                         {
@@ -853,17 +1156,28 @@ impl eframe::App for App {
             }
         }
         let t = self.theme.clone();
-        let mut visuals = egui::Visuals::dark();
+        let mut visuals = if t.light {
+            egui::Visuals::light()
+        } else {
+            egui::Visuals::dark()
+        };
         visuals.panel_fill = t.bg;
         visuals.window_fill = t.bg;
         visuals.extreme_bg_color = t.surface;
         visuals.faint_bg_color = t.surface;
         visuals.widgets.inactive.bg_fill = t.surface;
+        visuals.widgets.inactive.weak_bg_fill = t.surface;
+        visuals.widgets.inactive.fg_stroke.color = t.fg;
         visuals.widgets.hovered.bg_fill = t.hover;
+        visuals.widgets.hovered.fg_stroke.color = t.fg;
+        visuals.widgets.active.bg_fill = t.accent;
+        visuals.widgets.active.fg_stroke.color = t.accent_foreground;
+        visuals.widgets.noninteractive.fg_stroke.color = t.fg;
+        visuals.widgets.open.fg_stroke.color = t.fg;
         visuals.selection.bg_fill = t.accent;
+        visuals.selection.stroke.color = t.accent_foreground;
+        visuals.hyperlink_color = t.accent;
         visuals.override_text_color = Some(t.fg);
-        visuals.widgets.inactive.weak_bg_fill = t.hover;
-        visuals.widgets.inactive.fg_stroke.color = t.accent;
         visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
         visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
         ctx.set_visuals(visuals);
@@ -886,23 +1200,17 @@ impl eframe::App for App {
                             .color(t.fg),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_sized([28.0, 28.0], egui::Button::new("×").frame(false))
-                            .on_hover_text(self.language.text("Fechar", "Close"))
-                            .clicked()
-                        {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        if let Some(adapter) = self.snapshot.active_adapter().cloned() {
-                            let mut discoverable = adapter.discoverable;
-                            ui.menu_button("…", |ui| {
-                                if ui
-                                    .button(self.language.text("Atualizar", "Refresh"))
-                                    .clicked()
-                                {
-                                    self.send(Command::Refresh);
-                                    ui.close();
-                                }
+                        let adapter = self.snapshot.active_adapter().cloned();
+                        ui.menu_button(self.language.text("Opções", "Options"), |ui| {
+                            if ui
+                                .button(self.language.text("Atualizar", "Refresh"))
+                                .clicked()
+                            {
+                                self.send(Command::Refresh);
+                                ui.close();
+                            }
+                            if let Some(adapter) = &adapter {
+                                let mut discoverable = adapter.discoverable;
                                 if ui
                                     .add_enabled(
                                         adapter.powered,
@@ -918,8 +1226,8 @@ impl eframe::App for App {
                                 {
                                     self.send(Command::Discoverable(discoverable));
                                 }
-                            });
-                        }
+                            }
+                        });
                         if self.snapshot.adapters.len() > 1 {
                             let current = self
                                 .snapshot
@@ -963,9 +1271,11 @@ impl eframe::App for App {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
-                                        egui::RichText::new(
-                                            self.language.text("Bluetooth", "Bluetooth"),
-                                        )
+                                        egui::RichText::new(if adapter.powered {
+                                            self.language.text("Ligado", "On")
+                                        } else {
+                                            self.language.text("Desligado", "Off")
+                                        })
                                         .color(t.fg),
                                     );
                                     let visible_label = if adapter.discoverable {
@@ -986,11 +1296,25 @@ impl eframe::App for App {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        let toggle = Self::toggle(ui, adapter.powered, &t)
-                                            .on_hover_text(
+                                        let toggle = Self::toggle(
+                                            ui,
+                                            adapter.powered,
+                                            &t,
+                                            if adapter.powered {
                                                 self.language
-                                                    .text("Bluetooth ativado", "Bluetooth enabled"),
-                                            );
+                                                    .text("Bluetooth ligado", "Bluetooth on")
+                                            } else {
+                                                self.language
+                                                    .text("Bluetooth desligado", "Bluetooth off")
+                                            },
+                                        )
+                                        .on_hover_text(if adapter.powered {
+                                            self.language
+                                                .text("Desligar Bluetooth", "Turn Bluetooth off")
+                                        } else {
+                                            self.language
+                                                .text("Ligar Bluetooth", "Turn Bluetooth on")
+                                        });
                                         if toggle.clicked() {
                                             self.send(Command::Power(!adapter.powered));
                                         }
@@ -999,11 +1323,26 @@ impl eframe::App for App {
                             });
                         });
                 }
+                if !self.snapshot.bluez_available {
+                    ui.colored_label(
+                        t.error,
+                        self.language
+                            .text("Aguardando BlueZ…", "Waiting for BlueZ…"),
+                    );
+                } else if active_adapter.is_none() {
+                    ui.colored_label(
+                        t.muted,
+                        self.language.text(
+                            "Nenhum adaptador Bluetooth encontrado.",
+                            "No Bluetooth adapter found.",
+                        ),
+                    );
+                }
                 if let Some(err) = &self.error {
-                    ui.colored_label(egui::Color32::from_rgb(240, 110, 120), err);
+                    ui.colored_label(t.error, err);
                 }
                 if let Some(err) = self.snapshot.errors.last() {
-                    ui.colored_label(egui::Color32::from_rgb(240, 110, 120), &err.detail);
+                    ui.colored_label(t.error, &err.detail);
                 }
                 ui.add_space(3.0);
                 let list_height = (ui.available_height() - 62.0).max(80.0);
@@ -1013,78 +1352,85 @@ impl eframe::App for App {
                     .show(ui, |ui| {
                         let active = self.snapshot.active_adapter_path.as_deref();
                         let query = self.search.to_lowercase();
-                        let devices: Vec<_> = self
+                        let available: Vec<_> = self
                             .snapshot
                             .devices
                             .iter()
+                            .filter(|d| active == Some(d.adapter_path.as_str()))
+                            .cloned()
+                            .collect();
+                        let devices: Vec<_> = available
+                            .iter()
                             .filter(|d| {
-                                active == Some(d.adapter_path.as_str())
-                                    && (query.is_empty()
-                                        || d.display_name().to_lowercase().contains(&query)
-                                        || d.address.to_lowercase().contains(&query))
+                                query.is_empty()
+                                    || d.display_name().to_lowercase().contains(&query)
+                                    || d.address.to_lowercase().contains(&query)
                             })
                             .cloned()
                             .collect();
+                        let connected = devices
+                            .iter()
+                            .filter(|d| d.connected)
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        let paired = devices
+                            .iter()
+                            .filter(|d| d.paired && !d.connected)
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        let nearby = devices
+                            .iter()
+                            .filter(|d| !d.paired && !d.connected)
+                            .cloned()
+                            .collect::<Vec<_>>();
                         for (label, group) in [
-                            (
-                                self.language.text("Conectados", "Connected"),
-                                devices
-                                    .iter()
-                                    .filter(|d| d.connected)
-                                    .cloned()
-                                    .collect::<Vec<_>>(),
-                            ),
-                            (
-                                self.language.text("Pareados", "Paired"),
-                                devices
-                                    .iter()
-                                    .filter(|d| d.paired && !d.connected)
-                                    .cloned()
-                                    .collect(),
-                            ),
+                            (self.language.text("Conectados", "Connected"), connected),
+                            (self.language.text("Pareados", "Paired"), paired),
                             (
                                 self.language
                                     .text("Dispositivos próximos", "Nearby devices"),
-                                devices
-                                    .iter()
-                                    .filter(|d| !d.paired && !d.connected)
-                                    .cloned()
-                                    .collect(),
+                                nearby,
                             ),
                         ] {
-                            if group.is_empty() {
+                            let nearby_section = label
+                                == self
+                                    .language
+                                    .text("Dispositivos próximos", "Nearby devices");
+                            let group_empty = group.is_empty();
+                            if group.is_empty() && !nearby_section {
                                 continue;
                             }
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    egui::RichText::new(label.to_uppercase())
-                                        .small()
+                                    egui::RichText::new(label)
+                                        .size(12.0)
                                         .color(t.muted)
                                         .strong(),
                                 );
-                                if label
-                                    == self
-                                        .language
-                                        .text("Dispositivos próximos", "Nearby devices")
-                                {
+                                if nearby_section {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if devices.len() > 6 || !self.search.is_empty() {
-                                                ui.add(
-                                                    egui::TextEdit::singleline(&mut self.search)
-                                                        .hint_text(
-                                                            self.language
-                                                                .text("Pesquisar", "Search"),
-                                                        )
-                                                        .desired_width(100.0),
-                                                );
+                                            if !self.search.is_empty()
+                                                && ui.small_button("×").clicked()
+                                            {
+                                                self.search.clear();
                                             }
+                                            ui.add(
+                                                egui::TextEdit::singleline(&mut self.search)
+                                                    .hint_text(self.language.text(
+                                                        "Pesquisar dispositivos",
+                                                        "Search devices",
+                                                    ))
+                                                    .desired_width(150.0)
+                                                    .margin(egui::Margin::symmetric(6, 4)),
+                                            );
                                             if self.snapshot.scan_active {
                                                 ui.label(
                                                     egui::RichText::new(
-                                                        self.language.text("Buscando", "Scanning"),
+                                                        self.language
+                                                            .text("Buscando…", "Scanning…"),
                                                     )
                                                     .small()
                                                     .color(t.accent),
@@ -1110,8 +1456,67 @@ impl eframe::App for App {
                                     );
                                 }
                             });
-                            for device in group {
-                                self.device_row(ui, &device);
+                            for device in &group {
+                                self.device_row(ui, device);
+                            }
+                            if nearby_section && group_empty {
+                                if !self.search.is_empty() && devices.is_empty() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(self.language.text(
+                                            "Nenhum dispositivo corresponde à busca.",
+                                            "No devices match this search.",
+                                        ));
+                                        if ui
+                                            .small_button(self.language.text("Limpar", "Clear"))
+                                            .clicked()
+                                        {
+                                            self.search.clear();
+                                        }
+                                    });
+                                } else if !self.snapshot.bluez_available {
+                                    ui.colored_label(
+                                        t.muted,
+                                        self.language.text(
+                                            "O Bluetooth está indisponível no momento.",
+                                            "Bluetooth is currently unavailable.",
+                                        ),
+                                    );
+                                } else if active_adapter.is_none() {
+                                    ui.colored_label(
+                                        t.muted,
+                                        self.language.text(
+                                            "Conecte um adaptador Bluetooth para começar.",
+                                            "Connect a Bluetooth adapter to get started.",
+                                        ),
+                                    );
+                                } else if !active_adapter
+                                    .as_ref()
+                                    .is_some_and(|adapter| adapter.powered)
+                                {
+                                    ui.colored_label(
+                                        t.muted,
+                                        self.language.text(
+                                            "Ative o Bluetooth para procurar dispositivos.",
+                                            "Turn on Bluetooth to find devices.",
+                                        ),
+                                    );
+                                } else if self.snapshot.scan_active {
+                                    ui.colored_label(
+                                        t.muted,
+                                        self.language.text(
+                                            "Nenhum dispositivo encontrado ainda.",
+                                            "No devices found yet.",
+                                        ),
+                                    );
+                                } else {
+                                    ui.colored_label(
+                                        t.muted,
+                                        self.language.text(
+                                            "Nenhum dispositivo próximo encontrado.",
+                                            "No nearby devices found.",
+                                        ),
+                                    );
+                                }
                             }
                             if label == self.language.text("Pareados", "Paired") {
                                 ui.separator();
@@ -1119,7 +1524,7 @@ impl eframe::App for App {
                         }
                     });
                 let scanning = self.snapshot.scan_active && self.snapshot.scan_owned_by_lume;
-                let can_scan = active_adapter.as_ref().is_some_and(|a| a.powered);
+                let can_scan = scanning || active_adapter.as_ref().is_some_and(|a| a.powered);
                 let action = egui::Button::new(if scanning {
                     self.language.text("Parar descoberta", "Stop discovery")
                 } else {
@@ -1140,24 +1545,31 @@ impl eframe::App for App {
 
         if let Some((path, name)) = self.rename.clone() {
             let mut open = true;
-            let mut value = name.clone();
             let mut save = false;
+            let mut cancel = false;
             egui::Window::new(self.language.text("Renomear dispositivo", "Rename device"))
                 .open(&mut open)
+                .collapsible(false)
                 .show(&ctx, |ui| {
-                    ui.text_edit_singleline(&mut value);
+                    ui.label(&name);
+                    ui.text_edit_singleline(&mut self.rename_value);
                     ui.horizontal(|ui| {
                         if ui
                             .button(self.language.text("Cancelar", "Cancel"))
                             .clicked()
-                        {}
+                        {
+                            cancel = true;
+                        }
                         if ui.button(self.language.text("Salvar", "Save")).clicked() {
                             save = true;
                         }
                     });
                 });
+            if cancel {
+                open = false;
+            }
             if save {
-                self.send(Command::Rename(path, value));
+                self.send(Command::Rename(path, self.rename_value.clone()));
                 open = false;
             }
             if !open {
@@ -1209,7 +1621,7 @@ impl eframe::App for App {
                             "Digite o PIN solicitado pelo dispositivo.",
                             "Enter the PIN requested by the device.",
                         ));
-                        ui.text_edit_singleline(&mut self.pin);
+                        ui.add(egui::TextEdit::singleline(&mut self.pin).password(true));
                         if ui
                             .button(self.language.text("Confirmar", "Confirm"))
                             .clicked()
@@ -1223,7 +1635,7 @@ impl eframe::App for App {
                             self.language
                                 .text("Digite a chave numérica.", "Enter the passkey."),
                         );
-                        ui.text_edit_singleline(&mut self.pin);
+                        ui.add(egui::TextEdit::singleline(&mut self.pin).password(true));
                         if ui
                             .button(self.language.text("Confirmar", "Confirm"))
                             .clicked()
@@ -1294,26 +1706,32 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
-    let activation = prepare_activation();
+    let args: Vec<String> = std::env::args().collect();
+    let scenario = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--mock-state=").map(str::to_owned));
+    let mock = args.iter().any(|arg| arg == "--mock") || scenario.is_some();
+    let mock_state = mock.then(|| mock_snapshot_for(scenario.as_deref()));
+    let activation = prepare_activation(mock);
     if matches!(&activation, Activation::AlreadyRunning) {
         return Ok(());
     }
     let (command_tx, command_rx) = mpsc::sync_channel(32);
     let (event_tx, event_rx) = mpsc::channel();
-    let mock = std::env::args().any(|arg| arg == "--mock")
-        || std::env::var("LUME_BLUETOOTH_MOCK").as_deref() == Ok("1");
+    let shutdown = Arc::new(AtomicBool::new(false));
     let language = Language::current();
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(language.text("Bluetooth — Lume Shell", "Bluetooth — Lume Shell"))
-            .with_inner_size([440.0, 652.0])
-            .with_min_inner_size([420.0, 420.0]),
+            .with_inner_size([440.0, 580.0])
+            .with_min_inner_size([380.0, 380.0]),
         ..Default::default()
     };
     eframe::run_native(
         "lume-bluetooth",
         native,
         Box::new(move |cc| {
+            configure_fonts(&cc.egui_ctx);
             cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
                 style
                     .text_styles
@@ -1329,10 +1747,24 @@ fn main() -> eframe::Result {
                     .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
                 style.spacing.button_padding = egui::vec2(9.0, 8.0);
             });
-            if let Activation::Listener(listener) = activation {
-                serve_activation(listener, event_tx.clone(), cc.egui_ctx.clone());
+            if let Activation::Listener(listener, path, device, inode) = activation {
+                serve_activation(
+                    listener,
+                    path,
+                    device,
+                    inode,
+                    event_tx.clone(),
+                    cc.egui_ctx.clone(),
+                    shutdown.clone(),
+                );
             }
-            spawn_backend(command_rx, event_tx.clone(), cc.egui_ctx.clone(), mock);
+            spawn_backend(
+                command_rx,
+                event_tx.clone(),
+                cc.egui_ctx.clone(),
+                mock_state,
+                shutdown.clone(),
+            );
             let theme = read_theme(&palette_path());
             Ok(Box::new(App {
                 snapshot: empty_snapshot(),
@@ -1345,6 +1777,8 @@ fn main() -> eframe::Result {
                 rename: None,
                 forget: None,
                 pin: String::new(),
+                rename_value: String::new(),
+                shutdown,
             }))
         }),
     )
@@ -1357,12 +1791,15 @@ mod tests {
     #[test]
     fn reads_canonical_palette_colors() {
         let path = std::env::temp_dir().join(format!("lume-bt-palette-{}", std::process::id()));
-        std::fs::write(&path, r##"{"colors":{"backgroundOpaque":"#101010","surface":"#202020","surfaceHover":"#303030","foreground":"#eeeeee","textMuted":"#bbbbbb","accent":"#ffcc00","border":"#555555"}}"##).unwrap();
+        std::fs::write(&path, r##"{"colors":{"backgroundOpaque":"#f0f0f0","surface":"#202020","surfaceContainer":"#292929","surfaceHover":"#303030","foreground":"#eeeeee","textMuted":"#bbbbbb","primary":"#ffcc00","onPrimary":"#111111","green":"#00dd00","yellow":"#dddd00","red":"#dd0000","error":"#ee0000","border":"#555555"}}"##).unwrap();
         let theme = read_theme(&path);
         let _ = std::fs::remove_file(path);
-        assert_eq!(theme.bg, c("#101010"));
+        assert_eq!(theme.bg, c("#f0f0f0"));
+        assert_eq!(theme.surface, c("#292929"));
         assert_eq!(theme.accent, c("#ffcc00"));
         assert_eq!(theme.fg, c("#eeeeee"));
+        assert_eq!(theme.accent_foreground, c("#111111"));
+        assert!(theme.light);
     }
 
     #[test]
@@ -1370,6 +1807,41 @@ mod tests {
         let path = std::env::temp_dir().join(format!("lume-bt-missing-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
         assert_eq!(read_theme(&path), Theme::default());
+    }
+
+    #[test]
+    fn mock_activation_uses_a_separate_endpoint_from_the_real_window() {
+        let runtime = std::path::Path::new("/run/user/1000");
+        let real = activation_path_in(runtime, false);
+        let mock = activation_path_in(runtime, true);
+        assert_eq!(real.file_name().unwrap(), "lume-bluetooth.sock");
+        assert_eq!(mock.file_name().unwrap(), "lume-bluetooth-mock.sock");
+        assert_ne!(real, mock);
+    }
+
+    #[test]
+    fn mock_visual_states_cover_disabled_empty_missing_adapter_and_low_battery() {
+        assert!(!mock_snapshot_for(Some("disabled")).adapters[0].powered);
+        let empty = mock_snapshot_for(Some("empty"));
+        assert!(empty.devices.is_empty());
+        assert!(mock_snapshot_for(Some("no-adapter"))
+            .active_adapter()
+            .is_none());
+        let low = mock_snapshot_for(Some("low-battery"));
+        assert_eq!(
+            low.devices.iter().find(|d| d.connected).unwrap().battery,
+            Some(15)
+        );
+    }
+
+    #[test]
+    fn battery_thresholds_follow_theme_semantics_and_keep_zero_red() {
+        let theme = Theme::default();
+        assert_eq!(battery_color(&theme, 36), theme.green);
+        assert_eq!(battery_color(&theme, 35), theme.yellow);
+        assert_eq!(battery_color(&theme, 16), theme.yellow);
+        assert_eq!(battery_color(&theme, 15), theme.red);
+        assert_eq!(battery_color(&theme, 0), theme.red);
     }
 
     #[test]

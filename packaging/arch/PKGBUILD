@@ -8,7 +8,8 @@ arch=('x86_64')
 url='https://github.com/emanuelserpa/lume-shell'
 license=('MIT')
 depends=('quickshell' 'qt6-5compat' 'qt6-declarative' 'glib2' 'gtk3' 'sqlite' 'python' 'python-requests'
-  'python-pillow' 'systemd' 'polkit' 'util-linux' 'fontconfig' 'kitty')
+  'python-pillow' 'systemd' 'polkit' 'util-linux' 'fontconfig' 'kitty' 'dbus' 'wayland'
+  'libxkbcommon' 'libglvnd')
 optdepends=(
   'power-profiles-daemon: power profile switching (or compatible tuned-ppd)'
   'noto-fonts: default interface font family'
@@ -20,8 +21,6 @@ optdepends=(
   'network-manager-applet: advanced network connection editor'
   'bluez: Bluetooth controls'
   'bluez-utils: bluetoothctl for quick Bluetooth actions'
-  'libxkbcommon: Wayland input for the Bluetooth settings window'
-  'libglvnd: OpenGL rendering for the Bluetooth settings window'
   'pipewire: audio controls'
   'wireplumber: audio device management'
   'xdg-utils: opening URLs and applications'

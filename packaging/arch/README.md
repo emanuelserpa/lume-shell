@@ -55,6 +55,12 @@ primeira distribuição do pacote. O pacote registra a licença MIT e instala o
 arquivo `LICENSE` em `/usr/share/licenses/lume-shell/LICENSE`. Ativos e
 dependências de terceiros mantêm suas licenças próprias.
 
+O pacote inclui o executável nativo `lume-bluetooth`, compilado offline pelo
+Cargo com o lockfile versionado. `dbus`, `wayland`, `libxkbcommon` e `libglvnd`
+são dependências de runtime da janela; `bluez` e `bluez-utils` permanecem
+opcionais para que a shell possa exibir o estado Bluetooth e oferecer ações
+rápidas quando BlueZ estiver instalado.
+
 ### ReGreet opcional
 
 O pacote inclui modelos para o ReGreet sem substituir a configuração de login

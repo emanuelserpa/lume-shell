@@ -60,8 +60,12 @@ PopupCard {
   `core.stop_discovery(client_id, now_ms)` when it closes. It will not stop an
   external session it did not start.
 - The `apps/lume-bluetooth` window consumes `current_palette.json`; use
-  `lume-bluetooth --mock` for hardware-free UI checks. It is activated from the
-  popup and Spotlight, with one process per user runtime directory.
+  `lume-bluetooth --mock` for hardware-free UI checks, or
+  `lume-bluetooth --mock-state=low-battery` for a deterministic low-battery
+  fixture. Mock mode requires an explicit argument and uses a separate
+  `lume-bluetooth-mock.sock`; the real popup/Spotlight launch uses
+  `lume-bluetooth.sock`. Repeated activation only focuses a window of the same
+  mode.
 - `lumeshell-session bluetooth-discovery` is the popup's long-running discovery
   owner. Let the Quickshell `Process` lifetime own it; do not add a direct
   `bluetoothctl scan off` that could stop another client.

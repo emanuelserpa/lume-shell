@@ -1,9 +1,11 @@
-use crate::transport::{AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError};
+use crate::transport::{
+    AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError,
+};
 use crate::types::{
-    AdapterInfo, AgentConfig, AgentPrompt, AgentReply, AuthRequestKind, CoreError, CoreSnapshot,
-    DeviceInfo, ErrorCode, InterfaceMap, LUME_AGENT_PATH, ManagedObjects, OperationKind,
-    OperationPhase, PendingOperation, PropertyMap, VERSION, derive_device_category,
-    has_audio_capability,
+    derive_device_category, has_audio_capability, AdapterInfo, AgentConfig, AgentPrompt,
+    AgentReply, AuthRequestKind, CoreError, CoreSnapshot, DeviceInfo, ErrorCode, InterfaceMap,
+    ManagedObjects, OperationKind, OperationPhase, PendingOperation, PropertyMap, LUME_AGENT_PATH,
+    VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -149,7 +151,7 @@ pub struct BluetoothCore<T: BluezTransport> {
     next_op_id: u64,
     next_prompt_id: u64,
     scan_leases: BTreeMap<String, (String, u64)>, // client_id -> (adapter_path, expires_at_ms)
-    discovery_owned_by_lume: BTreeSet<String>,     // per-adapter sessions started by this connection
+    discovery_owned_by_lume: BTreeSet<String>,    // per-adapter sessions started by this connection
     agent_registered: bool,
     active_prompt: Option<ActivePromptRecord>,
     active_clients: BTreeSet<String>,
@@ -250,7 +252,8 @@ impl<T: BluezTransport> BluetoothCore<T> {
 
         for (path, ifaces) in objects {
             if let Some(props) = ifaces.get("org.bluez.Adapter1") {
-                self.adapters.insert(path.clone(), parse_adapter(path, props));
+                self.adapters
+                    .insert(path.clone(), parse_adapter(path, props));
             }
             if let Some(dev) = parse_device(path, ifaces) {
                 let is_unpaired = !dev.paired && !dev.connected;
@@ -434,7 +437,11 @@ impl<T: BluezTransport> BluetoothCore<T> {
         if let Some((old_adapter, _)) = self.scan_leases.get(client_id).cloned() {
             if old_adapter != adapter {
                 self.scan_leases.remove(client_id);
-                if !self.scan_leases.values().any(|(leased, _)| leased == &old_adapter) {
+                if !self
+                    .scan_leases
+                    .values()
+                    .any(|(leased, _)| leased == &old_adapter)
+                {
                     self.stop_owned_discovery(&old_adapter, now_ms)?;
                 }
             }
@@ -466,7 +473,11 @@ impl<T: BluezTransport> BluetoothCore<T> {
         let Some((adapter, _)) = removed else {
             return Ok(());
         };
-        if self.scan_leases.values().any(|(leased, _)| leased == &adapter) {
+        if self
+            .scan_leases
+            .values()
+            .any(|(leased, _)| leased == &adapter)
+        {
             return Ok(());
         }
         self.stop_owned_discovery(&adapter, now_ms)
@@ -588,13 +599,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
                 initiator_client_id: None,
             },
         )?;
-        if let Err(err) = self.transport.call_method(
-            device_path,
-            "org.bluez.Device1",
-            "Disconnect",
-            &[],
-            10_000,
-        ) {
+        if let Err(err) =
+            self.transport
+                .call_method(device_path, "org.bluez.Device1", "Disconnect", &[], 10_000)
+        {
             return Err(self.fail_op(op.id, err, now_ms));
         }
         if already {
@@ -657,11 +665,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
         Ok(self.op_by_id(op.id).unwrap_or(op))
     }
 
-    pub fn cancel_pairing(
-        &mut self,
-        device_path: &str,
-        now_ms: u64,
-    ) -> Result<(), CoreError> {
+    pub fn cancel_pairing(&mut self, device_path: &str, now_ms: u64) -> Result<(), CoreError> {
         let dev = self.validate_device_on_powered_adapter(device_path, now_ms)?;
         if let Some(active) = self.active_prompt.take() {
             if active.prompt.device_path == device_path && !active.is_display_only {
@@ -683,7 +687,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
         for op in &mut self.pending_ops {
             if op.target_path == device_path
                 && op.kind == OperationKind::Pair
-                && matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
+                && matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
             {
                 op.phase = OperationPhase::Cancelled;
                 op.error_code = Some(ErrorCode::AuthCanceled);
@@ -746,10 +753,7 @@ impl<T: BluezTransport> BluetoothCore<T> {
     ) -> Result<PendingOperation, CoreError> {
         let dev = self.validate_device_on_powered_adapter(device_path, now_ms)?;
         let trimmed = new_alias.trim();
-        if trimmed.is_empty()
-            || trimmed.len() > 128
-            || trimmed.chars().any(|c| c.is_control())
-        {
+        if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(|c| c.is_control()) {
             return Err(CoreError {
                 code: ErrorCode::InvalidInput,
                 detail: "invalid device alias".to_string(),
@@ -908,7 +912,11 @@ impl<T: BluezTransport> BluetoothCore<T> {
             })
     }
 
-    pub fn poll_and_process(&mut self, wait_ms: i32, now_ms: u64) -> Result<CoreSnapshot, CoreError> {
+    pub fn poll_and_process(
+        &mut self,
+        wait_ms: i32,
+        now_ms: u64,
+    ) -> Result<CoreSnapshot, CoreError> {
         let events = self.transport.poll_events(wait_ms).map_err(|e| {
             let code = e.to_error_code();
             if code == ErrorCode::BluezUnavailable {
@@ -964,8 +972,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
 
         // Expire stuck pending operations so UI controls cannot stay disabled forever.
         for op in &mut self.pending_ops {
-            if matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
-                && op.deadline_ms <= now_ms
+            if matches!(
+                op.phase,
+                OperationPhase::Requested | OperationPhase::Pending
+            ) && op.deadline_ms <= now_ms
             {
                 op.phase = OperationPhase::Failed;
                 let code = match op.kind {
@@ -973,7 +983,8 @@ impl<T: BluezTransport> BluetoothCore<T> {
                     _ => ErrorCode::ConnectionFailed,
                 };
                 op.error_code = Some(code);
-                op.error_detail = Some("operation timed out waiting for BlueZ state change".to_string());
+                op.error_detail =
+                    Some("operation timed out waiting for BlueZ state change".to_string());
                 self.op_expectations.remove(&op.id);
                 if op.kind == OperationKind::Pair {
                     if let Some(d) = self.devices.get_mut(&op.target_path) {
@@ -1253,7 +1264,8 @@ impl<T: BluezTransport> BluetoothCore<T> {
         if let Some(existing) = self.active_prompt.as_mut() {
             if existing.prompt.device_path == device_path && is_display_only {
                 existing.prompt.auth = auth;
-                existing.prompt.expires_at_ms = now_ms.saturating_add(DEFAULT_AUTH_PROMPT_TIMEOUT_MS);
+                existing.prompt.expires_at_ms =
+                    now_ms.saturating_add(DEFAULT_AUTH_PROMPT_TIMEOUT_MS);
                 return;
             }
             if !is_display_only {
@@ -1273,7 +1285,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
         let initiator = self.pending_ops.iter().rev().find_map(|op| {
             if op.target_path == device_path
                 && op.kind == OperationKind::Pair
-                && matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
+                && matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
             {
                 self.op_expectations
                     .get(&op.id)
@@ -1315,11 +1330,13 @@ impl<T: BluezTransport> BluetoothCore<T> {
         }
         let mut op_ids = Vec::new();
         for op in &self.pending_ops {
-            let matches_op = matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
-                && (op.target_path == object_path
-                    || (method == "RemoveDevice"
-                        && op.adapter_path == object_path
-                        && op.kind == OperationKind::Remove));
+            let matches_op = matches!(
+                op.phase,
+                OperationPhase::Requested | OperationPhase::Pending
+            ) && (op.target_path == object_path
+                || (method == "RemoveDevice"
+                    && op.adapter_path == object_path
+                    && op.kind == OperationKind::Remove));
             if matches_op {
                 op_ids.push(op.id);
             }
@@ -1367,7 +1384,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
             }
         }
         for op in &mut self.pending_ops {
-            if matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending) {
+            if matches!(
+                op.phase,
+                OperationPhase::Requested | OperationPhase::Pending
+            ) {
                 op.phase = OperationPhase::Failed;
                 op.error_code = Some(ErrorCode::BluezUnavailable);
                 op.error_detail = Some("BlueZ service disconnected".to_string());
@@ -1390,7 +1410,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
         }
         for op in &mut self.pending_ops {
             if op.target_path == device_path
-                && matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
+                && matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
             {
                 if op.kind == OperationKind::Remove {
                     op.phase = OperationPhase::Confirmed;
@@ -1407,7 +1430,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
     fn fail_ops_for_adapter(&mut self, adapter_path: &str, code: ErrorCode, _now_ms: u64) {
         for op in &mut self.pending_ops {
             if op.adapter_path == adapter_path
-                && matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
+                && matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
             {
                 op.phase = OperationPhase::Failed;
                 op.error_code = Some(code);
@@ -1420,7 +1446,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
     fn reconcile_pending_ops(&mut self, _now_ms: u64) {
         let mut to_confirm = Vec::new();
         for op in &self.pending_ops {
-            if !matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending) {
+            if !matches!(
+                op.phase,
+                OperationPhase::Requested | OperationPhase::Pending
+            ) {
                 continue;
             }
             let Some(exp) = self.op_expectations.get(&op.id) else {
@@ -1508,7 +1537,12 @@ impl<T: BluezTransport> BluetoothCore<T> {
         now_ms: u64,
     ) -> Result<String, CoreError> {
         let adapter = self.resolve_adapter(adapter_path, now_ms)?;
-        if !self.adapters.get(&adapter).map(|a| a.powered).unwrap_or(false) {
+        if !self
+            .adapters
+            .get(&adapter)
+            .map(|a| a.powered)
+            .unwrap_or(false)
+        {
             return Err(CoreError {
                 code: ErrorCode::AdapterOff,
                 detail: "adapter is powered off".to_string(),
@@ -1576,7 +1610,10 @@ impl<T: BluezTransport> BluetoothCore<T> {
         // Prevent competing in-flight ops on the same target (except CancelPair).
         if self.pending_ops.iter().any(|op| {
             op.target_path == target_path
-                && matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending)
+                && matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
         }) {
             return Err(CoreError {
                 code: ErrorCode::OperationInFlight,
@@ -1588,11 +1625,12 @@ impl<T: BluezTransport> BluetoothCore<T> {
 
         // Bound pending op history.
         if self.pending_ops.len() >= MAX_PENDING_OPS {
-            if let Some(pos) = self
-                .pending_ops
-                .iter()
-                .position(|op| !matches!(op.phase, OperationPhase::Requested | OperationPhase::Pending))
-            {
+            if let Some(pos) = self.pending_ops.iter().position(|op| {
+                !matches!(
+                    op.phase,
+                    OperationPhase::Requested | OperationPhase::Pending
+                )
+            }) {
                 let removed = self.pending_ops.remove(pos);
                 self.op_expectations.remove(&removed.id);
             }
@@ -1690,9 +1728,14 @@ impl<T: BluezTransport> BluetoothCore<T> {
         let active_path = self.active_adapter_path.as_deref();
         let scan_active = active_adapter.map(|a| a.discovering).unwrap_or(false)
             || active_path.is_some_and(|path| self.scan_leases.values().any(|(ap, _)| ap == path));
-        let scan_owned = active_path.is_some_and(|path| self.discovery_owned_by_lume.contains(path));
+        let scan_owned =
+            active_path.is_some_and(|path| self.discovery_owned_by_lume.contains(path));
         let scan_expires_at_ms = active_path.and_then(|path| {
-            self.scan_leases.values().filter(|(ap, _)| ap == path).map(|(_, e)| *e).max()
+            self.scan_leases
+                .values()
+                .filter(|(ap, _)| ap == path)
+                .map(|(_, e)| *e)
+                .max()
         });
 
         CoreSnapshot {

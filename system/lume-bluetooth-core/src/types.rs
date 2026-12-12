@@ -154,7 +154,10 @@ pub fn derive_device_category(icon: &str, class: u32, name: &str) -> DeviceCateg
     if name_low.contains("speaker") || name_low.contains("soundbar") {
         return DeviceCategory::AudioSpeaker;
     }
-    if name_low.contains("keyboard") || name_low.contains("teclado") || name_low.contains("keychron") {
+    if name_low.contains("keyboard")
+        || name_low.contains("teclado")
+        || name_low.contains("keychron")
+    {
         return DeviceCategory::InputKeyboard;
     }
     if name_low.contains("mouse") || name_low.contains("trackpad") {
@@ -184,7 +187,8 @@ pub fn derive_device_category(icon: &str, class: u32, name: &str) -> DeviceCateg
 
 pub fn has_audio_capability(uuids: &[String], icon: &str, class: u32) -> bool {
     let icon_low = icon.to_ascii_lowercase();
-    if icon_low.contains("audio") || icon_low.contains("headphone") || icon_low.contains("headset") {
+    if icon_low.contains("audio") || icon_low.contains("headphone") || icon_low.contains("headset")
+    {
         return true;
     }
     if ((class >> 8) & 0x1F) == 4 {

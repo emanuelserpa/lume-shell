@@ -114,14 +114,17 @@ impl TransportError {
         if name == "org.bluez.Error.NotReady" {
             return ErrorCode::AdapterOff;
         }
-        if name == "org.bluez.Error.DoesNotExist" || name == "org.freedesktop.DBus.Error.UnknownObject"
+        if name == "org.bluez.Error.DoesNotExist"
+            || name == "org.freedesktop.DBus.Error.UnknownObject"
         {
             return ErrorCode::DeviceNotFound;
         }
         if name == "org.bluez.Error.AuthenticationCanceled" {
             return ErrorCode::AuthCanceled;
         }
-        if name == "org.bluez.Error.AuthenticationTimeout" || name == "org.freedesktop.DBus.Error.NoReply" {
+        if name == "org.bluez.Error.AuthenticationTimeout"
+            || name == "org.freedesktop.DBus.Error.NoReply"
+        {
             return ErrorCode::AuthTimeout;
         }
         if name == "org.bluez.Error.AuthenticationFailed"
@@ -217,11 +220,7 @@ pub trait BluezTransport {
         value: DbusArg,
         timeout_ms: i32,
     ) -> Result<(), TransportError>;
-    fn register_agent(
-        &mut self,
-        agent_path: &str,
-        capability: &str,
-    ) -> Result<(), TransportError>;
+    fn register_agent(&mut self, agent_path: &str, capability: &str) -> Result<(), TransportError>;
     fn unregister_agent(&mut self, agent_path: &str) -> Result<(), TransportError>;
     fn request_default_agent(&mut self, agent_path: &str) -> Result<(), TransportError>;
     fn poll_events(&mut self, wait_ms: i32) -> Result<Vec<BusEvent>, TransportError>;
