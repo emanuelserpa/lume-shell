@@ -17,6 +17,15 @@ QtObject {
     readonly property color cOrange: palette.orange
     readonly property color cRed: palette.red
     readonly property color cSecondary: palette.offWhite
+    property bool bluetoothAvailable: false
+
+    Process {
+        id: bluetoothAvailabilityProbe
+        command: ["/usr/bin/test", "-x", "/usr/bin/lume-bluetooth"]
+        onExited: root.bluetoothAvailable = bluetoothAvailabilityProbe.exitCode === 0
+    }
+
+    Component.onCompleted: bluetoothAvailabilityProbe.running = true
 
     function configCategories() {
         const themeName = ThemeState.currentPalette?.name ?? ThemeState.currentTheme
@@ -224,8 +233,9 @@ QtObject {
     function connectionActions() {
         const locale = Qt.locale().name.toLowerCase().replace("-", "_")
         const ptBr = locale.startsWith("pt_br")
-        return [
-            {
+        const actions = []
+        if (root.bluetoothAvailable) {
+            actions.push({
                 kind: "app_exec",
                 command: ["lume-bluetooth"],
                 title: ptBr ? "Configurações Bluetooth" : "Bluetooth Settings",
@@ -234,7 +244,9 @@ QtObject {
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan
-            },
+            })
+        }
+        actions.push(
             {
                 kind: "app_exec",
                 command: ["pwvucontrol"],
@@ -244,7 +256,8 @@ QtObject {
                 tablerIcon: "bar-volume",
                 color: root.cCyan
             }
-        ]
+        )
+        return actions
     }
 
     function systemActionsList() {
