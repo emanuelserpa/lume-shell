@@ -30,7 +30,9 @@ QtObject {
     }
 
     function score(item, query) {
-        const title = matchScore(item.title, query)
+        const aliases = (item.aliases ?? []).map(alias => matchScore(alias, query))
+        const aliasScore = aliases.length ? Math.max(...aliases) : 0
+        const title = Math.max(matchScore(item.title, query), aliasScore)
         const subtitle = matchScore(item.subtitle, query)
         const provider = String(item.provider ?? "")
         if (title === 0 && subtitle === 0) {

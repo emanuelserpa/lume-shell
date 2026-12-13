@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.services
 
 // Etapa 1 do fatiamento do Spotlight: construção das ações de `:`.
@@ -17,6 +18,17 @@ QtObject {
     readonly property color cOrange: palette.orange
     readonly property color cRed: palette.red
     readonly property color cSecondary: palette.offWhite
+    property bool bluetoothAvailable: false
+
+    readonly property Process bluetoothAvailabilityProbe: Process {
+        id: bluetoothAvailabilityProbe
+        command: ["/usr/bin/test", "-x", "/usr/bin/lume-bluetooth"]
+        onExited: function(exitCode) {
+            root.bluetoothAvailable = exitCode === 0
+        }
+    }
+
+    Component.onCompleted: bluetoothAvailabilityProbe.running = true
 
     function configCategories() {
         const themeName = ThemeState.currentPalette?.name ?? ThemeState.currentTheme
@@ -222,16 +234,22 @@ QtObject {
     }
 
     function connectionActions() {
-        return [
-            {
+        const locale = Qt.locale().name.toLowerCase().replace("-", "_")
+        const ptBr = locale.startsWith("pt_br")
+        const actions = []
+        if (root.bluetoothAvailable) {
+            actions.push({
                 kind: "app_exec",
-                command: ["blueberry"],
-                title: "Dispositivos Bluetooth",
-                subtitle: "Abrir painel de pareamento e conexões Bluetooth",
+                command: ["lume-bluetooth"],
+                title: ptBr ? "Configurações Bluetooth" : "Bluetooth Settings",
+                subtitle: ptBr ? "Gerenciar dispositivos e conexões Bluetooth" : "Manage Bluetooth devices and connections",
+                aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan
-            },
+            })
+        }
+        actions.push(
             {
                 kind: "app_exec",
                 command: ["pwvucontrol"],
@@ -241,7 +259,8 @@ QtObject {
                 tablerIcon: "bar-volume",
                 color: root.cCyan
             }
-        ]
+        )
+        return actions
     }
 
     function systemActionsList() {

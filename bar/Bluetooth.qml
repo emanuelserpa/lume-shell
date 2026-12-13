@@ -71,10 +71,6 @@ Item {
         if (discoveryProc.running)
             discoveryProc.running = false
 
-        if (!discoveryStopProc.running
-                && Boolean(root.bluetoothData.available)) {
-            discoveryStopProc.running = true
-        }
     }
 
     CommandAction {
@@ -91,16 +87,11 @@ Item {
         onFinished: actionFeedback.finish()
     }
 
-    // Keep discovery separate so its long-running command cannot block
-    // connect/disconnect/power actions from the popup.
+    // A private BlueZ discovery lease keeps popup scans separate from quick
+    // actions and from discovery sessions owned by external applications.
     Process {
         id: discoveryProc
-        command: ["bluetoothctl", "scan", "on"]
-    }
-
-    Process {
-        id: discoveryStopProc
-        command: ["bluetoothctl", "scan", "off"]
+        command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "bluetooth-discovery"]
     }
 
     Timer {
@@ -188,7 +179,7 @@ Item {
                 root.runAction(["remove", mac], false, "device:" + mac)
             }
 
-            onSettingsRequested: Quickshell.execDetached(["blueberry"])
+            onSettingsRequested: Quickshell.execDetached(["lume-bluetooth"])
         }
 
         mouseArea.onClicked: function(mouse) {

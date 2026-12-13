@@ -1,0 +1,10 @@
+[package]
+name = "lume-bluetooth"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "clipboard", "accesskit"] }
+lume-bluetooth-core = { path = "../../system/lume-bluetooth-core" }
+serde_json = "1"

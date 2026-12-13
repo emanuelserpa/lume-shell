@@ -8,6 +8,7 @@ description = "Lume Shell native session, clipboard, launcher, notification stor
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 libc = "0.2"
+lume-bluetooth-core = { path = "../lume-bluetooth-core" }
 rusqlite = "0.32"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

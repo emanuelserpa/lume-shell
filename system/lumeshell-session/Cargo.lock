@@ -254,11 +254,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-bluetooth-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lumeshell-session"
 version = "0.1.0"
 dependencies = [
  "image",
  "libc",
+ "lume-bluetooth-core",
  "rusqlite",
  "serde",
  "serde_json",

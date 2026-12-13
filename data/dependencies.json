@@ -220,13 +220,6 @@
       "arch_source": "official repositories"
     },
     {
-      "command": "blueberry",
-      "level": "feature",
-      "purpose": "configurações avançadas de Bluetooth",
-      "arch_package": "blueberry",
-      "arch_source": "official repositories"
-    },
-    {
       "command": "pwvucontrol",
       "level": "feature",
       "purpose": "configurações avançadas de áudio",
