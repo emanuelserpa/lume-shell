@@ -167,17 +167,15 @@ Há três ilhas principais e até três condicionais:
 `Network` e `Bluetooth` são autônomos na barra (assim como `Audio`), exibindo
 seu próprio `Pill` com ícone vetorial Tabler e ancorando `NetworkPopup` e
 `BluetoothPopup` diretamente no próprio indicador. `Network` permanece logo após
-`Tray` no código. `ScreenRecording` fica oculto na barra enquanto `StatusIsland`
-exibe a gravação em andamento. `QuickStatusIndicators` não está montado
-em `Bar.qml`. Atualizações têm popup próprio. As pills dentro das ilhas usam
+`Tray` no código. A gravação em andamento é exibida por `StatusIsland`
+e disparada em `NotificationControl`. Atualizações têm popup próprio. As pills dentro das ilhas usam
 `plain` para evitar molduras duplicadas.
 
 Não atribuir a todos os widgets as mesmas ações de botão direito ou scroll.
 Preservar as ações específicas: áudio usa scroll para volume; relógio tem ação
-de inibição; bandeja encaminha eventos aos aplicativos. A MediaIsland atual
+de inibição; bandeja encaminha eventos aos aplicativos. A `MediaIsland` atual
 abre o popup Spotify por clique, mostra capa, metadados, progresso e controles
-de transporte; anterior/próxima faixa aparecem no hover. Não confundi-la com o
-antigo componente `Media.qml` e seu hover preview.
+de transporte; anterior/próxima faixa aparecem no hover.
 
 ## 6. Superfícies, foco e navegação
 

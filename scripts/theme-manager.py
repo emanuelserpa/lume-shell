@@ -83,18 +83,13 @@ from theme_system.palettes import (
     build_qt_scheme_text as _build_qt_scheme_text,
     build_qtengine_colors,
     chameleon_derived as _chameleon_derived,
-    chameleon_for_template_hex as _chameleon_for_template_hex,
-    kde_scheme_blocks as _kde_scheme_blocks,
     libadwaita_recolor_css,
-    mix_hex as _mix_hex,
     omarchy_semantic_colors as _omarchy_semantic_colors,
     omarchy_theme_contents,
     readable_contrast_on as _readable_contrast_on,
     recolor_css_template as _recolor_css_template,
-    recolor_rgb_triplets as _recolor_rgb_triplets,
     recolor_svg_text as _recolor_svg_text,
     relative_luminance as _relative_luminance,
-    triplet as _triplet,
 )
 from theme_system.ownership import (
     UnsafeDestinationError,
@@ -414,10 +409,6 @@ def get_chameleon_palette(variant_id: str = "chameleon", wallpaper_path: object 
         except Exception:
             pass
     return extract_chameleon_palette(target_variant=v)
-
-
-def _unset_placeholder():
-    return None
 
 
 def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path | None = None) -> Path:
