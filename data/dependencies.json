@@ -80,13 +80,6 @@
       "arch_source": "official repositories"
     },
     {
-      "command": "bluetoothctl",
-      "level": "feature",
-      "purpose": "controle Bluetooth",
-      "arch_package": "bluez-utils",
-      "arch_source": "official repositories"
-    },
-    {
       "command": "wpctl",
       "level": "feature",
       "purpose": "áudio PipeWire",

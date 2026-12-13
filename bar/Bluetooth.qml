@@ -76,8 +76,8 @@ Item {
     CommandAction {
         id: actionProc
         baseCommand: [
-            "python3",
-            Quickshell.shellDir + "/scripts/bluetooth-action.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "bluetooth-action"
         ]
         fallbackError: "A operação Bluetooth falhou."
         refreshTarget: bluetoothState

@@ -9,8 +9,6 @@ import unittest
 
 from tests.helpers import SCRIPT_DIR, import_script, run_session_json
 
-bt_ctl_mod = import_script("bt_ctl", "bt_ctl.py")
-bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
 net_action_mod = import_script("network_action", "network-action.py")
 printer_status_mod = import_script("printer_status", "printer-status.py")
 printer_action_mod = import_script("printer_action", "printer-action.py")
@@ -190,100 +188,20 @@ class TestContracts(unittest.TestCase):
         else:
             self.assertIsInstance(data["error"], str)
 
-    def test_bt_ctl_runner_contract(self):
-        import subprocess as sp
-
-        def fake_proc(rc, out="", err=""):
-            proc = MagicMock()
-            proc.returncode = rc
-            proc.stdout = out
-            proc.stderr = err
-            return proc
-
-        # 1. Success passes through untouched (single invocation)
-        with patch.object(bt_ctl_mod.subprocess, "run",
-                          return_value=fake_proc(0, "Controller XX", "")) as mock_run, \
-             patch.object(bt_ctl_mod.time, "sleep"):
-            rc, out, err = bt_ctl_mod.run_bt(["bluetoothctl", "show"], timeout=2)
-            self.assertEqual(rc, 0)
-            self.assertEqual(out, "Controller XX")
-            self.assertEqual(mock_run.call_count, 1)
-
-        # 2. SIGABRT-style death (rc -6 / 134) retries once, then succeeds
-        for death_rc in (-6, 134):
-            with patch.object(bt_ctl_mod.subprocess, "run",
-                              side_effect=[fake_proc(death_rc), fake_proc(0, "ok", "")]) as mock_run, \
-                 patch.object(bt_ctl_mod.time, "sleep"):
-                rc, out, _ = bt_ctl_mod.run_bt(["bluetoothctl", "show"], timeout=2)
-                self.assertEqual(rc, 0)
-                self.assertEqual(out, "ok")
-                self.assertEqual(mock_run.call_count, 2)
-
-        # 3. Persistent crash surfaces the last result (no hang, no raise)
-        with patch.object(bt_ctl_mod.subprocess, "run",
-                          return_value=fake_proc(-6)) as mock_run, \
-             patch.object(bt_ctl_mod.time, "sleep"):
-            rc, _, _ = bt_ctl_mod.run_bt(["bluetoothctl", "show"], timeout=2)
-            self.assertEqual(rc, -6)
-            self.assertEqual(mock_run.call_count, 2)
-
-        # 4. Timeout maps to rc 124 without raising
-        with patch.object(bt_ctl_mod.subprocess, "run",
-                          side_effect=sp.TimeoutExpired(cmd="x", timeout=1)):
-            rc, _, err = bt_ctl_mod.run_bt(["bluetoothctl", "show"], timeout=1)
-            self.assertEqual(rc, 124)
-            self.assertIn("tempo", err)
-
     def test_bluetooth_action_contract(self):
-        buf = io.StringIO()
-        with patch("sys.stdout", buf):
-            code = bt_action_mod.result(True, "power-on")
-        self.assertEqual(code, 0)
-        payload = json.loads(buf.getvalue())
-        self.assertIn("ok", payload)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["action"], "power-on")
-        self.assertIsNone(payload["error"])
+        rc, payload, _ = run_session_json("bluetooth-action", "connect", "bad-mac")
+        self.assertEqual(rc, 1)
+        self.assertEqual(payload["version"], 1)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["action"], "connect")
+        self.assertEqual(payload["error"], "Dispositivo inválido.")
 
-        buf_err = io.StringIO()
-        with patch("sys.stdout", buf_err):
-            code = bt_action_mod.result(False, "power-on", "Dispositivo indisponível.")
-        self.assertEqual(code, 1)
-        payload_err = json.loads(buf_err.getvalue())
-        self.assertFalse(payload_err["ok"])
-        self.assertEqual(payload_err["action"], "power-on")
-        self.assertEqual(payload_err["error"], "Dispositivo indisponível.")
-
-        # Mocked dispatch & error mapping contracts (isolated from real BlueZ)
-        with patch.object(bt_action_mod, "run_bt", return_value=(0, "", "")) as mock_bt, \
-             patch.object(sys, "argv", ["bluetooth-action.py", "connect", "AA:BB:CC:DD:EE:01"]):
-            buf_conn = io.StringIO()
-            with patch("sys.stdout", buf_conn):
-                rc = bt_action_mod.main()
-            self.assertEqual(rc, 0)
-            self.assertTrue(json.loads(buf_conn.getvalue())["ok"])
-            self.assertEqual(
-                [c.args[0] for c in mock_bt.call_args_list],
-                [["bluetoothctl", "connect", "AA:BB:CC:DD:EE:01"]],
-            )
-
-        with patch.object(bt_action_mod, "run_bt", return_value=(1, "", "org.bluez.Error.AuthenticationFailed")), \
-             patch.object(sys, "argv", ["bluetooth-action.py", "pair", "AA:BB:CC:DD:EE:02"]):
-            buf_auth = io.StringIO()
-            with patch("sys.stdout", buf_auth):
-                rc = bt_action_mod.main()
-            self.assertEqual(rc, 1)
-            err_payload = json.loads(buf_auth.getvalue())
-            self.assertFalse(err_payload["ok"])
-            self.assertIn("autenticação", err_payload["error"].lower())
-
-        with patch.object(bt_action_mod, "run_bt", return_value=(124, "", "tempo esgotado")), \
-             patch.object(sys, "argv", ["bluetooth-action.py", "disconnect", "AA:BB:CC:DD:EE:02"]):
-            buf_to = io.StringIO()
-            with patch("sys.stdout", buf_to):
-                rc = bt_action_mod.main()
-            self.assertEqual(rc, 1)
-            self.assertIn("expirou", json.loads(buf_to.getvalue())["error"])
+        rc_unknown, unknown_payload, _ = run_session_json("bluetooth-action", "probe")
+        self.assertEqual(rc_unknown, 1)
+        self.assertEqual(unknown_payload["version"], 1)
+        self.assertFalse(unknown_payload["ok"])
+        self.assertEqual(unknown_payload["action"], "probe")
+        self.assertEqual(unknown_payload["error"], "Ação Bluetooth desconhecida.")
 
     def test_network_action_contract(self):
         buf = io.StringIO()
@@ -480,11 +398,8 @@ class TestContracts(unittest.TestCase):
             _, payload, _ = run_session_json(*argv)
             self.assertEqual(payload.get("version"), 1, argv)
 
-        bt_action_mod = import_script("bluetooth_action", "bluetooth-action.py")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            bt_action_mod.result(True, "probe")
-        self.assertEqual(json.loads(buf.getvalue())["version"], 1)
+        _, bt_action_payload, _ = run_session_json("bluetooth-action")
+        self.assertEqual(bt_action_payload.get("version"), 1)
 
         pr_action_mod = import_script("printer_action", "printer-action.py")
         buf = io.StringIO()
