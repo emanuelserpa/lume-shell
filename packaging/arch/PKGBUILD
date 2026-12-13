@@ -20,7 +20,6 @@ optdepends=(
   'networkmanager: network controls'
   'network-manager-applet: advanced network connection editor'
   'bluez: Bluetooth controls'
-  'bluez-utils: bluetoothctl for quick Bluetooth actions'
   'pipewire: audio controls'
   'wireplumber: audio device management'
   'xdg-utils: opening URLs and applications'

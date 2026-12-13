@@ -18,10 +18,15 @@ monorepo and is opened from the Bluetooth popup or Spotlight.
   activate only the matching mode; the popup and Spotlight launch the real
   binary without mock arguments.
 - `lumeshell-session bluetooth-status` exposes the core's legacy popup JSON
-  view. `lumeshell-session bluetooth-discovery` owns the popup's scan until
-  that helper exits; BlueZ releases that client's discovery when its connection
-  closes. External scans are not stopped by Lume.
-- `bar/Bluetooth.qml` keeps its quick actions and opens the native window.
+  view. `lumeshell-session bluetooth-action <action> [mac]` executes the
+  popup's quick actions (`power-on`, `power-off`, `connect`, `disconnect`,
+  `trust`, `remove`, `pair`) directly through `BluetoothCore` without spawning
+  `bluetoothctl`. `lumeshell-session bluetooth-discovery` owns the popup's scan
+  until that helper exits; BlueZ releases that client's discovery when its
+  connection closes. External scans are not stopped by Lume.
+- `bar/Bluetooth.qml` keeps its quick actions (`BluetoothCore` via
+  `lumeshell-session`) and opens the native window for pairing prompts,
+  trust/rename management and diagnostics.
   `launcher/SpotlightActions.qml` registers one localized settings result.
 
 ## Behavior contracts

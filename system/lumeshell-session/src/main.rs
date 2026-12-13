@@ -45,6 +45,7 @@ USAGE:
   lumeshell-session sensors                       Print hardware temperature and fan RPM JSON
   lumeshell-session network-status [--scan]       Print NetworkManager status JSON via D-Bus
   lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
+  lumeshell-session bluetooth-action <act> [mac]  Execute quick Bluetooth action JSON via D-Bus
   lumeshell-session bluetooth-discovery           Own popup discovery until this process exits
   lumeshell-session kdeconnect-status             Print KDE Connect status JSON via session D-Bus
   lumeshell-session brightness-status             Print active backlight brightness JSON
@@ -196,6 +197,9 @@ fn main() -> ExitCode {
         }
         "bluetooth-status" => {
             println!("{}", status::bluetooth_status_json());
+        }
+        "bluetooth-action" => {
+            return bluetooth_discovery::run_action(&args[2..]);
         }
         "bluetooth-discovery" => {
             if let Err(err) = bluetooth_discovery::run() {

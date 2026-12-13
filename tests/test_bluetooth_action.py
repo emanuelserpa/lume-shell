@@ -1,32 +1,31 @@
-import contextlib
-import io
 import unittest
-from unittest.mock import patch
 
-from tests.helpers import import_script
-
-bluetooth_action = import_script("bluetooth_action", "bluetooth-action.py")
+from tests.helpers import run_session_json
 
 
-class BluetoothTrustPolicyTests(unittest.TestCase):
-    def _run(self, action):
-        with patch.object(bluetooth_action.sys, "argv", ["bluetooth-action.py", action, "AA:BB:CC:DD:EE:FF"]), \
-             patch.object(bluetooth_action, "run_bt", return_value=(0, "", "")) as run_bt, \
-             contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(bluetooth_action.main(), 0)
-        return run_bt
+class BluetoothActionContractTests(unittest.TestCase):
+    def test_bluetooth_action_rejects_empty_unknown_and_invalid_mac_before_dbus(self):
+        rc, empty_payload, _ = run_session_json("bluetooth-action")
+        self.assertEqual(rc, 1)
+        self.assertEqual(empty_payload["version"], 1)
+        self.assertFalse(empty_payload["ok"])
+        self.assertEqual(empty_payload["action"], "")
+        self.assertEqual(empty_payload["error"], "Ação inválida.")
 
-    def test_connect_never_implicitly_trusts_device(self):
-        run_bt = self._run("connect")
-        run_bt.assert_called_once_with(
-            ["bluetoothctl", "connect", "AA:BB:CC:DD:EE:FF"], timeout=20
-        )
+        rc, unknown_payload, _ = run_session_json("bluetooth-action", "invalid-op")
+        self.assertEqual(rc, 1)
+        self.assertEqual(unknown_payload["version"], 1)
+        self.assertFalse(unknown_payload["ok"])
+        self.assertEqual(unknown_payload["action"], "invalid-op")
+        self.assertEqual(unknown_payload["error"], "Ação Bluetooth desconhecida.")
 
-    def test_pair_does_not_implicitly_trust_or_connect(self):
-        run_bt = self._run("pair")
-        run_bt.assert_called_once_with(
-            ["bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"], timeout=35
-        )
+        for action in ("connect", "disconnect", "trust", "remove", "pair"):
+            rc, bad_mac, _ = run_session_json("bluetooth-action", action, "not-a-mac")
+            self.assertEqual(rc, 1)
+            self.assertEqual(bad_mac["version"], 1)
+            self.assertFalse(bad_mac["ok"])
+            self.assertEqual(bad_mac["action"], action)
+            self.assertEqual(bad_mac["error"], "Dispositivo inválido.")
 
 
 if __name__ == "__main__":

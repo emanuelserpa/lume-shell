@@ -57,8 +57,8 @@ dependências de terceiros mantêm suas licenças próprias.
 
 O pacote inclui o executável nativo `lume-bluetooth`, compilado offline pelo
 Cargo com o lockfile versionado. `dbus`, `wayland`, `libxkbcommon` e `libglvnd`
-são dependências de runtime da janela; `bluez` e `bluez-utils` permanecem
-opcionais para que a shell possa exibir o estado Bluetooth e oferecer ações
+são dependências de runtime da janela; `bluez` permanece
+opcional para que a shell possa exibir o estado Bluetooth e oferecer ações
 rápidas quando BlueZ estiver instalado.
 
 ### ReGreet opcional
