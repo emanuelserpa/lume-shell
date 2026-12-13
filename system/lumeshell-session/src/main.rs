@@ -47,7 +47,6 @@ USAGE:
   lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
   lumeshell-session bluetooth-action <act> [mac]  Execute quick Bluetooth action JSON via D-Bus
   lumeshell-session bluetooth-discovery           Own popup discovery until this process exits
-  lumeshell-session kdeconnect-status             Print KDE Connect status JSON via session D-Bus
   lumeshell-session brightness-status             Print active backlight brightness JSON
   lumeshell-session brightness-action <args...>   Set/dim/restore backlight brightness JSON
   lumeshell-session battery-health                Print battery health JSON from sysfs
@@ -206,9 +205,6 @@ fn main() -> ExitCode {
                 eprintln!("Bluetooth discovery stopped: {err}");
                 return ExitCode::from(1);
             }
-        }
-        "kdeconnect-status" => {
-            println!("{}", hw::kdeconnect_status_json());
         }
         "brightness-status" => {
             println!("{}", hw::brightness_status_json(Path::new("/sys/class/backlight")));

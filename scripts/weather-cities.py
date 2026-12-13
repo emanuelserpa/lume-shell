@@ -6,13 +6,14 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+import urllib.error
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from lume_paths import migrate_file, state_dir as lume_state_dir
-from network_utils import prefer_ipv4_resolution
+from network_utils import http_get_json, prefer_ipv4_resolution
 from weather_state_utils import (
     is_valid_city_id,
     load_sanitized_weather_state,
@@ -21,8 +22,6 @@ from weather_state_utils import (
 )
 
 prefer_ipv4_resolution()
-
-import requests
 
 STATE_DIR = lume_state_dir()
 STATE_FILE = STATE_DIR / "weather.json"
@@ -101,7 +100,7 @@ def cmd_search(args):
         return
 
     try:
-        r = requests.get(
+        raw = http_get_json(
             "https://geocoding-api.open-meteo.com/v1/search",
             params={
                 "name": query,
@@ -110,10 +109,8 @@ def cmd_search(args):
                 "format": "json",
             },
             timeout=10,
-            headers={"User-Agent": "lume-shell Weather City Manager"},
+            user_agent="lume-shell Weather City Manager",
         )
-        r.raise_for_status()
-        raw = r.json()
 
         results = []
         for item in raw.get("results") or []:
@@ -292,7 +289,7 @@ def main():
     args = p.parse_args()
     try:
         args.func(args)
-    except requests.RequestException as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(json.dumps({
             "ok": False,
             "version": 1,

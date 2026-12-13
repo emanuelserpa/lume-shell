@@ -147,15 +147,9 @@ def is_auto_geo_disabled(state: dict | None = None) -> bool:
 
 
 def _default_https_get(url: str, timeout: float, user_agent: str):
-    import requests
+    from network_utils import http_get_json
 
-    resp = requests.get(
-        url,
-        timeout=timeout,
-        headers={"User-Agent": user_agent},
-    )
-    resp.raise_for_status()
-    return resp.json()
+    return http_get_json(url, timeout=timeout, user_agent=user_agent)
 
 
 def fetch_https_geolocation(

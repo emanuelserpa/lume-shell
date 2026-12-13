@@ -164,7 +164,7 @@ if [ -n "$SCOPE" ]; then
             qml_files=(bar/Network.qml bar/NetworkPopup.qml bar/NetworkPasswordDialog.qml tests/qml/tst_network_action_logic.qml tests/qml/tst_network_ping_logic.qml)
             ;;
         bluetooth)
-            python_tests=(tests.test_bluetooth_action tests.test_kdeconnect)
+            python_tests=(tests.test_bluetooth_action)
             qml_tests=(tst_spotlight_ranking.qml)
             qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml)
             ;;
@@ -709,7 +709,6 @@ except Exception as e:
 if [ "$LIVE_CHECKS" = true ]; then
     run_json_helper "network-status" scripts/session-daemon.sh network-status
     run_json_helper "bluetooth-status" scripts/session-daemon.sh bluetooth-status
-    run_json_helper "kdeconnect-status" scripts/session-daemon.sh kdeconnect-status
     run_json_helper "printer-status" scripts/printer-status.py
     run_json_helper "brightness-status" scripts/session-daemon.sh brightness-status
     run_json_helper "energy-profile" scripts/session-daemon.sh energy-profile status

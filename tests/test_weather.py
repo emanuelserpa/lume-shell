@@ -213,5 +213,51 @@ class TestWeatherCitiesCliValidation(unittest.TestCase):
             self.assertFalse(json.loads(off.stdout)["auto_location"])
 
 
+class TestSharedHttpAndTerminalConsolidation(unittest.TestCase):
+    def test_http_get_json_enforces_https_retries_and_size_limit(self):
+        import urllib.error
+        import network_utils
+
+        with self.assertRaises(ValueError):
+            network_utils.http_get_json("http://api.open-meteo.com/v1/forecast")
+
+        ok_resp = mock.MagicMock()
+        ok_resp.read.return_value = b'{"ok":true}'
+        ok_resp.__enter__.return_value = ok_resp
+
+        with mock.patch("urllib.request.urlopen", side_effect=[urllib.error.URLError("transient"), ok_resp]) as uo, \
+             mock.patch("time.sleep") as sleep_mock:
+            out = network_utils.http_get_json("https://api.open-meteo.com/v1/forecast", retries=1, retry_delay=0.1)
+        self.assertEqual(out, {"ok": True})
+        self.assertEqual(uo.call_count, 2)
+        sleep_mock.assert_called_once()
+
+        big_resp = mock.MagicMock()
+        big_resp.read.return_value = b"x" * 16
+        big_resp.__enter__.return_value = big_resp
+        with mock.patch("urllib.request.urlopen", return_value=big_resp):
+            with self.assertRaises(ValueError):
+                network_utils.http_get_json("https://api.open-meteo.com/v1/forecast", max_bytes=8)
+
+    def test_open_terminal_respects_env_terminal_without_kitty_and_supports_update(self):
+        script = str(SCRIPTS_DIR / "open-terminal.sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_term = tmp_path / "foot"
+            log_file = tmp_path / "args.txt"
+            fake_term.write_text(f"#!/bin/sh\nprintf '%s\n' \"$@\" > '{log_file}'\n", encoding="utf-8")
+            fake_term.chmod(0o755)
+
+            env = {
+                "PATH": f"{tmp_path}:/usr/bin:/bin",
+                "TERMINAL": str(fake_term),
+            }
+            res = subprocess.run([script, "--update", "repo"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            recorded = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(recorded[0].endswith("system-update.sh"))
+            self.assertEqual(recorded[1], "repo")
+
+
 if __name__ == "__main__":
     unittest.main()

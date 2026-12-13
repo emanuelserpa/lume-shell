@@ -952,10 +952,6 @@ impl SystemBus {
         Self::connect_bus(DBUS_BUS_SYSTEM)
     }
 
-    pub fn connect_session() -> Result<Self, String> {
-        Self::connect_bus(DBUS_BUS_SESSION)
-    }
-
     fn send_and_read(
         &self,
         dest: &str,
@@ -1037,37 +1033,6 @@ impl SystemBus {
                         DBUS_TYPE_STRING,
                         (&mut p as *mut *const c_char).cast::<c_void>(),
                     );
-                }
-            },
-            timeout_ms,
-        )
-    }
-
-    pub fn call_two_bools(
-        &self,
-        dest: &str,
-        path: &str,
-        iface: &str,
-        method: &str,
-        arg1: bool,
-        arg2: bool,
-        timeout_ms: i32,
-    ) -> Result<Option<DbusVal>, String> {
-        self.send_and_read(
-            dest,
-            path,
-            iface,
-            method,
-            |iter| {
-                for b in [arg1, arg2] {
-                    let mut v: u32 = u32::from(b);
-                    unsafe {
-                        dbus_message_iter_append_basic(
-                            iter,
-                            DBUS_TYPE_BOOLEAN,
-                            (&mut v as *mut u32).cast::<c_void>(),
-                        );
-                    }
                 }
             },
             timeout_ms,

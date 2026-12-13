@@ -7,10 +7,11 @@ pkgdesc='Wayland desktop shell built with Quickshell'
 arch=('x86_64')
 url='https://github.com/emanuelserpa/lume-shell'
 license=('MIT')
-depends=('quickshell' 'qt6-5compat' 'qt6-declarative' 'glib2' 'gtk3' 'sqlite' 'python' 'python-requests'
-  'python-pillow' 'systemd' 'polkit' 'util-linux' 'fontconfig' 'kitty' 'dbus' 'wayland'
+depends=('quickshell' 'qt6-5compat' 'qt6-declarative' 'glib2' 'gtk3' 'sqlite' 'python'
+  'python-pillow' 'systemd' 'polkit' 'util-linux' 'fontconfig' 'dbus' 'wayland'
   'libxkbcommon' 'libglvnd')
 optdepends=(
+  'kitty: default terminal emulator (or configure $TERMINAL)'
   'power-profiles-daemon: power profile switching (or compatible tuned-ppd)'
   'noto-fonts: default interface font family'
   'ttf-nerd-fonts-symbols-mono: additional interface icons'

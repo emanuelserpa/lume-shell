@@ -26,8 +26,6 @@ NetworkPopup 1.0 NetworkPopup.qml
 NetworkPasswordDialog 1.0 NetworkPasswordDialog.qml
 Bluetooth 1.0 Bluetooth.qml
 BluetoothPopup 1.0 BluetoothPopup.qml
-Phone 1.0 Phone.qml
-PhonePopup 1.0 PhonePopup.qml
 NotificationControl 1.0 NotificationControl.qml
 QuickStatusIndicators 1.0 QuickStatusIndicators.qml
 StatusIsland 1.0 StatusIsland.qml

@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlparse
 
-import requests
+from network_utils import http_download_file, http_get_json
 
 WALLHAVEN_API_URL = "https://wallhaven.cc/api/v1/search"
 BING_ARCHIVE_URL = "https://www.bing.com/HPImageArchive.aspx"
@@ -54,14 +54,12 @@ def validate_download_url(url: str) -> str:
 
 
 def _http_get_json(url: str, params: dict) -> dict:
-    response = requests.get(
+    payload = http_get_json(
         url,
         params=params,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         timeout=REQUEST_TIMEOUT_S,
+        user_agent=USER_AGENT,
     )
-    response.raise_for_status()
-    payload = response.json()
     if not isinstance(payload, dict):
         raise ValueError("Resposta JSON inesperada do provedor")
     return payload
@@ -184,32 +182,11 @@ def download_wallpaper(url: str, filename: str, download_dir: Path) -> Path:
     if target.is_file() and target.stat().st_size > 0:
         return target
 
-    temp = target.with_suffix(target.suffix + ".part")
-    try:
-        with requests.get(
-            safe_url,
-            headers={"User-Agent": USER_AGENT},
-            stream=True,
-            timeout=DOWNLOAD_TIMEOUT_S,
-        ) as resp:
-            resp.raise_for_status()
-            ctype = str(resp.headers.get("content-type") or "").lower()
-            if ctype and not ctype.startswith("image/"):
-                raise ValueError(f"Conteúdo inesperado (não é imagem): {ctype}")
-
-            total = 0
-            with temp.open("wb") as fh:
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    if total > MAX_DOWNLOAD_BYTES:
-                        raise ValueError("Imagem excede o limite de 25 MiB")
-                    fh.write(chunk)
-        if temp.stat().st_size == 0:
-            raise ValueError("Arquivo baixado vazio")
-        temp.replace(target)
-        return target
-    except Exception:
-        temp.unlink(missing_ok=True)
-        raise
+    return http_download_file(
+        safe_url,
+        target,
+        timeout=DOWNLOAD_TIMEOUT_S,
+        user_agent=USER_AGENT,
+        max_bytes=MAX_DOWNLOAD_BYTES,
+        allowed_content_type_prefix="image/",
+    )

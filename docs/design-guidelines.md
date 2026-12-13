@@ -168,7 +168,7 @@ Há três ilhas principais e até três condicionais:
 seu próprio `Pill` com ícone vetorial Tabler e ancorando `NetworkPopup` e
 `BluetoothPopup` diretamente no próprio indicador. `Network` permanece logo após
 `Tray` no código. `ScreenRecording` fica oculto na barra enquanto `StatusIsland`
-exibe a gravação em andamento. Phone e `QuickStatusIndicators` não estão montados
+exibe a gravação em andamento. `QuickStatusIndicators` não está montado
 em `Bar.qml`. Atualizações têm popup próprio. As pills dentro das ilhas usam
 `plain` para evitar molduras duplicadas.
 

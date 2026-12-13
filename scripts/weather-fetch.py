@@ -6,7 +6,7 @@ import math
 import os
 import sys
 import tempfile
-import subprocess
+import urllib.error
 from pathlib import Path
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
@@ -14,7 +14,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from lume_paths import cache_dir as lume_cache_dir, state_dir as lume_state_dir
-from network_utils import prefer_ipv4_resolution
+from network_utils import http_get_json, prefer_ipv4_resolution
 from weather_state_utils import (
     fetch_https_geolocation,
     is_auto_geo_disabled,
@@ -23,8 +23,6 @@ from weather_state_utils import (
 )
 
 prefer_ipv4_resolution()
-
-import requests
 
 WEATHER_CODES = {
     # Nerd Fonts 3.x / Material Design weather glyphs
@@ -310,38 +308,22 @@ def fetch_weather() -> tuple[str, str, dict]:
         raise RuntimeError("Coordenadas inválidas")
     lat, lon = str(coords[0]), str(coords[1])
 
-    proc = subprocess.run(
-        [
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--compressed",
-            "--connect-timeout", "8",
-            "--max-time", "15",
-            "--retry", "2",
-            "--retry-delay", "1",
-            "-G",
-            "https://api.open-meteo.com/v1/forecast",
-            "--data-urlencode", f"latitude={lat}",
-            "--data-urlencode", f"longitude={lon}",
-            "--data-urlencode", "current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
-            "--data-urlencode", "hourly=temperature_2m,weather_code",
-            "--data-urlencode", "daily=temperature_2m_max,temperature_2m_min,weather_code",
-            "--data-urlencode", "timezone=auto",
-            "--data-urlencode", "forecast_days=5",
-        ],
-        text=True,
-        capture_output=True,
-        timeout=20,
+    raw = http_get_json(
+        "https://api.open-meteo.com/v1/forecast",
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
+            "hourly": "temperature_2m,weather_code",
+            "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+            "timezone": "auto",
+            "forecast_days": "5",
+        },
+        timeout=15.0,
+        user_agent="lume-shell Weather",
+        retries=2,
+        retry_delay=1.0,
     )
-
-    if proc.returncode != 0:
-        detail = proc.stderr.strip() or f"curl exit {proc.returncode}"
-        raise RuntimeError(detail)
-
-    raw = json.loads(proc.stdout)
     if not isinstance(raw, dict):
         raise ValueError("Resposta JSON inesperada")
 
@@ -577,9 +559,12 @@ def main() -> None:
         city_name, city_id, data = fetch_weather()
         save_cache(city_name, city_id, data)
         updated_successfully = True
-    except requests.RequestException as exc:
-        error_message = f"Falha de localização: {exc.__class__.__name__}"
-    except (subprocess.SubprocessError, RuntimeError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        detail = str(exc).strip()
+        if len(detail) > 90:
+            detail = detail[:87] + "..."
+        error_message = "Falha ao consultar Open-Meteo" + (f": {detail}" if detail else "")
+    except RuntimeError as exc:
         detail = str(exc).strip()
         if len(detail) > 90:
             detail = detail[:87] + "..."
