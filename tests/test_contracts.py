@@ -492,6 +492,23 @@ class TestContracts(unittest.TestCase):
             pr_action_mod.out(False, "probe")
         self.assertEqual(json.loads(buf.getvalue())["version"], 1)
 
+    def test_qml_process_imports_and_qtobject_children(self):
+        import pathlib
+        import re
+
+        root = pathlib.Path(SCRIPT_DIR).parent
+        for qml in sorted(root.rglob("*.qml")):
+            if "tests" in qml.relative_to(root).parts:
+                continue
+            text = qml.read_text(encoding="utf-8")
+            if re.search(r"^\s*Process\s*\{", text, re.MULTILINE):
+                self.assertIn("import Quickshell.Io", text, str(qml))
+                self.assertNotRegex(
+                    text,
+                    r"(?ms)^QtObject\s*\{.*?\n\s{4}Process\s*\{",
+                    f"{qml}: unnamed Process child inside QtObject root",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

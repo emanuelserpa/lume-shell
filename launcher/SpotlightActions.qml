@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.services
 
 // Etapa 1 do fatiamento do Spotlight: construção das ações de `:`.
@@ -19,10 +20,12 @@ QtObject {
     readonly property color cSecondary: palette.offWhite
     property bool bluetoothAvailable: false
 
-    Process {
+    readonly property Process bluetoothAvailabilityProbe: Process {
         id: bluetoothAvailabilityProbe
         command: ["/usr/bin/test", "-x", "/usr/bin/lume-bluetooth"]
-        onExited: root.bluetoothAvailable = bluetoothAvailabilityProbe.exitCode === 0
+        onExited: function(exitCode) {
+            root.bluetoothAvailable = exitCode === 0
+        }
     }
 
     Component.onCompleted: bluetoothAvailabilityProbe.running = true
