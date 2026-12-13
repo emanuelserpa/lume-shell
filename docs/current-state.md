@@ -17,8 +17,6 @@ validation command. Read only the linked guide and contracts needed for the task
 
 Visibility can be conditional. NotificationControl opens notifications and Quick
 Settings and hosts recording controls. Brightness uses Quick Settings and OSD.
-The standalone Control Center/Settings windows and old media/brightness
-bar widgets are not mounted in the current bar.
 
 ## Subsystem entry points
 

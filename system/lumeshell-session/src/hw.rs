@@ -10,7 +10,6 @@ use std::process::Command;
 const VERSION: u32 = 1;
 
 const W_OK: c_int = 2;
-const X_OK: c_int = 1;
 
 extern "C" {
     fn access(pathname: *const c_char, mode: c_int) -> c_int;
@@ -22,21 +21,6 @@ pub(crate) fn is_writable(path: &Path) -> bool {
         return false;
     };
     unsafe { access(cpath.as_ptr(), W_OK) == 0 }
-}
-
-pub(crate) fn find_in_path(bin: &str) -> Option<PathBuf> {
-    let path_env = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_env) {
-        let candidate = dir.join(bin);
-        if candidate.is_file() {
-            if let Ok(cpath) = CString::new(candidate.to_string_lossy().as_bytes()) {
-                if unsafe { access(cpath.as_ptr(), X_OK) == 0 } {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
 }
 
 pub(crate) fn read_u64_file(path: &Path) -> Option<u64> {

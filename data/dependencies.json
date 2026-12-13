@@ -375,10 +375,6 @@
       "arch_package": "qt6-declarative"
     },
     {
-      "import": "QtQuick.Dialogs",
-      "arch_package": "qt6-declarative"
-    },
-    {
       "import": "QtQuick.Effects",
       "arch_package": "qt6-declarative"
     },
