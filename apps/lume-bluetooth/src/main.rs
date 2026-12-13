@@ -1334,7 +1334,7 @@ impl App {
                         126.0
                     } else if connected {
                         if has_battery {
-                            192.0
+                            208.0
                         } else {
                             132.0
                         }
@@ -1536,13 +1536,15 @@ impl App {
                                 egui::Frame::new()
                                     .fill(with_alpha(color, 0.12))
                                     .stroke(egui::Stroke::new(1.0, with_alpha(color, 0.28)))
-                                    .corner_radius(6)
-                                    .inner_margin(egui::Margin::symmetric(6, 3))
+                                    .corner_radius(8)
+                                    .inner_margin(egui::Margin::symmetric(8, 4))
                                     .show(ui, |ui| {
+                                        ui.set_min_height(20.0);
                                         ui.with_layout(
                                             egui::Layout::left_to_right(egui::Align::Center),
                                             |ui| {
-                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                ui.set_height(20.0);
+                                                ui.spacing_mut().item_spacing.x = 5.0;
                                                 let (rect, _) = ui.allocate_exact_size(
                                                     egui::vec2(16.0, 10.0),
                                                     egui::Sense::hover(),
@@ -1555,7 +1557,7 @@ impl App {
                                                 );
                                                 ui.label(
                                                     egui::RichText::new(format!("{percent}%"))
-                                                        .size(11.5)
+                                                        .size(12.0)
                                                         .family(semibold_family())
                                                         .color(color),
                                                 );
