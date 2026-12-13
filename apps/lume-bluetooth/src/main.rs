@@ -183,11 +183,22 @@ fn serve_activation(
 }
 
 #[derive(Clone, Debug, PartialEq)]
+struct FunctionalAccents {
+    navigation: egui::Color32,
+    media: egui::Color32,
+    notifications: egui::Color32,
+    clock: egui::Color32,
+    power: egui::Color32,
+    network: egui::Color32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 struct Theme {
     light: bool,
     bg: egui::Color32,
     surface: egui::Color32,
     hover: egui::Color32,
+    active_surface: egui::Color32,
     fg: egui::Color32,
     muted: egui::Color32,
     accent: egui::Color32,
@@ -197,24 +208,37 @@ struct Theme {
     red: egui::Color32,
     error: egui::Color32,
     border: egui::Color32,
+    border_strong: egui::Color32,
+    functional_accents: Option<FunctionalAccents>,
 }
 
 impl Default for Theme {
     fn default() -> Self {
+        // Fallback follows Lume Original Dark (canonical default in scripts/theme_catalog.py).
         Self {
             light: false,
-            bg: c("#1e1e2e"),
-            surface: c("#313244"),
-            hover: c("#45475a"),
-            fg: c("#cdd6f4"),
-            muted: c("#bac2de"),
-            accent: c("#89b4fa"),
-            accent_foreground: c("#1e1e2e"),
-            green: c("#a6e3a1"),
-            yellow: c("#f9e2af"),
-            red: c("#f38ba8"),
-            error: c("#f38ba8"),
-            border: c("#585b70"),
+            bg: c("#10131C"),
+            surface: c("#171C29"),
+            hover: c("#202638"),
+            active_surface: c("#1C4854"),
+            fg: c("#E6EDF7"),
+            muted: c("#8996AF"),
+            accent: c("#36D9E7"),
+            accent_foreground: c("#10131C"),
+            green: c("#8CE99A"),
+            yellow: c("#FFC857"),
+            red: c("#FF5470"),
+            error: c("#FF5470"),
+            border: c("#262E42"),
+            border_strong: c("#343D54"),
+            functional_accents: Some(FunctionalAccents {
+                navigation: c("#36D9E7"),
+                media: c("#BD93F9"),
+                notifications: c("#FF6B9D"),
+                clock: c("#FFC857"),
+                power: c("#8CE99A"),
+                network: c("#6C9EFF"),
+            }),
         }
     }
 }
@@ -223,14 +247,79 @@ impl Theme {
     fn raised_surface(&self) -> egui::Color32 {
         self.surface
     }
+
+    fn category_icon_color(&self, category: DeviceCategory, connected: bool) -> egui::Color32 {
+        if let Some(accents) = &self.functional_accents {
+            let base = match category {
+                DeviceCategory::AudioHeadphones | DeviceCategory::AudioSpeaker => accents.media,
+                DeviceCategory::InputMouse => accents.navigation,
+                DeviceCategory::InputKeyboard => accents.clock,
+                DeviceCategory::InputGamepad => accents.power,
+                DeviceCategory::Phone | DeviceCategory::Wearable => accents.notifications,
+                DeviceCategory::Computer | DeviceCategory::Other => accents.network,
+            };
+            if connected {
+                base
+            } else {
+                blend_color(self.muted, base, 0.55)
+            }
+        } else if connected {
+            self.accent
+        } else {
+            self.muted
+        }
+    }
 }
 
 fn c(hex: &str) -> egui::Color32 {
     egui::Color32::from_hex(hex).unwrap_or(egui::Color32::GRAY)
 }
 
+fn with_alpha(color: egui::Color32, alpha: f32) -> egui::Color32 {
+    let [r, g, b, _] = color.to_srgba_unmultiplied();
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+fn blend_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let [ar, ag, ab, _] = a.to_srgba_unmultiplied();
+    let [br, bg, bb, _] = b.to_srgba_unmultiplied();
+    let mix = |x: u8, y: u8| -> u8 {
+        ((1.0 - t) * f32::from(x) + t * f32::from(y))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    egui::Color32::from_rgb(mix(ar, br), mix(ag, bg), mix(ab, bb))
+}
+
+fn relative_luminance(color: egui::Color32) -> f32 {
+    let [r, g, b, _] = color.to_srgba_unmultiplied();
+    let lin = |channel: u8| -> f32 {
+        let s = f32::from(channel) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+fn readable_on(bg: egui::Color32) -> egui::Color32 {
+    if relative_luminance(bg) > 0.36 {
+        c("#10131C")
+    } else {
+        c("#FFFFFF")
+    }
+}
+
+fn semibold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("semibold".into())
+}
+
 fn draw_line(painter: &egui::Painter, a: egui::Pos2, b: egui::Pos2, color: egui::Color32) {
-    painter.line_segment([a, b], egui::Stroke::new(1.8, color));
+    painter.line_segment([a, b], egui::Stroke::new(1.7, color));
 }
 
 fn draw_bluetooth_logo(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
@@ -240,11 +329,61 @@ fn draw_bluetooth_logo(painter: &egui::Painter, rect: egui::Rect, color: egui::C
             rect.top() + y * rect.height(),
         )
     };
-    draw_line(painter, point(0.5, 0.05), point(0.5, 0.95), color);
-    draw_line(painter, point(0.5, 0.05), point(0.95, 0.32), color);
-    draw_line(painter, point(0.95, 0.32), point(0.12, 0.82), color);
-    draw_line(painter, point(0.5, 0.95), point(0.95, 0.68), color);
-    draw_line(painter, point(0.95, 0.68), point(0.12, 0.18), color);
+    draw_line(painter, point(0.5, 0.06), point(0.5, 0.94), color);
+    draw_line(painter, point(0.5, 0.06), point(0.92, 0.31), color);
+    draw_line(painter, point(0.92, 0.31), point(0.14, 0.79), color);
+    draw_line(painter, point(0.5, 0.94), point(0.92, 0.69), color);
+    draw_line(painter, point(0.92, 0.69), point(0.14, 0.21), color);
+}
+
+fn draw_search_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let center = egui::pos2(
+        rect.left() + rect.width() * 0.44,
+        rect.top() + rect.height() * 0.44,
+    );
+    let radius = rect.width().min(rect.height()) * 0.27;
+    painter.circle_stroke(center, radius, egui::Stroke::new(1.6, color));
+    let offset = radius * 0.72;
+    draw_line(
+        painter,
+        egui::pos2(center.x + offset, center.y + offset),
+        egui::pos2(
+            rect.left() + rect.width() * 0.84,
+            rect.top() + rect.height() * 0.84,
+        ),
+        color,
+    );
+}
+
+fn draw_dots_icon(painter: &egui::Painter, rect: egui::Rect, vertical: bool, color: egui::Color32) {
+    for idx in [-1.0_f32, 0.0, 1.0] {
+        let pos = if vertical {
+            egui::pos2(rect.center().x, rect.center().y + idx * 4.5)
+        } else {
+            egui::pos2(rect.center().x + idx * 4.5, rect.center().y)
+        };
+        painter.circle_filled(pos, 1.4, color);
+    }
+}
+
+fn draw_spinner(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    time_secs: f64,
+    color: egui::Color32,
+) {
+    let base_angle = (time_secs * 5.0) as f32;
+    let segments = 12;
+    let arc = std::f32::consts::TAU * 0.72;
+    let points: Vec<egui::Pos2> = (0..=segments)
+        .map(|i| {
+            let frac = i as f32 / segments as f32;
+            let a = base_angle + frac * arc;
+            egui::pos2(center.x + a.cos() * radius, center.y + a.sin() * radius)
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.7, color)));
 }
 
 fn draw_device_icon(
@@ -259,68 +398,69 @@ fn draw_device_icon(
             rect.top() + y * rect.height(),
         )
     };
-    let outline = egui::Stroke::new(1.7, color);
+    let outline = egui::Stroke::new(1.65, color);
     match category {
         DeviceCategory::InputMouse => {
-            let body = egui::Rect::from_min_max(p(0.31, 0.18), p(0.69, 0.82));
-            painter.rect_stroke(body, 8.0, outline, egui::StrokeKind::Inside);
-            draw_line(painter, p(0.5, 0.19), p(0.5, 0.43), color);
-            draw_line(painter, p(0.5, 0.31), p(0.5, 0.37), color);
+            let body = egui::Rect::from_min_max(p(0.27, 0.12), p(0.73, 0.88));
+            painter.rect_stroke(body, 7.0, outline, egui::StrokeKind::Inside);
+            draw_line(painter, p(0.5, 0.25), p(0.5, 0.42), color);
         }
         DeviceCategory::InputKeyboard => {
-            let body = egui::Rect::from_min_max(p(0.15, 0.3), p(0.85, 0.7));
-            painter.rect_stroke(body, 4.0, outline, egui::StrokeKind::Inside);
-            for y in [0.42, 0.55] {
-                for x in [0.28, 0.43, 0.58, 0.73] {
-                    painter.circle_filled(p(x, y), 1.1, color);
+            let body = egui::Rect::from_min_max(p(0.10, 0.24), p(0.90, 0.76));
+            painter.rect_stroke(body, 3.5, outline, egui::StrokeKind::Inside);
+            for y in [0.42, 0.58] {
+                for x in [0.25, 0.42, 0.58, 0.75] {
+                    painter.circle_filled(p(x, y), 1.0, color);
                 }
             }
         }
         DeviceCategory::AudioHeadphones | DeviceCategory::AudioSpeaker => {
             painter.add(egui::Shape::line(
                 vec![
-                    p(0.2, 0.56),
-                    p(0.22, 0.39),
-                    p(0.31, 0.25),
-                    p(0.5, 0.18),
-                    p(0.69, 0.25),
-                    p(0.78, 0.39),
-                    p(0.8, 0.56),
+                    p(0.16, 0.58),
+                    p(0.18, 0.37),
+                    p(0.29, 0.22),
+                    p(0.5, 0.15),
+                    p(0.71, 0.22),
+                    p(0.82, 0.37),
+                    p(0.84, 0.58),
                 ],
                 outline,
             ));
-            painter.rect_filled(
-                egui::Rect::from_min_max(p(0.18, 0.48), p(0.34, 0.77)),
-                4.0,
-                color,
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.14, 0.48), p(0.32, 0.82)),
+                3.0,
+                outline,
+                egui::StrokeKind::Inside,
             );
-            painter.rect_filled(
-                egui::Rect::from_min_max(p(0.66, 0.48), p(0.82, 0.77)),
-                4.0,
-                color,
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.68, 0.48), p(0.86, 0.82)),
+                3.0,
+                outline,
+                egui::StrokeKind::Inside,
             );
         }
         DeviceCategory::InputGamepad => {
-            let body = egui::Rect::from_min_max(p(0.13, 0.31), p(0.87, 0.7));
-            painter.rect_stroke(body, 9.0, outline, egui::StrokeKind::Inside);
-            draw_line(painter, p(0.28, 0.5), p(0.45, 0.5), color);
-            draw_line(painter, p(0.365, 0.4), p(0.365, 0.6), color);
-            painter.circle_filled(p(0.69, 0.45), 2.0, color);
-            painter.circle_filled(p(0.77, 0.56), 2.0, color);
+            let body = egui::Rect::from_min_max(p(0.08, 0.26), p(0.92, 0.74));
+            painter.rect_stroke(body, 8.0, outline, egui::StrokeKind::Inside);
+            draw_line(painter, p(0.24, 0.5), p(0.42, 0.5), color);
+            draw_line(painter, p(0.33, 0.39), p(0.33, 0.61), color);
+            painter.circle_filled(p(0.66, 0.44), 1.7, color);
+            painter.circle_filled(p(0.76, 0.56), 1.7, color);
         }
         DeviceCategory::Phone | DeviceCategory::Wearable => {
-            let body = egui::Rect::from_min_max(p(0.3, 0.12), p(0.7, 0.88));
-            painter.rect_stroke(body, 5.0, outline, egui::StrokeKind::Inside);
-            draw_line(painter, p(0.43, 0.22), p(0.57, 0.22), color);
-            painter.circle_filled(p(0.5, 0.79), 1.5, color);
+            let body = egui::Rect::from_min_max(p(0.27, 0.10), p(0.73, 0.90));
+            painter.rect_stroke(body, 4.0, outline, egui::StrokeKind::Inside);
+            draw_line(painter, p(0.42, 0.22), p(0.58, 0.22), color);
+            painter.circle_filled(p(0.5, 0.79), 1.3, color);
         }
         DeviceCategory::Computer => {
-            let screen = egui::Rect::from_min_max(p(0.15, 0.2), p(0.85, 0.66));
-            painter.rect_stroke(screen, 4.0, outline, egui::StrokeKind::Inside);
-            draw_line(painter, p(0.5, 0.66), p(0.5, 0.8), color);
-            draw_line(painter, p(0.34, 0.81), p(0.66, 0.81), color);
+            let screen = egui::Rect::from_min_max(p(0.12, 0.16), p(0.88, 0.68));
+            painter.rect_stroke(screen, 3.5, outline, egui::StrokeKind::Inside);
+            draw_line(painter, p(0.5, 0.68), p(0.5, 0.83), color);
+            draw_line(painter, p(0.32, 0.84), p(0.68, 0.84), color);
         }
-        DeviceCategory::Other => draw_bluetooth_logo(painter, rect.shrink(8.0), color),
+        DeviceCategory::Other => draw_bluetooth_logo(painter, rect.shrink(3.0), color),
     }
 }
 
@@ -368,18 +508,85 @@ fn battery_color(theme: &Theme, percent: u8) -> egui::Color32 {
 
 fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    if let Ok(bytes) = std::fs::read("/usr/share/fonts/noto/NotoSans-Regular.ttf") {
-        fonts.font_data.insert(
-            "lume-noto-sans".into(),
-            Arc::new(egui::FontData::from_owned(bytes)),
-        );
-        fonts
+    let mut regular_names = Vec::new();
+    for (id, path) in [
+        (
+            "lume-adwaita-sans",
+            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        ),
+        (
+            "lume-noto-sans",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        ),
+    ] {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert(id.into(), Arc::new(egui::FontData::from_owned(bytes)));
+            regular_names.push(id.to_owned());
+        }
+    }
+    if !regular_names.is_empty() {
+        let prop = fonts
             .families
             .entry(egui::FontFamily::Proportional)
-            .or_default()
-            .insert(0, "lume-noto-sans".into());
+            .or_default();
+        for name in regular_names.iter().rev() {
+            prop.insert(0, name.clone());
+        }
     }
+
+    let mut semibold_names = Vec::new();
+    for (id, path) in [
+        (
+            "lume-noto-medium",
+            "/usr/share/fonts/noto/NotoSans-Medium.ttf",
+        ),
+        ("lume-noto-bold", "/usr/share/fonts/noto/NotoSans-Bold.ttf"),
+    ] {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert(id.into(), Arc::new(egui::FontData::from_owned(bytes)));
+            semibold_names.push(id.to_owned());
+        }
+    }
+    let fallback_prop = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let mut semibold_family = semibold_names;
+    for name in fallback_prop {
+        if !semibold_family.contains(&name) {
+            semibold_family.push(name);
+        }
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("semibold".into()), semibold_family);
     ctx.set_fonts(fonts);
+}
+
+fn configure_theme_styles(ctx: &egui::Context) {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.style_mut_of(theme, |style| {
+            style
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(14.5));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+            style.text_styles.insert(
+                egui::TextStyle::Heading,
+                egui::FontId::new(18.0, semibold_family()),
+            );
+            style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        });
+    }
 }
 
 fn palette_path() -> PathBuf {
@@ -406,30 +613,99 @@ fn read_theme(path: &PathBuf) -> Theme {
             .map(c)
             .unwrap_or(fallback)
     };
+    let has_key = |key: &str| colors.get(key).and_then(Value::as_str).is_some();
     let d = Theme::default();
     let bg = get("backgroundOpaque", d.bg);
     let [r, g, b, _] = bg.to_srgba_unmultiplied();
     let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+    let light = luminance > 145.0;
+
+    let surface = if has_key("surfaceContainerLow") {
+        get("surfaceContainerLow", d.surface)
+    } else if has_key("surface") {
+        get("surface", d.surface)
+    } else if has_key("surfaceContainer") {
+        get("surfaceContainer", d.surface)
+    } else {
+        get("surfaceElevated", d.surface)
+    };
+    let hover = if has_key("surfaceContainer") {
+        get("surfaceContainer", d.hover)
+    } else if has_key("surfaceHover") {
+        get("surfaceHover", d.hover)
+    } else {
+        get("surfaceElevated", d.hover)
+    };
+    let fg = get(
+        "onSurface",
+        get("surfaceForeground", get("foreground", d.fg)),
+    );
+    let muted = get(
+        "onSurfaceVariant",
+        get("textMuted", get("offWhite", d.muted)),
+    );
+    let accent = get("primary", get("accent", d.accent));
+    let accent_foreground = if has_key("onPrimary") {
+        get("onPrimary", readable_on(accent))
+    } else if has_key("primaryForeground") {
+        get("primaryForeground", readable_on(accent))
+    } else {
+        readable_on(accent)
+    };
+    let active_surface = if has_key("primaryContainer") {
+        get("primaryContainer", blend_color(surface, accent, 0.14))
+    } else if has_key("accentMuted") {
+        get("accentMuted", blend_color(surface, accent, 0.14))
+    } else {
+        blend_color(surface, accent, 0.14)
+    };
+    let border_strong = get("outline", get("border", d.border_strong));
+    let border = if has_key("outlineVariant") {
+        get("outlineVariant", d.border)
+    } else if has_key("borderSubtle") {
+        get("borderSubtle", d.border)
+    } else {
+        blend_color(surface, border_strong, 0.55)
+    };
+
+    let functional_accents = root
+        .get("functionalAccents")
+        .and_then(Value::as_object)
+        .filter(|obj| !obj.is_empty())
+        .map(|obj| {
+            let fa = |key: &str, fallback: egui::Color32| {
+                obj.get(key)
+                    .and_then(Value::as_str)
+                    .map(c)
+                    .unwrap_or(fallback)
+            };
+            FunctionalAccents {
+                navigation: fa("navigation", accent),
+                media: fa("media", accent),
+                notifications: fa("notifications", accent),
+                clock: fa("clock", accent),
+                power: fa("power", accent),
+                network: fa("network", accent),
+            }
+        });
+
     Theme {
-        light: luminance > 145.0,
+        light,
         bg,
-        surface: get(
-            "surfaceContainer",
-            get("surfaceElevated", get("surface", d.surface)),
-        ),
-        hover: get("surfaceHover", d.hover),
-        fg: get(
-            "onSurface",
-            get("surfaceForeground", get("foreground", d.fg)),
-        ),
-        muted: get("textMuted", d.muted),
-        accent: get("primary", get("accent", d.accent)),
-        accent_foreground: get("onPrimary", get("primaryForeground", d.accent_foreground)),
+        surface,
+        hover,
+        active_surface,
+        fg,
+        muted,
+        accent,
+        accent_foreground,
         green: get("green", d.green),
         yellow: get("yellow", d.yellow),
         red: get("red", d.red),
-        error: get("error", d.error),
-        border: get("border", d.border),
+        error: get("error", get("red", d.error)),
+        border,
+        border_strong,
+        functional_accents,
     }
 }
 
@@ -854,6 +1130,8 @@ struct App {
     theme: Theme,
     error: Option<String>,
     search: String,
+    search_open: bool,
+    focus_search: bool,
     rename: Option<(String, String)>,
     forget: Option<(String, String)>,
     pin: String,
@@ -869,11 +1147,19 @@ impl Drop for App {
 
 impl App {
     fn toggle(ui: &mut egui::Ui, on: bool, theme: &Theme, label: &str) -> egui::Response {
-        let response = ui.add_sized(egui::vec2(40.0, 24.0), egui::Button::new("").frame(false));
+        let response = ui.add_sized(egui::vec2(40.0, 22.0), egui::Button::new("").frame(false));
         let rect = response.rect;
         let enabled = on ^ response.clicked();
         let track = if enabled { theme.accent } else { theme.hover };
-        ui.painter().rect_filled(rect, 12.0, track);
+        ui.painter().rect_filled(rect, 11.0, track);
+        if !enabled {
+            ui.painter().rect_stroke(
+                rect,
+                11.0,
+                egui::Stroke::new(1.0, theme.border),
+                egui::StrokeKind::Inside,
+            );
+        }
         let radius = rect.height() * 0.5 - 3.0;
         let x = if enabled {
             rect.right() - radius - 3.0
@@ -895,12 +1181,84 @@ impl App {
         if response.has_focus() {
             ui.painter().rect_stroke(
                 rect.expand(3.0),
-                14.0,
+                13.0,
                 egui::Stroke::new(1.0, theme.accent),
                 egui::StrokeKind::Outside,
             );
         }
         response
+    }
+
+    fn pill_button(
+        ui: &mut egui::Ui,
+        label: &str,
+        bg: egui::Color32,
+        border: egui::Color32,
+        text_color: egui::Color32,
+        strong: bool,
+        enabled: bool,
+    ) -> egui::Response {
+        let mut rich = egui::RichText::new(label).size(12.5).color(text_color);
+        if strong {
+            rich = rich.family(semibold_family());
+        }
+        let button = egui::Button::new(rich)
+            .fill(bg)
+            .stroke(egui::Stroke::new(1.0, border))
+            .corner_radius(8)
+            .min_size(egui::vec2(0.0, 28.0));
+        ui.add_enabled(enabled, button)
+    }
+
+    fn icon_button(
+        ui: &mut egui::Ui,
+        tooltip: &str,
+        active: bool,
+        theme: &Theme,
+        draw: impl FnOnce(&egui::Painter, egui::Rect, egui::Color32),
+    ) -> egui::Response {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+        let bg = if active {
+            with_alpha(theme.accent, 0.16)
+        } else if response.hovered() {
+            theme.hover
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        if bg != egui::Color32::TRANSPARENT {
+            ui.painter().rect_filled(rect, 8.0, bg);
+        }
+        if active {
+            ui.painter().rect_stroke(
+                rect,
+                8.0,
+                egui::Stroke::new(1.0, with_alpha(theme.accent, 0.38)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let icon_color = if active {
+            theme.accent
+        } else if response.hovered() {
+            theme.fg
+        } else {
+            theme.muted
+        };
+        draw(ui.painter(), rect.shrink(6.0), icon_color);
+        response.on_hover_text(tooltip).with_new_rect(rect)
+    }
+
+    fn adapter_footer_label(&self, adapter: &AdapterInfo) -> String {
+        let iface = adapter
+            .path
+            .rsplit('/')
+            .next()
+            .filter(|part| !part.is_empty())
+            .unwrap_or("bluetooth");
+        if adapter.alias.is_empty() || adapter.alias.eq_ignore_ascii_case(iface) {
+            format!("Bluetooth · {iface}")
+        } else {
+            format!("{iface} · {}", adapter.alias)
+        }
     }
 
     fn send(&mut self, command: Command) {
@@ -930,12 +1288,15 @@ impl App {
             }
         }
     }
+
     fn device_row(&mut self, ui: &mut egui::Ui, device: &lume_bluetooth_core::DeviceInfo) {
         let path = device.path.clone();
         let name = device.display_name().to_owned();
+        let address = device.address.clone();
         let connected = device.connected;
         let paired = device.paired;
         let trusted = device.trusted;
+        let has_audio = device.has_audio;
         let battery = device.battery;
         let pairing = device.pairing;
         let pending_kind = self
@@ -951,41 +1312,51 @@ impl App {
             })
             .map(|operation| operation.kind);
         let busy = pending_kind.is_some();
-        egui::Frame::new()
-            .fill(if connected {
-                self.theme.raised_surface()
-            } else {
-                self.theme.bg
-            })
-            .corner_radius(12)
-            .inner_margin(egui::Margin::symmetric(12, 18))
+
+        let hover_bg = ui.painter().add(egui::Shape::Noop);
+        let row_response = egui::Frame::new()
+            .fill(egui::Color32::TRANSPARENT)
+            .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
                     let (icon_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                    ui.painter().rect_filled(icon_rect, 8.0, self.theme.hover);
-                    draw_device_icon(ui.painter(), icon_rect, device.category, self.theme.accent);
-                    let action_width = if pairing {
-                        202.0
+                        ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+                    draw_device_icon(
+                        ui.painter(),
+                        icon_rect,
+                        device.category,
+                        self.theme.category_icon_color(device.category, connected),
+                    );
+
+                    let has_battery = connected && battery.is_some_and(|v| v <= 100);
+                    let action_width = if pairing || busy {
+                        126.0
                     } else if connected {
-                        74.0
+                        if has_battery {
+                            192.0
+                        } else {
+                            132.0
+                        }
+                    } else if paired {
+                        128.0
                     } else {
-                        144.0
+                        78.0
                     };
-                    let name_width = (ui.available_width() - action_width - 20.0).max(48.0);
-                    let text_height = if connected && battery.is_some() {
-                        56.0
-                    } else {
-                        40.0
-                    };
+                    let text_width = (ui.available_width() - action_width - 12.0).max(80.0);
+
                     ui.allocate_ui_with_layout(
-                        egui::vec2(name_width, text_height),
+                        egui::vec2(text_width, 38.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.set_max_width(name_width);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.set_max_width(text_width);
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(&name).size(16.0).color(self.theme.fg),
+                                    egui::RichText::new(&name)
+                                        .size(14.5)
+                                        .family(semibold_family())
+                                        .color(self.theme.fg),
                                 )
                                 .truncate(),
                             );
@@ -1010,11 +1381,23 @@ impl App {
                                     _ => self.language.text("Aguarde…", "Working…").to_owned(),
                                 }
                             } else if connected {
-                                self.language.text("Conectado", "Connected").to_owned()
+                                if has_audio {
+                                    self.language
+                                        .text("Conectado · Áudio", "Connected · Audio")
+                                        .to_owned()
+                                } else {
+                                    self.language.text("Conectado", "Connected").to_owned()
+                                }
                             } else if paired {
-                                self.language
-                                    .text("Desconectado", "Disconnected")
-                                    .to_owned()
+                                if trusted {
+                                    self.language
+                                        .text("Desconectado · Confiável", "Disconnected · Trusted")
+                                        .to_owned()
+                                } else {
+                                    self.language
+                                        .text("Desconectado", "Disconnected")
+                                        .to_owned()
+                                }
                             } else {
                                 self.language
                                     .text("Disponível para parear", "Available to pair")
@@ -1024,123 +1407,294 @@ impl App {
                                 secondary.push_str(" · ");
                                 secondary.push_str(self.language.text("pareando…", "pairing…"));
                             }
-                            ui.label(egui::RichText::new(secondary).small().color(if connected {
-                                self.theme.accent
-                            } else {
-                                self.theme.muted
-                            }));
-                            if connected {
-                                if let Some(percent) = battery.filter(|value| *value <= 100) {
-                                    let color = battery_color(&self.theme, percent);
-                                    ui.horizontal(|ui| {
-                                        let (rect, _) = ui.allocate_exact_size(
-                                            egui::vec2(18.0, 11.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        draw_battery_icon(ui.painter(), rect, percent, color);
-                                        ui.label(
-                                            egui::RichText::new(format!("{percent}%"))
-                                                .small()
-                                                .color(color),
-                                        )
-                                        .on_hover_text(
-                                            self.language.text("Nível de bateria", "Battery level"),
-                                        );
-                                    });
-                                }
-                            }
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(secondary).size(12.0).color(
+                                    if connected || pending_kind.is_some() {
+                                        self.theme.accent
+                                    } else {
+                                        self.theme.muted
+                                    },
+                                ))
+                                .truncate(),
+                            );
                         },
                     );
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button(self.language.text("Ações", "Actions"), |ui| {
-                            if connected
-                                && ui
-                                    .button(self.language.text("Desconectar", "Disconnect"))
-                                    .clicked()
-                            {
-                                self.send(Command::Disconnect(path.clone()));
-                                ui.close();
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if paired || connected {
+                            let menu_id = ui.make_persistent_id(format!("device-menu-{path}"));
+                            let (dots_rect, dots_resp) = ui
+                                .allocate_exact_size(egui::vec2(26.0, 28.0), egui::Sense::click());
+                            if dots_resp.hovered() || egui::Popup::is_id_open(ui.ctx(), menu_id) {
+                                ui.painter().rect_filled(dots_rect, 7.0, self.theme.hover);
                             }
-                            if ui
-                                .button(self.language.text("Renomear", "Rename"))
-                                .clicked()
-                            {
-                                self.rename_value = name.clone();
-                                self.rename = Some((path.clone(), name.clone()));
-                                ui.close();
+                            draw_dots_icon(
+                                ui.painter(),
+                                dots_rect,
+                                true,
+                                if dots_resp.hovered() {
+                                    self.theme.fg
+                                } else {
+                                    self.theme.muted
+                                },
+                            );
+                            if dots_resp.clicked() {
+                                egui::Popup::toggle_id(ui.ctx(), menu_id);
                             }
-                            let trust_label = if trusted {
-                                self.language.text("Remover confiança", "Untrust")
-                            } else {
-                                self.language.text("Confiar", "Trust")
-                            };
-                            if ui.button(trust_label).clicked() {
-                                self.send(Command::Trust(path.clone(), !trusted));
-                                ui.close();
-                            }
-                            if paired
-                                && ui
-                                    .button(
-                                        self.language
-                                            .text("Esquecer dispositivo…", "Forget device…"),
-                                    )
-                                    .clicked()
-                            {
-                                self.forget = Some((path.clone(), name.clone()));
-                                ui.close();
-                            }
-                        });
-                        if pairing || busy {
-                            if ui
-                                .add_enabled(
-                                    pairing,
-                                    egui::Button::new(if pairing {
-                                        self.language.text("Cancelar pareamento", "Cancel pairing")
+                            dots_resp.clone().on_hover_text(
+                                self.language
+                                    .text("Opções do dispositivo", "Device options"),
+                            );
+                            egui::Popup::from_toggle_button_response(&dots_resp)
+                                .id(menu_id)
+                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                .show(|ui| {
+                                    ui.set_min_width(175.0);
+                                    ui.label(
+                                        egui::RichText::new(&address)
+                                            .size(11.0)
+                                            .color(self.theme.muted),
+                                    );
+                                    ui.separator();
+                                    if connected
+                                        && ui
+                                            .button(self.language.text("Desconectar", "Disconnect"))
+                                            .clicked()
+                                    {
+                                        self.send(Command::Disconnect(path.clone()));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button(self.language.text("Renomear…", "Rename…"))
+                                        .clicked()
+                                    {
+                                        self.rename_value = name.clone();
+                                        self.rename = Some((path.clone(), name.clone()));
+                                        ui.close();
+                                    }
+                                    let trust_label = if trusted {
+                                        self.language.text("Remover confiança", "Untrust")
                                     } else {
-                                        self.language.text("Aguarde…", "Working…")
-                                    }),
-                                )
-                                .clicked()
+                                        self.language.text("Confiar", "Trust")
+                                    };
+                                    if ui.button(trust_label).clicked() {
+                                        self.send(Command::Trust(path.clone(), !trusted));
+                                        ui.close();
+                                    }
+                                    if paired
+                                        && ui
+                                            .button(
+                                                egui::RichText::new(self.language.text(
+                                                    "Esquecer dispositivo…",
+                                                    "Forget device…",
+                                                ))
+                                                .color(self.theme.red),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.forget = Some((path.clone(), name.clone()));
+                                        ui.close();
+                                    }
+                                });
+                        }
+
+                        if pairing || busy {
+                            if Self::pill_button(
+                                ui,
+                                if pairing {
+                                    self.language.text("Cancelar", "Cancel")
+                                } else {
+                                    self.language.text("Aguarde…", "Working…")
+                                },
+                                self.theme.hover,
+                                self.theme.border,
+                                self.theme.fg,
+                                false,
+                                pairing,
+                            )
+                            .clicked()
                             {
                                 self.send(Command::CancelPair(path.clone()));
                             }
                         } else if connected {
-                            // Connected-device actions live in the compact details menu.
+                            if Self::pill_button(
+                                ui,
+                                self.language.text("Desconectar", "Disconnect"),
+                                with_alpha(self.theme.red, 0.12),
+                                with_alpha(self.theme.red, 0.30),
+                                self.theme.red,
+                                true,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.send(Command::Disconnect(path.clone()));
+                            }
+                            if let Some(percent) = battery.filter(|value| *value <= 100) {
+                                let color = battery_color(&self.theme, percent);
+                                egui::Frame::new()
+                                    .fill(with_alpha(color, 0.12))
+                                    .stroke(egui::Stroke::new(1.0, with_alpha(color, 0.28)))
+                                    .corner_radius(6)
+                                    .inner_margin(egui::Margin::symmetric(6, 3))
+                                    .show(ui, |ui| {
+                                        ui.with_layout(
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                let (rect, _) = ui.allocate_exact_size(
+                                                    egui::vec2(16.0, 10.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                draw_battery_icon(
+                                                    ui.painter(),
+                                                    rect,
+                                                    percent,
+                                                    color,
+                                                );
+                                                ui.label(
+                                                    egui::RichText::new(format!("{percent}%"))
+                                                        .size(11.5)
+                                                        .family(semibold_family())
+                                                        .color(color),
+                                                );
+                                            },
+                                        );
+                                    })
+                                    .response
+                                    .on_hover_text(
+                                        self.language.text("Nível de bateria", "Battery level"),
+                                    );
+                            }
                         } else if paired {
-                            if ui
-                                .add_enabled(
-                                    !busy,
-                                    egui::Button::new(
-                                        egui::RichText::new(
-                                            self.language.text("Conectar", "Connect"),
-                                        )
-                                        .strong()
-                                        .color(self.theme.accent_foreground),
-                                    )
-                                    .fill(self.theme.accent),
-                                )
-                                .clicked()
+                            if Self::pill_button(
+                                ui,
+                                self.language.text("Conectar", "Connect"),
+                                with_alpha(self.theme.accent, 0.14),
+                                with_alpha(self.theme.accent, 0.36),
+                                self.theme.accent,
+                                true,
+                                true,
+                            )
+                            .clicked()
                             {
                                 self.send(Command::Connect(path.clone()));
                             }
-                        } else if ui
-                            .add_enabled(
-                                !busy,
-                                egui::Button::new(
-                                    egui::RichText::new(self.language.text("Parear", "Pair"))
-                                        .strong()
-                                        .color(self.theme.accent_foreground),
-                                )
-                                .fill(self.theme.accent),
-                            )
-                            .clicked()
+                        } else if Self::pill_button(
+                            ui,
+                            self.language.text("Parear", "Pair"),
+                            self.theme.hover,
+                            self.theme.border,
+                            self.theme.fg,
+                            true,
+                            true,
+                        )
+                        .clicked()
                         {
                             self.send(Command::Pair(path.clone()));
                         }
                     });
                 });
             });
-        ui.add_space(6.0);
+        if ui.rect_contains_pointer(row_response.response.rect) {
+            ui.painter().set(
+                hover_bg,
+                egui::Shape::rect_filled(
+                    row_response.response.rect.shrink(3.0),
+                    9.0,
+                    with_alpha(self.theme.hover, 0.55),
+                ),
+            );
+        }
+    }
+
+    fn render_group_header(
+        &self,
+        ui: &mut egui::Ui,
+        title: &str,
+        connected_count: Option<usize>,
+        show_scan_spinner: bool,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(title.to_uppercase())
+                    .size(11.5)
+                    .family(semibold_family())
+                    .color(self.theme.muted),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if let Some(count) = connected_count {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{count} {}",
+                            self.language.text(
+                                if count == 1 {
+                                    "dispositivo"
+                                } else {
+                                    "dispositivos"
+                                },
+                                if count == 1 { "device" } else { "devices" }
+                            )
+                        ))
+                        .size(11.5)
+                        .color(self.theme.muted),
+                    );
+                } else if show_scan_spinner {
+                    ui.label(
+                        egui::RichText::new(self.language.text("Buscando…", "Scanning…"))
+                            .size(11.5)
+                            .color(self.theme.accent),
+                    );
+                    let (spin_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                    draw_spinner(
+                        ui.painter(),
+                        spin_rect.center(),
+                        4.8,
+                        ui.input(|i| i.time),
+                        self.theme.accent,
+                    );
+                    ui.ctx().request_repaint_after(Duration::from_millis(50));
+                }
+            });
+        });
+    }
+
+    fn render_grouped_devices(
+        &mut self,
+        ui: &mut egui::Ui,
+        devices: &[lume_bluetooth_core::DeviceInfo],
+        active_group: bool,
+    ) {
+        let border = if active_group {
+            with_alpha(self.theme.accent, 0.30)
+        } else {
+            self.theme.border
+        };
+        egui::Frame::new()
+            .fill(self.theme.raised_surface())
+            .stroke(egui::Stroke::new(1.0, border))
+            .corner_radius(12)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (idx, device) in devices.iter().enumerate() {
+                    if idx > 0 {
+                        let available = ui.available_width();
+                        let (div_rect, _) = ui
+                            .allocate_exact_size(egui::vec2(available, 1.0), egui::Sense::hover());
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(div_rect.left() + 14.0, div_rect.center().y),
+                                egui::pos2(div_rect.right() - 14.0, div_rect.center().y),
+                            ],
+                            egui::Stroke::new(1.0, self.theme.border),
+                        );
+                    }
+                    self.device_row(ui, device);
+                }
+            });
     }
 }
 
@@ -1155,6 +1709,16 @@ impl eframe::App for App {
                 Event::Activate => ctx.send_viewport_cmd(egui::ViewportCommand::Focus),
             }
         }
+
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::F)) {
+            self.search_open = true;
+            self.focus_search = true;
+        }
+        if self.search_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.search.clear();
+            self.search_open = false;
+        }
+
         let t = self.theme.clone();
         let mut visuals = if t.light {
             egui::Visuals::light()
@@ -1162,7 +1726,9 @@ impl eframe::App for App {
             egui::Visuals::dark()
         };
         visuals.panel_fill = t.bg;
-        visuals.window_fill = t.bg;
+        visuals.window_fill = t.surface;
+        visuals.window_stroke = egui::Stroke::new(1.0, t.border);
+        visuals.window_corner_radius = egui::CornerRadius::same(12);
         visuals.extreme_bg_color = t.surface;
         visuals.faint_bg_color = t.surface;
         visuals.widgets.inactive.bg_fill = t.surface;
@@ -1173,129 +1739,264 @@ impl eframe::App for App {
         visuals.widgets.active.bg_fill = t.accent;
         visuals.widgets.active.fg_stroke.color = t.accent_foreground;
         visuals.widgets.noninteractive.fg_stroke.color = t.fg;
+        visuals.widgets.open.bg_fill = t.hover;
         visuals.widgets.open.fg_stroke.color = t.fg;
-        visuals.selection.bg_fill = t.accent;
-        visuals.selection.stroke.color = t.accent_foreground;
+        visuals.selection.bg_fill = with_alpha(t.accent, 0.28);
+        visuals.selection.stroke = egui::Stroke::new(1.0, t.accent);
         visuals.hyperlink_color = t.accent;
         visuals.override_text_color = Some(t.fg);
         visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
         visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
         ctx.set_visuals(visuals);
 
-        // eframe's native surface can be transparent on some Wayland
-        // compositors; paint the complete content region with the canonical
-        // palette background so the settings window remains an opaque surface.
+        // Paint opaque canonical window background on Wayland compositors.
         ui.painter().rect_filled(ui.max_rect(), 0.0, t.bg);
 
+        let active_adapter = self.snapshot.active_adapter().cloned();
+
         egui::Frame::new()
-            .inner_margin(egui::Margin::same(16))
+            .inner_margin(egui::Margin {
+                left: 16,
+                right: 16,
+                top: 14,
+                bottom: 14,
+            })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
+
+                // 1. Header Bar
                 ui.horizontal(|ui| {
                     let (logo, _) =
-                        ui.allocate_exact_size(egui::vec2(20.0, 24.0), egui::Sense::hover());
+                        ui.allocate_exact_size(egui::vec2(18.0, 22.0), egui::Sense::hover());
                     draw_bluetooth_logo(ui.painter(), logo, t.accent);
-                    ui.heading(
-                        egui::RichText::new(self.language.text("Bluetooth", "Bluetooth"))
+                    ui.label(
+                        egui::RichText::new("Bluetooth")
+                            .size(18.5)
+                            .family(semibold_family())
                             .color(t.fg),
                     );
+                    if self.snapshot.adapters.len() > 1 {
+                        let current = active_adapter
+                            .as_ref()
+                            .map(|a| a.alias.as_str())
+                            .unwrap_or("");
+                        let active_path = self.snapshot.active_adapter_path.clone();
+                        let adapters = self.snapshot.adapters.clone();
+                        egui::ComboBox::from_id_salt("adapter")
+                            .selected_text(current)
+                            .show_ui(ui, |ui| {
+                                for a in &adapters {
+                                    if ui
+                                        .selectable_label(
+                                            active_path.as_deref() == Some(&a.path),
+                                            &a.alias,
+                                        )
+                                        .clicked()
+                                    {
+                                        self.send(Command::SelectAdapter(a.path.clone()));
+                                    }
+                                }
+                            });
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let adapter = self.snapshot.active_adapter().cloned();
-                        ui.menu_button(self.language.text("Opções", "Options"), |ui| {
-                            if ui
-                                .button(self.language.text("Atualizar", "Refresh"))
-                                .clicked()
-                            {
-                                self.send(Command::Refresh);
-                                ui.close();
-                            }
-                            if let Some(adapter) = &adapter {
-                                let mut discoverable = adapter.discoverable;
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let opts_id = ui.make_persistent_id("header-options-menu");
+                        let (opts_rect, opts_resp) =
+                            ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+                        let opts_open = egui::Popup::is_id_open(ui.ctx(), opts_id);
+                        if opts_open || opts_resp.hovered() {
+                            ui.painter().rect_filled(opts_rect, 8.0, t.hover);
+                        }
+                        draw_dots_icon(
+                            ui.painter(),
+                            opts_rect,
+                            false,
+                            if opts_open || opts_resp.hovered() {
+                                t.fg
+                            } else {
+                                t.muted
+                            },
+                        );
+                        if opts_resp.clicked() {
+                            egui::Popup::toggle_id(ui.ctx(), opts_id);
+                        }
+                        opts_resp
+                            .clone()
+                            .on_hover_text(self.language.text("Opções", "Options"));
+                        egui::Popup::from_toggle_button_response(&opts_resp)
+                            .id(opts_id)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .show(|ui| {
+                                ui.set_min_width(210.0);
                                 if ui
-                                    .add_enabled(
-                                        adapter.powered,
-                                        egui::Checkbox::new(
-                                            &mut discoverable,
+                                    .button(self.language.text("Atualizar dispositivos", "Refresh devices"))
+                                    .clicked()
+                                {
+                                    self.send(Command::Refresh);
+                                    ui.close();
+                                }
+                                if let Some(adapter) = &active_adapter {
+                                    let mut discoverable = adapter.discoverable;
+                                    if ui
+                                        .add_enabled(
+                                            adapter.powered,
+                                            egui::Checkbox::new(
+                                                &mut discoverable,
+                                                self.language.text(
+                                                    "Visível para dispositivos próximos",
+                                                    "Visible to nearby devices",
+                                                ),
+                                            ),
+                                        )
+                                        .changed()
+                                    {
+                                        self.send(Command::Discoverable(discoverable));
+                                    }
+                                    ui.separator();
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{} · {}",
+                                            adapter.alias, adapter.address
+                                        ))
+                                        .size(11.0)
+                                        .color(t.muted),
+                                    );
+                                }
+                            });
+
+                        let search_active = self.search_open || !self.search.is_empty();
+                        let search_btn = Self::icon_button(
+                            ui,
+                            self.language
+                                .text("Pesquisar dispositivos (Ctrl+F)", "Search devices (Ctrl+F)"),
+                            search_active,
+                            &t,
+                            draw_search_icon,
+                        );
+                        if search_btn.clicked() {
+                            if search_active {
+                                self.search.clear();
+                                self.search_open = false;
+                            } else {
+                                self.search_open = true;
+                                self.focus_search = true;
+                            }
+                        }
+                    });
+                });
+
+                // 2. Collapsible Search Bar (global filter across all sections)
+                if self.search_open || !self.search.is_empty() {
+                    let search_frame = egui::Frame::new()
+                        .fill(t.surface)
+                        .stroke(egui::Stroke::new(1.0, t.border))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(10, 6));
+                    search_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (s_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(16.0, 16.0),
+                                egui::Sense::hover(),
+                            );
+                            draw_search_icon(ui.painter(), s_rect, t.muted);
+                            let clear_w = if self.search.is_empty() { 0.0 } else { 24.0 };
+                            let input_w = (ui.available_width() - clear_w - 8.0).max(80.0);
+                            let edit = ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .frame(egui::Frame::NONE)
+                                    .desired_width(input_w)
+                                    .hint_text(self.language.text(
+                                        "Pesquisar dispositivos ou endereço…",
+                                        "Search devices or address…",
+                                    )),
+                            );
+                            if self.focus_search {
+                                edit.request_focus();
+                                self.focus_search = false;
+                            }
+                            if !self.search.is_empty()
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new("×").size(15.0).color(t.muted),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_text(self.language.text("Limpar busca", "Clear search"))
+                                    .clicked()
+                            {
+                                self.search.clear();
+                                self.focus_search = true;
+                            }
+                        });
+                    });
+                }
+
+                // 3. Divider
+                let div_w = ui.available_width();
+                let (div_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(div_w, 1.0), egui::Sense::hover());
+                ui.painter().line_segment(
+                    [div_rect.left_center(), div_rect.right_center()],
+                    egui::Stroke::new(1.0, t.border),
+                );
+
+                // 4. Primary Adapter Power Card
+                if let Some(adapter) = &active_adapter {
+                    egui::Frame::new()
+                        .fill(t.surface)
+                        .stroke(egui::Stroke::new(1.0, t.border))
+                        .corner_radius(12)
+                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(
+                                        egui::RichText::new(if adapter.powered {
+                                            self.language
+                                                .text("Bluetooth ligado", "Bluetooth enabled")
+                                        } else {
+                                            self.language
+                                                .text("Bluetooth desligado", "Bluetooth off")
+                                        })
+                                        .size(15.0)
+                                        .family(semibold_family())
+                                        .color(t.fg),
+                                    );
+                                    let (vis_text, vis_color) = if !adapter.powered {
+                                        (
+                                            self.language.text(
+                                                "Ative para conectar dispositivos",
+                                                "Turn on to connect devices",
+                                            ),
+                                            t.muted,
+                                        )
+                                    } else if adapter.discoverable {
+                                        (
                                             self.language.text(
                                                 "Visível para dispositivos próximos",
                                                 "Visible to nearby devices",
                                             ),
-                                        ),
-                                    )
-                                    .changed()
-                                {
-                                    self.send(Command::Discoverable(discoverable));
-                                }
-                            }
-                        });
-                        if self.snapshot.adapters.len() > 1 {
-                            let current = self
-                                .snapshot
-                                .active_adapter()
-                                .map(|a| a.alias.as_str())
-                                .unwrap_or("");
-                            let active_path = self.snapshot.active_adapter_path.clone();
-                            let adapters = self.snapshot.adapters.clone();
-                            egui::ComboBox::from_id_salt("adapter")
-                                .selected_text(current)
-                                .show_ui(ui, |ui| {
-                                    for a in &adapters {
-                                        if ui
-                                            .selectable_label(
-                                                active_path.as_deref() == Some(&a.path),
-                                                &a.alias,
-                                            )
-                                            .clicked()
-                                        {
-                                            self.send(Command::SelectAdapter(a.path.clone()));
-                                        }
-                                    }
-                                });
-                        }
-                    });
-                });
-                if !self.snapshot.bluez_available {
-                    ui.colored_label(
-                        t.muted,
-                        self.language
-                            .text("Aguardando BlueZ…", "Waiting for BlueZ…"),
-                    );
-                }
-                let active_adapter = self.snapshot.active_adapter().cloned();
-                if let Some(adapter) = &active_adapter {
-                    egui::Frame::new()
-                        .fill(t.raised_surface())
-                        .corner_radius(11)
-                        .inner_margin(egui::Margin::symmetric(12, 14))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(if adapter.powered {
-                                            self.language.text("Ligado", "On")
-                                        } else {
-                                            self.language.text("Desligado", "Off")
-                                        })
-                                        .color(t.fg),
-                                    );
-                                    let visible_label = if adapter.discoverable {
-                                        self.language.text(
-                                            "Visível para dispositivos próximos",
-                                            "Visible to nearby devices",
+                                            t.accent,
                                         )
                                     } else {
-                                        self.language.text(
-                                            "Não visível para outros dispositivos",
-                                            "Not visible to other devices",
+                                        (
+                                            self.language.text(
+                                                "Não visível para outros dispositivos",
+                                                "Not visible to other devices",
+                                            ),
+                                            t.muted,
                                         )
                                     };
                                     ui.label(
-                                        egui::RichText::new(visible_label).small().color(t.muted),
+                                        egui::RichText::new(vis_text).size(12.0).color(vis_color),
                                     );
                                 });
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
+                                        ui.spacing_mut().item_spacing.x = 10.0;
                                         let toggle = Self::toggle(
                                             ui,
                                             adapter.powered,
@@ -1318,40 +2019,131 @@ impl eframe::App for App {
                                         if toggle.clicked() {
                                             self.send(Command::Power(!adapter.powered));
                                         }
+
+                                        if adapter.powered {
+                                            let vis_btn = Self::pill_button(
+                                                ui,
+                                                self.language.text("Visível", "Visible"),
+                                                if adapter.discoverable {
+                                                    with_alpha(t.accent, 0.16)
+                                                } else {
+                                                    t.hover
+                                                },
+                                                if adapter.discoverable {
+                                                    with_alpha(t.accent, 0.38)
+                                                } else {
+                                                    t.border
+                                                },
+                                                if adapter.discoverable { t.accent } else { t.muted },
+                                                adapter.discoverable,
+                                                true,
+                                            )
+                                            .on_hover_text(if adapter.discoverable {
+                                                self.language.text(
+                                                    "Ocultar este computador",
+                                                    "Hide this computer",
+                                                )
+                                            } else {
+                                                self.language.text(
+                                                    "Tornar este computador visível para pareamento",
+                                                    "Make this computer visible for pairing",
+                                                )
+                                            });
+                                            if vis_btn.clicked() {
+                                                self.send(Command::Discoverable(!adapter.discoverable));
+                                            }
+                                        }
                                     },
                                 );
                             });
                         });
                 }
+
+                // 5. Single Status / Error Banner
                 if !self.snapshot.bluez_available {
-                    ui.colored_label(
-                        t.error,
-                        self.language
-                            .text("Aguardando BlueZ…", "Waiting for BlueZ…"),
-                    );
+                    egui::Frame::new()
+                        .fill(t.surface)
+                        .stroke(egui::Stroke::new(1.0, t.border))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(
+                                    self.language
+                                        .text("Aguardando o serviço BlueZ…", "Waiting for BlueZ…"),
+                                )
+                                .size(13.0)
+                                .color(t.muted),
+                            );
+                        });
                 } else if active_adapter.is_none() {
-                    ui.colored_label(
-                        t.muted,
-                        self.language.text(
-                            "Nenhum adaptador Bluetooth encontrado.",
-                            "No Bluetooth adapter found.",
-                        ),
-                    );
+                    egui::Frame::new()
+                        .fill(t.surface)
+                        .stroke(egui::Stroke::new(1.0, t.border))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(self.language.text(
+                                    "Nenhum adaptador Bluetooth encontrado.",
+                                    "No Bluetooth adapter found.",
+                                ))
+                                .size(13.0)
+                                .color(t.muted),
+                            );
+                        });
                 }
-                if let Some(err) = &self.error {
-                    ui.colored_label(t.error, err);
+
+                let error_banner = self
+                    .error
+                    .clone()
+                    .or_else(|| self.snapshot.errors.last().map(|e| e.detail.clone()));
+                if let Some(err_text) = error_banner {
+                    let dismissible = self.error.is_some();
+                    egui::Frame::new()
+                        .fill(with_alpha(t.red, 0.12))
+                        .stroke(egui::Stroke::new(1.0, with_alpha(t.red, 0.35)))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(&err_text).size(12.5).color(t.error),
+                                );
+                                if dismissible {
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("×")
+                                                            .size(14.0)
+                                                            .color(t.error),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.error = None;
+                                            }
+                                        },
+                                    );
+                                }
+                            });
+                        });
                 }
-                if let Some(err) = self.snapshot.errors.last() {
-                    ui.colored_label(t.error, &err.detail);
-                }
-                ui.add_space(3.0);
-                let list_height = (ui.available_height() - 62.0).max(80.0);
+
+                // 6. Device Sections Scroll Area
+                let footer_reserve = 56.0;
+                let list_height = (ui.available_height() - footer_reserve).max(90.0);
                 egui::ScrollArea::vertical()
                     .max_height(list_height)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 8.0;
                         let active = self.snapshot.active_adapter_path.as_deref();
-                        let query = self.search.to_lowercase();
+                        let query = self.search.trim().to_lowercase();
                         let available: Vec<_> = self
                             .snapshot
                             .devices
@@ -1368,181 +2160,187 @@ impl eframe::App for App {
                             })
                             .cloned()
                             .collect();
-                        let connected = devices
-                            .iter()
-                            .filter(|d| d.connected)
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        let paired = devices
+                        let connected: Vec<_> =
+                            devices.iter().filter(|d| d.connected).cloned().collect();
+                        let paired: Vec<_> = devices
                             .iter()
                             .filter(|d| d.paired && !d.connected)
                             .cloned()
-                            .collect::<Vec<_>>();
-                        let nearby = devices
+                            .collect();
+                        let nearby: Vec<_> = devices
                             .iter()
                             .filter(|d| !d.paired && !d.connected)
                             .cloned()
-                            .collect::<Vec<_>>();
-                        for (label, group) in [
-                            (self.language.text("Conectados", "Connected"), connected),
-                            (self.language.text("Pareados", "Paired"), paired),
-                            (
-                                self.language
-                                    .text("Dispositivos próximos", "Nearby devices"),
-                                nearby,
-                            ),
-                        ] {
-                            let nearby_section = label
-                                == self
-                                    .language
-                                    .text("Dispositivos próximos", "Nearby devices");
-                            let group_empty = group.is_empty();
-                            if group.is_empty() && !nearby_section {
-                                continue;
-                            }
-                            ui.add_space(12.0);
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(label)
-                                        .size(12.0)
-                                        .color(t.muted)
-                                        .strong(),
-                                );
-                                if nearby_section {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if !self.search.is_empty()
-                                                && ui.small_button("×").clicked()
-                                            {
-                                                self.search.clear();
-                                            }
-                                            ui.add(
-                                                egui::TextEdit::singleline(&mut self.search)
-                                                    .hint_text(self.language.text(
-                                                        "Pesquisar dispositivos",
-                                                        "Search devices",
-                                                    ))
-                                                    .desired_width(150.0)
-                                                    .margin(egui::Margin::symmetric(6, 4)),
-                                            );
-                                            if self.snapshot.scan_active {
-                                                ui.label(
-                                                    egui::RichText::new(
-                                                        self.language
-                                                            .text("Buscando…", "Scanning…"),
-                                                    )
-                                                    .small()
-                                                    .color(t.accent),
-                                                );
-                                            }
-                                        },
-                                    );
-                                } else if label == self.language.text("Conectados", "Connected") {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    "{} {}",
-                                                    group.len(),
-                                                    self.language
-                                                        .text("dispositivo(s)", "device(s)")
-                                                ))
-                                                .small()
-                                                .color(t.muted),
-                                            );
-                                        },
-                                    );
-                                }
-                            });
-                            for device in &group {
-                                self.device_row(ui, device);
-                            }
-                            if nearby_section && group_empty {
-                                if !self.search.is_empty() && devices.is_empty() {
+                            .collect();
+
+                        if !query.is_empty() && devices.is_empty() {
+                            egui::Frame::new()
+                                .fill(t.surface)
+                                .stroke(egui::Stroke::new(1.0, t.border))
+                                .corner_radius(12)
+                                .inner_margin(egui::Margin::symmetric(14, 14))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
-                                        ui.label(self.language.text(
-                                            "Nenhum dispositivo corresponde à busca.",
-                                            "No devices match this search.",
-                                        ));
-                                        if ui
-                                            .small_button(self.language.text("Limpar", "Clear"))
-                                            .clicked()
-                                        {
-                                            self.search.clear();
-                                        }
+                                        ui.label(
+                                            egui::RichText::new(self.language.text(
+                                                "Nenhum dispositivo corresponde à busca.",
+                                                "No devices match this search.",
+                                            ))
+                                            .size(13.0)
+                                            .color(t.muted),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if Self::pill_button(
+                                                    ui,
+                                                    self.language.text("Limpar", "Clear"),
+                                                    t.hover,
+                                                    t.border,
+                                                    t.fg,
+                                                    false,
+                                                    true,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.search.clear();
+                                                }
+                                            },
+                                        );
                                     });
-                                } else if !self.snapshot.bluez_available {
-                                    ui.colored_label(
-                                        t.muted,
-                                        self.language.text(
-                                            "O Bluetooth está indisponível no momento.",
-                                            "Bluetooth is currently unavailable.",
-                                        ),
-                                    );
-                                } else if active_adapter.is_none() {
-                                    ui.colored_label(
-                                        t.muted,
-                                        self.language.text(
-                                            "Conecte um adaptador Bluetooth para começar.",
-                                            "Connect a Bluetooth adapter to get started.",
-                                        ),
-                                    );
-                                } else if !active_adapter
-                                    .as_ref()
-                                    .is_some_and(|adapter| adapter.powered)
-                                {
-                                    ui.colored_label(
-                                        t.muted,
-                                        self.language.text(
-                                            "Ative o Bluetooth para procurar dispositivos.",
-                                            "Turn on Bluetooth to find devices.",
-                                        ),
-                                    );
-                                } else if self.snapshot.scan_active {
-                                    ui.colored_label(
-                                        t.muted,
-                                        self.language.text(
-                                            "Nenhum dispositivo encontrado ainda.",
-                                            "No devices found yet.",
-                                        ),
-                                    );
-                                } else {
-                                    ui.colored_label(
-                                        t.muted,
-                                        self.language.text(
-                                            "Nenhum dispositivo próximo encontrado.",
-                                            "No nearby devices found.",
-                                        ),
-                                    );
-                                }
+                                });
+                        } else {
+                            if !connected.is_empty() {
+                                self.render_group_header(
+                                    ui,
+                                    self.language.text("Conectados", "Connected devices"),
+                                    Some(connected.len()),
+                                    false,
+                                );
+                                self.render_grouped_devices(ui, &connected, true);
+                                ui.add_space(6.0);
                             }
-                            if label == self.language.text("Pareados", "Paired") {
-                                ui.separator();
+
+                            if !paired.is_empty() {
+                                self.render_group_header(
+                                    ui,
+                                    self.language.text("Pareados", "Paired devices"),
+                                    None,
+                                    false,
+                                );
+                                self.render_grouped_devices(ui, &paired, false);
+                                ui.add_space(6.0);
+                            }
+
+                            self.render_group_header(
+                                ui,
+                                self.language.text("Dispositivos próximos", "Nearby devices"),
+                                None,
+                                self.snapshot.scan_active,
+                            );
+                            if !nearby.is_empty() {
+                                self.render_grouped_devices(ui, &nearby, false);
+                            } else {
+                                egui::Frame::new()
+                                    .fill(t.surface)
+                                    .stroke(egui::Stroke::new(1.0, t.border))
+                                    .corner_radius(12)
+                                    .inner_margin(egui::Margin::symmetric(14, 14))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        let empty_msg = if !self.snapshot.bluez_available {
+                                            self.language.text(
+                                                "O Bluetooth está indisponível no momento.",
+                                                "Bluetooth is currently unavailable.",
+                                            )
+                                        } else if active_adapter.is_none() {
+                                            self.language.text(
+                                                "Conecte um adaptador Bluetooth para começar.",
+                                                "Connect a Bluetooth adapter to get started.",
+                                            )
+                                        } else if !active_adapter
+                                            .as_ref()
+                                            .is_some_and(|a| a.powered)
+                                        {
+                                            self.language.text(
+                                                "Ative o Bluetooth para procurar dispositivos.",
+                                                "Turn on Bluetooth to find devices.",
+                                            )
+                                        } else if self.snapshot.scan_active {
+                                            self.language.text(
+                                                "Procurando dispositivos por perto…",
+                                                "Searching for nearby devices…",
+                                            )
+                                        } else {
+                                            self.language.text(
+                                                "Nenhum dispositivo próximo encontrado.",
+                                                "No nearby devices found.",
+                                            )
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(empty_msg)
+                                                .size(13.0)
+                                                .color(t.muted),
+                                        );
+                                    });
                             }
                         }
                     });
-                let scanning = self.snapshot.scan_active && self.snapshot.scan_owned_by_lume;
-                let can_scan = scanning || active_adapter.as_ref().is_some_and(|a| a.powered);
-                let action = egui::Button::new(if scanning {
-                    self.language.text("Parar descoberta", "Stop discovery")
-                } else {
-                    self.language.text("Buscar dispositivos", "Find devices")
-                })
-                .fill(t.bg)
-                .stroke(egui::Stroke::new(1.0, t.border))
-                .corner_radius(12);
-                let action = ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 50.0),
-                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| ui.add_enabled(can_scan, action),
+
+                // 7. Footer Bar
+                let foot_w = ui.available_width();
+                let (foot_div, _) =
+                    ui.allocate_exact_size(egui::vec2(foot_w, 1.0), egui::Sense::hover());
+                ui.painter().line_segment(
+                    [foot_div.left_center(), foot_div.right_center()],
+                    egui::Stroke::new(1.0, t.border),
                 );
-                if action.inner.clicked() {
-                    self.send(Command::Scan(!scanning));
-                }
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    let foot_label = active_adapter
+                        .as_ref()
+                        .map(|a| self.adapter_footer_label(a))
+                        .unwrap_or_else(|| "Bluetooth".to_owned());
+                    ui.label(egui::RichText::new(foot_label).size(12.0).color(t.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let scanning = self.snapshot.scan_active && self.snapshot.scan_owned_by_lume;
+                        let can_scan =
+                            scanning || active_adapter.as_ref().is_some_and(|a| a.powered);
+                        let label = if scanning {
+                            self.language.text("Parar busca", "Stop discovery")
+                        } else {
+                            self.language.text("Buscar dispositivos", "Find devices")
+                        };
+                        let resp = if scanning {
+                            Self::pill_button(
+                                ui,
+                                label,
+                                with_alpha(t.accent, 0.14),
+                                with_alpha(t.accent, 0.36),
+                                t.accent,
+                                true,
+                                can_scan,
+                            )
+                        } else {
+                            Self::pill_button(
+                                ui,
+                                label,
+                                t.surface,
+                                t.border,
+                                if can_scan { t.fg } else { t.muted },
+                                true,
+                                can_scan,
+                            )
+                        };
+                        if resp.clicked() {
+                            self.send(Command::Scan(!scanning));
+                        }
+                    });
+                });
             });
 
+        // Modals
         if let Some((path, name)) = self.rename.clone() {
             let mut open = true;
             let mut save = false;
@@ -1550,17 +2348,37 @@ impl eframe::App for App {
             egui::Window::new(self.language.text("Renomear dispositivo", "Rename device"))
                 .open(&mut open)
                 .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(&ctx, |ui| {
-                    ui.label(&name);
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.label(egui::RichText::new(&name).size(13.0).color(t.muted));
                     ui.text_edit_singleline(&mut self.rename_value);
                     ui.horizontal(|ui| {
-                        if ui
-                            .button(self.language.text("Cancelar", "Cancel"))
-                            .clicked()
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Cancelar", "Cancel"),
+                            t.hover,
+                            t.border,
+                            t.fg,
+                            false,
+                            true,
+                        )
+                        .clicked()
                         {
                             cancel = true;
                         }
-                        if ui.button(self.language.text("Salvar", "Save")).clicked() {
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Salvar", "Save"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            !self.rename_value.trim().is_empty(),
+                        )
+                        .clicked()
+                        {
                             save = true;
                         }
                     });
@@ -1579,21 +2397,59 @@ impl eframe::App for App {
         if let Some((path, name)) = self.forget.clone() {
             let mut open = true;
             let mut confirm = false;
+            let mut cancel = false;
             egui::Window::new(self.language.text("Esquecer dispositivo", "Forget device"))
                 .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(&ctx, |ui| {
+                    ui.spacing_mut().item_spacing.y = 10.0;
                     ui.label(
-                        self.language
-                            .text("Remover o pareamento de", "Remove pairing for"),
+                        egui::RichText::new(
+                            self.language
+                                .text("Remover o pareamento de", "Remove pairing for"),
+                        )
+                        .color(t.muted),
                     );
-                    ui.label(egui::RichText::new(name).strong());
-                    if ui
-                        .button(self.language.text("Esquecer", "Forget"))
+                    ui.label(
+                        egui::RichText::new(name)
+                            .family(semibold_family())
+                            .size(15.0)
+                            .color(t.fg),
+                    );
+                    ui.horizontal(|ui| {
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Cancelar", "Cancel"),
+                            t.hover,
+                            t.border,
+                            t.fg,
+                            false,
+                            true,
+                        )
                         .clicked()
-                    {
-                        confirm = true;
-                    }
+                        {
+                            cancel = true;
+                        }
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Esquecer", "Forget"),
+                            with_alpha(t.red, 0.14),
+                            with_alpha(t.red, 0.35),
+                            t.red,
+                            true,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            confirm = true;
+                        }
+                    });
                 });
+            if cancel {
+                open = false;
+            }
             if confirm {
                 self.send(Command::Forget(path));
                 open = false;
@@ -1610,11 +2466,18 @@ impl eframe::App for App {
             )
             .open(&mut open)
             .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(&ctx, |ui| {
-                ui.label(format!(
-                    "{} · {}",
-                    prompt.device_name, prompt.device_address
-                ));
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} · {}",
+                        prompt.device_name, prompt.device_address
+                    ))
+                    .family(semibold_family())
+                    .color(t.fg),
+                );
                 match prompt.auth {
                     AuthRequestKind::RequestPinCode => {
                         ui.label(self.language.text(
@@ -1622,9 +2485,16 @@ impl eframe::App for App {
                             "Enter the PIN requested by the device.",
                         ));
                         ui.add(egui::TextEdit::singleline(&mut self.pin).password(true));
-                        if ui
-                            .button(self.language.text("Confirmar", "Confirm"))
-                            .clicked()
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Confirmar", "Confirm"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            true,
+                        )
+                        .clicked()
                         {
                             let pin = std::mem::take(&mut self.pin);
                             self.send(Command::Auth(prompt.request_id, AgentReply::PinCode(pin)));
@@ -1636,9 +2506,16 @@ impl eframe::App for App {
                                 .text("Digite a chave numérica.", "Enter the passkey."),
                         );
                         ui.add(egui::TextEdit::singleline(&mut self.pin).password(true));
-                        if ui
-                            .button(self.language.text("Confirmar", "Confirm"))
-                            .clicked()
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Confirmar", "Confirm"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            true,
+                        )
+                        .clicked()
                         {
                             if let Ok(n) = self.pin.parse::<u32>() {
                                 self.send(Command::Auth(prompt.request_id, AgentReply::Passkey(n)));
@@ -1655,26 +2532,71 @@ impl eframe::App for App {
                             )
                         ));
                         ui.horizontal(|ui| {
-                            if ui
-                                .button(self.language.text("Confirmar", "Confirm"))
-                                .clicked()
+                            if Self::pill_button(
+                                ui,
+                                self.language.text("Confirmar", "Confirm"),
+                                with_alpha(t.accent, 0.16),
+                                with_alpha(t.accent, 0.38),
+                                t.accent,
+                                true,
+                                true,
+                            )
+                            .clicked()
                             {
                                 self.send(Command::Auth(prompt.request_id, AgentReply::Accept));
                             }
-                            if ui.button(self.language.text("Recusar", "Reject")).clicked() {
+                            if Self::pill_button(
+                                ui,
+                                self.language.text("Recusar", "Reject"),
+                                with_alpha(t.red, 0.14),
+                                with_alpha(t.red, 0.35),
+                                t.red,
+                                true,
+                                true,
+                            )
+                            .clicked()
+                            {
                                 self.send(Command::Auth(prompt.request_id, AgentReply::Reject));
                             }
                         });
                     }
                     AuthRequestKind::DisplayPinCode { ref pincode } => {
-                        ui.label(format!("PIN: {pincode}"));
-                        if ui.button(self.language.text("Entendi", "OK")).clicked() {
+                        ui.label(
+                            egui::RichText::new(format!("PIN: {pincode}"))
+                                .family(semibold_family())
+                                .size(16.0),
+                        );
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Entendi", "OK"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            true,
+                        )
+                        .clicked()
+                        {
                             self.send(Command::Auth(prompt.request_id, AgentReply::Accept));
                         }
                     }
                     AuthRequestKind::DisplayPasskey { passkey, .. } => {
-                        ui.label(format!("Código: {passkey:06}"));
-                        if ui.button(self.language.text("Entendi", "OK")).clicked() {
+                        ui.label(
+                            egui::RichText::new(format!("Código: {passkey:06}"))
+                                .family(semibold_family())
+                                .size(16.0),
+                        );
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Entendi", "OK"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            true,
+                        )
+                        .clicked()
+                        {
                             self.send(Command::Auth(prompt.request_id, AgentReply::Accept));
                         }
                     }
@@ -1683,17 +2605,31 @@ impl eframe::App for App {
                             "Autorizar solicitação do dispositivo?",
                             "Authorize this device request?",
                         ));
-                        if ui
-                            .button(self.language.text("Autorizar", "Authorize"))
-                            .clicked()
+                        if Self::pill_button(
+                            ui,
+                            self.language.text("Autorizar", "Authorize"),
+                            with_alpha(t.accent, 0.16),
+                            with_alpha(t.accent, 0.38),
+                            t.accent,
+                            true,
+                            true,
+                        )
+                        .clicked()
                         {
                             self.send(Command::Auth(prompt.request_id, AgentReply::Accept));
                         }
                     }
                 }
-                if ui
-                    .button(self.language.text("Cancelar pareamento", "Cancel pairing"))
-                    .clicked()
+                if Self::pill_button(
+                    ui,
+                    self.language.text("Cancelar pareamento", "Cancel pairing"),
+                    t.hover,
+                    t.border,
+                    t.fg,
+                    false,
+                    true,
+                )
+                .clicked()
                 {
                     self.send(Command::Auth(prompt.request_id, AgentReply::Cancel));
                 }
@@ -1723,8 +2659,8 @@ fn main() -> eframe::Result {
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(language.text("Bluetooth — Lume Shell", "Bluetooth — Lume Shell"))
-            .with_inner_size([440.0, 580.0])
-            .with_min_inner_size([380.0, 380.0]),
+            .with_inner_size([480.0, 560.0])
+            .with_min_inner_size([400.0, 400.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -1732,21 +2668,7 @@ fn main() -> eframe::Result {
         native,
         Box::new(move |cc| {
             configure_fonts(&cc.egui_ctx);
-            cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
-                style
-                    .text_styles
-                    .insert(egui::TextStyle::Body, egui::FontId::proportional(16.0));
-                style
-                    .text_styles
-                    .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
-                style
-                    .text_styles
-                    .insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
-                style
-                    .text_styles
-                    .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
-                style.spacing.button_padding = egui::vec2(9.0, 8.0);
-            });
+            configure_theme_styles(&cc.egui_ctx);
             if let Activation::Listener(listener, path, device, inode) = activation {
                 serve_activation(
                     listener,
@@ -1774,6 +2696,8 @@ fn main() -> eframe::Result {
                 theme,
                 error: None,
                 search: String::new(),
+                search_open: false,
+                focus_search: false,
                 rename: None,
                 forget: None,
                 pin: String::new(),
@@ -1791,15 +2715,58 @@ mod tests {
     #[test]
     fn reads_canonical_palette_colors() {
         let path = std::env::temp_dir().join(format!("lume-bt-palette-{}", std::process::id()));
-        std::fs::write(&path, r##"{"colors":{"backgroundOpaque":"#f0f0f0","surface":"#202020","surfaceContainer":"#292929","surfaceHover":"#303030","foreground":"#eeeeee","textMuted":"#bbbbbb","primary":"#ffcc00","onPrimary":"#111111","green":"#00dd00","yellow":"#dddd00","red":"#dd0000","error":"#ee0000","border":"#555555"}}"##).unwrap();
+        std::fs::write(&path, r##"{"colors":{"backgroundOpaque":"#f0f0f0","surface":"#202020","surfaceContainerLow":"#262626","surfaceContainer":"#292929","surfaceHover":"#303030","foreground":"#eeeeee","textMuted":"#bbbbbb","primary":"#ffcc00","onPrimary":"#111111","green":"#00dd00","yellow":"#dddd00","red":"#dd0000","error":"#ee0000","outlineVariant":"#444444","border":"#555555"}}"##).unwrap();
         let theme = read_theme(&path);
         let _ = std::fs::remove_file(path);
         assert_eq!(theme.bg, c("#f0f0f0"));
-        assert_eq!(theme.surface, c("#292929"));
+        assert_eq!(theme.surface, c("#262626"));
+        assert_eq!(theme.hover, c("#292929"));
+        assert_eq!(theme.border, c("#444444"));
         assert_eq!(theme.accent, c("#ffcc00"));
         assert_eq!(theme.fg, c("#eeeeee"));
         assert_eq!(theme.accent_foreground, c("#111111"));
         assert!(theme.light);
+        assert!(theme.functional_accents.is_none());
+    }
+
+    #[test]
+    fn reads_lume_original_functional_accents_and_accessible_foreground() {
+        let path = std::env::temp_dir().join(format!("lume-bt-original-{}", std::process::id()));
+        std::fs::write(&path, r##"{"id":"lume-original-light","colors":{"backgroundOpaque":"#EEF1F8","surface":"#FFFFFF","surfaceElevated":"#E0E6F0","border":"#BAC5D8","borderSubtle":"#CFD8E8","foreground":"#252D42","textMuted":"#505D73","accent":"#006F80"},"functionalAccents":{"navigation":"#006F80","media":"#6D41B8","notifications":"#B8246B","clock":"#8F5800","power":"#1E703E","network":"#2D57B0"}}"##).unwrap();
+        let theme = read_theme(&path);
+        let _ = std::fs::remove_file(path);
+        assert!(theme.light);
+        assert_eq!(theme.surface, c("#FFFFFF"));
+        assert_eq!(theme.border, c("#CFD8E8"));
+        assert_eq!(theme.accent_foreground, c("#FFFFFF"));
+        assert_eq!(
+            theme.category_icon_color(DeviceCategory::AudioHeadphones, true),
+            c("#6D41B8")
+        );
+        assert_eq!(
+            theme.category_icon_color(DeviceCategory::InputMouse, true),
+            c("#006F80")
+        );
+    }
+
+    #[test]
+    fn chameleon_keeps_tonal_category_colors_when_functional_accents_absent() {
+        let path = std::env::temp_dir().join(format!("lume-bt-chameleon-{}", std::process::id()));
+        std::fs::write(&path, r##"{"id":"chameleon","colors":{"backgroundOpaque":"#15130b","surfaceContainerLow":"#1e1c13","surfaceContainer":"#222017","outline":"#969080","outlineVariant":"#4a4739","onSurface":"#e8e2d4","onSurfaceVariant":"#cdc6b4","primary":"#dac76f","onPrimary":"#393000"}}"##).unwrap();
+        let theme = read_theme(&path);
+        let _ = std::fs::remove_file(path);
+        assert!(!theme.light);
+        assert_eq!(theme.surface, c("#1e1c13"));
+        assert_eq!(theme.border, c("#4a4739"));
+        assert!(theme.functional_accents.is_none());
+        assert_eq!(
+            theme.category_icon_color(DeviceCategory::AudioHeadphones, true),
+            c("#dac76f")
+        );
+        assert_eq!(
+            theme.category_icon_color(DeviceCategory::InputKeyboard, false),
+            c("#cdc6b4")
+        );
     }
 
     #[test]
@@ -1807,6 +2774,25 @@ mod tests {
         let path = std::env::temp_dir().join(format!("lume-bt-missing-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
         assert_eq!(read_theme(&path), Theme::default());
+        assert_eq!(Theme::default().bg, c("#10131C"));
+        assert_eq!(Theme::default().accent, c("#36D9E7"));
+    }
+
+    #[test]
+    fn configures_text_styles_for_both_dark_and_light_themes() {
+        let ctx = egui::Context::default();
+        configure_theme_styles(&ctx);
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let style = ctx.style_of(theme);
+            assert_eq!(
+                style.text_styles.get(&egui::TextStyle::Body),
+                Some(&egui::FontId::proportional(14.5))
+            );
+            assert_eq!(
+                style.text_styles.get(&egui::TextStyle::Button),
+                Some(&egui::FontId::proportional(13.0))
+            );
+        }
     }
 
     #[test]
