@@ -53,11 +53,11 @@ class UpdateLogTests(unittest.TestCase):
             self.assertEqual(json.loads(log.with_suffix(".status.json").read_text()),
                              {"succeeded": False, "text": "Concluída com erro: rede"})
 
-    def test_open_log_reports_missing_kitty_and_missing_file(self):
+    def test_open_log_reports_missing_terminal_and_missing_file(self):
         with mock.patch.object(update_log.shutil, "which", return_value=None):
             result = update_log.open_log({}, Path("/tmp/not-a-real-update-log"))
         self.assertFalse(result["ok"])
-        self.assertIn("Kitty", result["error"])
+        self.assertIn("terminal", result["error"].lower())
 
         with tempfile.TemporaryDirectory() as tmp:
             result = update_log.open_log({"XDG_CACHE_HOME": tmp}, Path(tmp) / "missing", kitty="/usr/bin/kitty")

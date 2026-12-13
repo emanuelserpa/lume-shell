@@ -2,12 +2,21 @@
 set -u
 
 TARGET_DIR=""
-if [[ "${1:-}" == "--dir" ]]; then
+UPDATE_MODE=""
+if [[ "${1:-}" == "--update" ]]; then
+    UPDATE_MODE="${2:-all}"
+    shift $(($# >= 2 ? 2 : 1))
+elif [[ "${1:-}" == "--dir" ]]; then
     TARGET_DIR="${2:-}"
     shift 2
 fi
 if [[ "${1:-}" == "--" ]]; then
     shift
+fi
+
+if [[ -n "$UPDATE_MODE" ]]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    set -- "$SCRIPT_DIR/system-update.sh" "$UPDATE_MODE"
 fi
 
 if [[ -n "$TARGET_DIR" && -d "$TARGET_DIR" ]]; then
@@ -58,8 +67,11 @@ run_candidate() {
     esac
 }
 
-if [[ -n "${TERMINAL:-}" ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
-    run_candidate "$TERMINAL" "$@"
+if [[ -n "${TERMINAL:-}" ]]; then
+    read -r _term_bin _ <<<"$TERMINAL"
+    if [[ -n "$_term_bin" ]] && command -v "$_term_bin" >/dev/null 2>&1; then
+        run_candidate "$_term_bin" "$@"
+    fi
 fi
 
 for candidate in kitty ghostty foot alacritty wezterm; do

@@ -68,10 +68,10 @@ class TestWallpaperOnline(unittest.TestCase):
 
             fake_resp = MagicMock()
             fake_resp.headers = {"content-type": "image/jpeg"}
-            fake_resp.iter_content.return_value = [b"\xff\xd8\xff", b"jpegdata"]
+            fake_resp.read.side_effect = [b"\xff\xd8\xff", b"jpegdata", b""]
             fake_resp.__enter__.return_value = fake_resp
 
-            with patch.object(wallpaper_online.requests, "get", return_value=fake_resp) as get_mock:
+            with patch("urllib.request.urlopen", return_value=fake_resp) as get_mock:
                 out = wallpaper_online.download_wallpaper(
                     "https://w.wallhaven.cc/full/9o/wallhaven-9oe8yd.jpg",
                     "wallhaven-9oe8yd.jpg",
@@ -92,7 +92,7 @@ class TestWallpaperOnline(unittest.TestCase):
             bad_resp = MagicMock()
             bad_resp.headers = {"content-type": "text/html"}
             bad_resp.__enter__.return_value = bad_resp
-            with patch.object(wallpaper_online.requests, "get", return_value=bad_resp):
+            with patch("urllib.request.urlopen", return_value=bad_resp):
                 with self.assertRaises(ValueError):
                     wallpaper_online.download_wallpaper(
                         "https://www.bing.com/th?id=test.jpg",

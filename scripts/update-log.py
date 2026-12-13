@@ -87,13 +87,24 @@ def record_status(succeeded: bool, text: str, env: dict[str, str] | None = None,
 
 def open_log(env: dict[str, str] | None = None, fallback: Path | None = None,
              kitty: str | None = None) -> dict[str, Any]:
-    terminal = kitty or shutil.which("kitty")
-    if not terminal:
-        return envelope(False, error="Kitty não está instalado; não foi possível abrir o log.")
+    env = env or os.environ
+    explicit_terminal = kitty
+    if explicit_terminal:
+        cmd_prefix = [explicit_terminal, "--hold"]
+    else:
+        configured = (env.get("TERMINAL") or "").strip().split()
+        term_bin = configured[0] if configured else ""
+        has_terminal = bool(
+            (term_bin and shutil.which(term_bin))
+            or any(shutil.which(c) for c in ("kitty", "ghostty", "foot", "alacritty", "wezterm"))
+        )
+        if not has_terminal:
+            return envelope(False, error="Nenhum terminal suportado encontrado (defina $TERMINAL ou instale um terminal compatível).")
+        cmd_prefix = [str(SCRIPT_DIR / "open-terminal.sh"), "--"]
     try:
         log_path = existing_log(env, fallback)
         subprocess.Popen(
-            [terminal, "--hold", "tail", "-n", "100", "-f", "--", str(log_path)],
+            [*cmd_prefix, "tail", "-n", "100", "-f", "--", str(log_path)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

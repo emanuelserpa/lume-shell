@@ -32,8 +32,8 @@
     },
     {
       "command": "kitty",
-      "level": "required",
-      "purpose": "terminal usado pelos atalhos do shell",
+      "level": "feature",
+      "purpose": "terminal padrão opcional (ou defina $TERMINAL)",
       "arch_package": "kitty",
       "arch_source": "official repositories"
     },
@@ -77,13 +77,6 @@
       "level": "feature",
       "purpose": "abrir o editor avançado de conexões de rede",
       "arch_package": "network-manager-applet",
-      "arch_source": "official repositories"
-    },
-    {
-      "command": "wpctl",
-      "level": "feature",
-      "purpose": "áudio PipeWire",
-      "arch_package": "wireplumber",
       "arch_source": "official repositories"
     },
     {
@@ -217,20 +210,6 @@
       "level": "feature",
       "purpose": "configurações avançadas de áudio",
       "arch_package": "pwvucontrol",
-      "arch_source": "official repositories"
-    },
-    {
-      "command": "kdeconnect-cli",
-      "level": "feature",
-      "purpose": "integração com KDE Connect",
-      "arch_package": "kdeconnect",
-      "arch_source": "official repositories"
-    },
-    {
-      "command": "gdbus",
-      "level": "feature",
-      "purpose": "bateria dos dispositivos KDE Connect",
-      "arch_package": "glib2",
       "arch_source": "official repositories"
     },
     {
@@ -379,12 +358,6 @@
     "Os serviços são capacidades opcionais do sistema: listar o pacote não significa que a unidade precise ser habilitada em todos os hosts."
   ],
   "python_modules": [
-    {
-      "module": "requests",
-      "level": "feature",
-      "purpose": "requisições HTTP dos recursos de clima",
-      "arch_package": "python-requests"
-    },
     {
       "module": "PIL",
       "level": "feature",

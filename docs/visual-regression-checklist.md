@@ -171,7 +171,7 @@ Esta lista é um roteiro, não uma declaração de que a auditoria já foi feita
 - [ ] Três ilhas principais e ilhas condicionais de Submap/Spotify mantêm espaço.
 - [ ] StartButton/Workspaces, centro Weather/Clock e ordem à direita seguem Bar.qml.
 - [ ] Network continua após Tray no código; Network/Bluetooth ocultos mantêm
-  detalhes via Quick Settings. Não esperar Phone na barra atual.
+  detalhes via Quick Settings.
 - [ ] Printer, gravação, monitor, bateria, áudio, indicadores, atualizações e
   notificações não colidem quando contagens e textos crescem.
 - [ ] MediaIsland aparece com mídia ativa de qualquer player MPRIS e espaço

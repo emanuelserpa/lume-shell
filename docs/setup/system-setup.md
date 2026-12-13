@@ -112,12 +112,6 @@ Quickshell prompts for protected Wi-Fi passwords and passes them to
 `nmcli --ask` over stdin.
 Passwords never travel via command-line argv (see `docs/network.md`).
 
-## Phone (KDE Connect)
-
-The bar pill only appears with the `kdeconnect` package installed and the
-daemon reachable: `sudo pacman -S kdeconnect`, pair on the same network
-via the mobile app, `kdeconnect-cli --refresh`.
-
 ## labwc (daily-driver ready)
 
 `~/.config/labwc/` carries `rc.xml`, `menu.xml`, `autostart`,

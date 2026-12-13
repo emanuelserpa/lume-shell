@@ -273,8 +273,10 @@ class TestContracts(unittest.TestCase):
         self.assertIsNone(res["error"])
 
         # 3. cmd_search network failure envelope
+        import urllib.error
+
         buf_err = io.StringIO()
-        with patch("requests.get", side_effect=weather_cities_mod.requests.RequestException("ConnError")), \
+        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("ConnError")), \
              patch("sys.stdout", buf_err), \
              self.assertRaises(SystemExit):
             args = MagicMock()
@@ -283,7 +285,7 @@ class TestContracts(unittest.TestCase):
         res_err = json.loads(buf_err.getvalue())
         self.assertFalse(res_err["ok"])
         self.assertEqual(res_err["results"], [])
-        self.assertIn("RequestException", res_err["error"])
+        self.assertIn("URLError", res_err["error"])
 
     def test_game_status_contract(self):
         import tempfile

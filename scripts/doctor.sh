@@ -247,10 +247,25 @@ if [[ -e "/usr/lib/systemd/user/$SHELL_UNIT" || -e "$CONFIG_HOME/systemd/user/$S
 else
     warn "Unidade de sessão não instalada; habilite $SHELL_UNIT ou configure uma unidade de desenvolvimento"
 fi
-if [[ -s "$CONFIG_HOME/kitty/kitty.conf" ]]; then
-    ok "Configuração do Kitty disponível"
+term_found=""
+if [[ -n "${TERMINAL:-}" ]]; then
+    read -r _term_bin _ <<<"$TERMINAL"
+    if [[ -n "$_term_bin" ]] && command -v "$_term_bin" >/dev/null 2>&1; then
+        term_found="$_term_bin"
+    fi
+fi
+if [[ -z "$term_found" ]]; then
+    for cand in kitty ghostty foot alacritty wezterm; do
+        if command -v "$cand" >/dev/null 2>&1; then
+            term_found="$cand"
+            break
+        fi
+    done
+fi
+if [[ -n "$term_found" ]]; then
+    ok "Terminal disponível: $term_found"
 else
-    warn "Configuração do Kitty ausente; atalhos do terminal podem precisar de ajuste"
+    warn "Nenhum terminal suportado encontrado (defina \$TERMINAL ou instale kitty/ghostty/foot/alacritty/wezterm)"
 fi
 
 for font in "Noto Sans" "Nerd Font"; do

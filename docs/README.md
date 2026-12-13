@@ -42,7 +42,7 @@ Consulte apenas o domínio afetado:
 | --- | --- |
 | Busca e arquivos locais | [Spotlight](guides/spotlight.md), [Clipboard](guides/clipboard.md), [downloads (`yt-dlp`)](guides/ytdlp-downloads.md) |
 | Controles do desktop | [Quick Settings](guides/control-center.md), [notificações](guides/notifications.md), [OSD](guides/osd.md), [gravação de tela](guides/screen-recording.md), [lockscreen](guides/lockscreen-prototype.md) |
-| Conectividade | [Rede](guides/network.md), [Bluetooth](guides/bluetooth.md), [telefone](guides/phone.md), [impressão](guides/printer.md) |
+| Conectividade | [Rede](guides/network.md), [Bluetooth](guides/bluetooth.md), [impressão](guides/printer.md) |
 | Hardware e áudio | [Energia](guides/power-controls.md), [monitor do sistema](guides/system-monitor.md), [EasyEffects](guides/easyeffects.md) |
 | Dashboard | [Clima](guides/weather.md), [feriados](guides/calendar-holidays.md) |
 | Aparência | [Temas](guides/theme-management.md), [portabilidade](guides/theme-portability.md), [Zen Browser](guides/zen-theme.md) |
