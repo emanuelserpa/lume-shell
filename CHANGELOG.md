@@ -3,6 +3,29 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.3.0
+
+- **Theme System 2.0 & Studio:** Curate the official theme catalog (`Lume Original`
+  Dark/Light/OLED, `Chameleon`, Catppuccin, Gruvbox, Nord, Rosé Pine, Everforest,
+  Dracula), add functional semantic accents, safe XDG ownership tracking and opt-in
+  external theme integrations, declarative user themes, online Wallhaven/Bing
+  wallpapers, transparent/flat/Omarchy bar styles, and full bar/workspace layout
+  customization in Spotlight.
+- **Opt-in Power & Display/Energy Studio:** Make all system power automations
+  (AC/battery switching, 80% charge threshold, deep sleep override, CPU boost
+  restore) opt-in on fresh installations with transactional sysfs/systemd rollback
+  and a dedicated Display & Energy pane.
+- **Native Rust Backends & Standalone Bluetooth:** Port clipboard history/daemon,
+  Spotlight launcher providers, notification SQLite storage, and Phase A hardware/power
+  controls into `lumeshell-session`; ship the standalone `lume-bluetooth` desktop
+  application backed by `lume-bluetooth-core` (shared BlueZ D-Bus backend with
+  the bar popup, removing `bluetoothctl`/`bluez-utils`).
+- **Consolidation & Hardening:** Add `oom-kill` notifications, Swappy screenshot/
+  clipboard editing, remove unused KDE Connect and legacy unmounted QML components,
+  respect `$TERMINAL` with optional Kitty, consolidate HTTP fetches onto Python
+  stdlib `urllib.request` (removing `python-requests`), and enforce strict CI/offline
+  validation across Rust, Python, QML, and Arch packaging.
+
 ## 0.2.20
 
 - Move `run-bounded` (`CommandJson` process-group/timeout/64 KiB wrapper),
