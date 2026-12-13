@@ -16,6 +16,10 @@ requests define scope. `CLAUDE.md` points to these same instructions.
 
 ## Boundaries and safety
 
+- Prefer native toolkit widgets, `Visuals`/`Theme` tokens, and the smallest
+  working diff. Do not add custom UI wrappers, manual layout math, fallback
+  derivation layers, or new modules/abstractions for fewer than three real
+  uses; iterate visually before expanding scope.
 - QML owns presentation and interaction; services coordinate shared state;
   scripts and `system/lumeshell-session` own system operations and persistence.
   Keep compositor commands in `scripts/compositor-dispatch.sh`.
