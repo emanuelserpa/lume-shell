@@ -1140,6 +1140,9 @@ impl<T: BluezTransport> BluetoothCore<T> {
                     }
                 }
             }
+            BusEvent::ResyncRequired => {
+                let _ = self.sync_from_bluez(now_ms);
+            }
         }
     }
 

@@ -2,24 +2,27 @@ use crate::transport::{
     AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError,
 };
 use crate::types::{AuthRequestKind, ErrorCode, ManagedObjects, PropertyMap, LUME_AGENT_PATH};
+use futures_lite::{FutureExt, StreamExt};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::future::Future;
 use std::io::ErrorKind;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-use zbus::blocking::connection::Builder as ConnBuilder;
-use zbus::blocking::{Connection as BlockingConn, MessageIterator};
+use zbus::connection::Builder as ConnBuilder;
+use zbus::fdo::{self, DBusProxy, ObjectManagerProxy, PropertiesProxy};
 use zbus::message::Type as MsgType;
-use zbus::zvariant::{ObjectPath, OwnedValue, Structure, Type, Value};
+use zbus::proxy::CacheProperties;
+use zbus::zvariant::{
+    ObjectPath, OwnedObjectPath, OwnedValue, Signature, Structure, Type, Value,
+};
+use zbus::{Connection, MessageStream, Task};
 
 const BLUEZ_BUS: &str = "org.bluez";
 const BLUEZ_ROOT: &str = "/";
 const BLUEZ_OBJ_MGR_ROOT: &str = "/org/bluez";
 const MAX_PENDING_AGENT_CALLS: usize = 16;
 const MAX_INFLIGHT_DBUS_CALLS: usize = 16;
-const MAX_SYNC_WAITERS: usize = 32;
 const MAX_QUEUED_CONTROL: usize = 128;
 const MAX_QUEUED_SIGNALS: usize = 256;
 
@@ -27,181 +30,20 @@ fn is_authorized_bluez_sender(sender: &str, current_bluez_owner: Option<&str>) -
     current_bluez_owner == Some(sender)
 }
 
-enum ControlItem {
-    Bus(zbus::Message),
-    AsyncDone {
-        op_id: u64,
-        error: Option<TransportError>,
-    },
-    Closed(Option<TransportError>),
-}
-
-struct QueueState {
-    control: VecDeque<ControlItem>,
-    signals: VecDeque<zbus::Message>,
-    evicted_signals: u64,
-    closed: bool,
-}
-
-struct BoundedBusQueue {
-    state: Mutex<QueueState>,
-    notify_read: Condvar,
-    notify_control_space: Condvar,
-}
-
-impl BoundedBusQueue {
-    fn new() -> Self {
-        Self {
-            state: Mutex::new(QueueState {
-                control: VecDeque::new(),
-                signals: VecDeque::new(),
-                evicted_signals: 0,
-                closed: false,
-            }),
-            notify_read: Condvar::new(),
-            notify_control_space: Condvar::new(),
-        }
-    }
-
-    fn is_property_changed(msg: &zbus::Message) -> bool {
-        let hdr = msg.header();
-        hdr.message_type() == MsgType::Signal
-            && hdr.interface().map(|i| i.as_str()) == Some("org.freedesktop.DBus.Properties")
-            && hdr.member().map(|m| m.as_str()) == Some("PropertiesChanged")
-    }
-
-    fn push_bus(&self, msg: zbus::Message) -> bool {
-        if Self::is_property_changed(&msg) {
-            let mut guard = self.state.lock().unwrap();
-            if guard.closed {
-                return false;
-            }
-            while guard.signals.len() >= MAX_QUEUED_SIGNALS {
-                guard.signals.pop_front();
-                guard.evicted_signals = guard.evicted_signals.saturating_add(1);
-            }
-            guard.signals.push_back(msg);
-            self.notify_read.notify_one();
-            return true;
-        }
-        self.push_control(ControlItem::Bus(msg))
-    }
-
-    fn push_control(&self, item: ControlItem) -> bool {
-        let mut guard = self.state.lock().unwrap();
-        while guard.control.len() >= MAX_QUEUED_CONTROL && !guard.closed {
-            guard = self.notify_control_space.wait(guard).unwrap();
-        }
-        if guard.closed {
-            return false;
-        }
-        guard.control.push_back(item);
-        self.notify_read.notify_one();
-        true
-    }
-
-    fn close(&self) {
-        let mut guard = self.state.lock().unwrap();
-        guard.closed = true;
-        self.notify_read.notify_all();
-        self.notify_control_space.notify_all();
-    }
-
-    fn pop_batch(
-        &self,
-        wait: Duration,
-    ) -> Result<(Vec<ControlItem>, Vec<zbus::Message>), TransportError> {
-        let mut guard = self.state.lock().unwrap();
-        if guard.control.is_empty() && guard.signals.is_empty() && !guard.closed && !wait.is_zero()
-        {
-            let deadline = Instant::now() + wait;
-            loop {
-                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
-                    break;
-                };
-                if rem.is_zero() {
-                    break;
-                }
-                let (next_guard, res) = self.notify_read.wait_timeout(guard, rem).unwrap();
-                guard = next_guard;
-                if !guard.control.is_empty()
-                    || !guard.signals.is_empty()
-                    || guard.closed
-                    || res.timed_out()
-                {
-                    break;
-                }
-            }
-        }
-        if guard.control.is_empty() && guard.signals.is_empty() {
-            if guard.closed {
-                return Err(TransportError::new(
-                    "org.freedesktop.DBus.Error.Disconnected",
-                    "D-Bus connection closed",
-                ));
-            }
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let control: Vec<ControlItem> = guard.control.drain(..).collect();
-        if !control.is_empty() {
-            self.notify_control_space.notify_all();
-        }
-        let signals: Vec<zbus::Message> = guard.signals.drain(..).collect();
-        Ok((control, signals))
-    }
-}
-
-struct WorkerSlotGuard(Arc<AtomicUsize>);
-
-impl Drop for WorkerSlotGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-struct InflightOp {
-    object_path: String,
-    method: String,
-    deadline: Option<Instant>,
-}
-
-fn call_sync_timeout<T, F>(
-    conn: &BlockingConn,
-    waiters: &Arc<AtomicUsize>,
-    timeout_ms: i32,
-    op: F,
-) -> Result<T, TransportError>
+pub async fn with_timeout<T, F>(timeout_ms: i32, fut: F) -> zbus::Result<T>
 where
-    T: Send + 'static,
-    F: FnOnce(BlockingConn) -> Result<T, TransportError> + Send + 'static,
+    F: Future<Output = zbus::Result<T>>,
 {
     if timeout_ms <= 0 {
-        return op(conn.clone());
+        return fut.await;
     }
-    if waiters.load(Ordering::Acquire) >= MAX_SYNC_WAITERS {
-        return Err(TransportError::new(
-            "org.bluez.Error.InProgress",
-            "too many pending timed-out D-Bus calls",
-        ));
-    }
-    waiters.fetch_add(1, Ordering::AcqRel);
-    let guard = WorkerSlotGuard(Arc::clone(waiters));
-    let conn_cloned = conn.clone();
-    let (tx, rx) = mpsc::sync_channel(1);
-    thread::Builder::new()
-        .name("lume-bluez-rpc".to_string())
-        .spawn(move || {
-            let _slot = guard;
-            let _ = tx.send(op(conn_cloned));
-        })
-        .map_err(|e| TransportError::new("org.freedesktop.DBus.Error.Failed", e.to_string()))?;
-    match rx.recv_timeout(Duration::from_millis(timeout_ms as u64)) {
-        Ok(res) => res,
-        Err(_) => Err(TransportError::new(
-            "org.freedesktop.DBus.Error.Timeout",
-            "D-Bus call timed out",
-        )),
-    }
+    fut.or(async {
+        async_io::Timer::after(Duration::from_millis(timeout_ms as u64)).await;
+        Err(zbus::Error::InputOutput(
+            std::io::Error::new(ErrorKind::TimedOut, "D-Bus call timed out").into(),
+        ))
+    })
+    .await
 }
 
 fn zbus_err_to_transport(err: zbus::Error) -> TransportError {
@@ -221,7 +63,14 @@ fn zbus_err_to_transport(err: zbus::Error) -> TransportError {
     }
 }
 
-fn zvariant_to_dbus_val(val: &Value<'_>) -> DbusVal {
+fn fdo_err_to_zbus(err: fdo::Error) -> zbus::Error {
+    match err {
+        fdo::Error::ZBus(zerr) => zerr,
+        other => zbus::Error::FDO(Box::new(other)),
+    }
+}
+
+pub fn zvariant_to_dbus_val(val: &Value<'_>) -> DbusVal {
     match val {
         Value::U8(v) => DbusVal::Byte(*v),
         Value::Bool(v) => DbusVal::Bool(*v),
@@ -236,7 +85,20 @@ fn zvariant_to_dbus_val(val: &Value<'_>) -> DbusVal {
         Value::Str(s) => DbusVal::Str(s.to_string()),
         Value::Signature(s) => DbusVal::Str(s.to_string()),
         Value::Value(inner) => zvariant_to_dbus_val(inner),
-        Value::Array(arr) => DbusVal::Array(arr.iter().map(zvariant_to_dbus_val).collect()),
+        Value::Array(arr) => {
+            if matches!(arr.element_signature(), Signature::U8) {
+                let bytes = arr
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::U8(b) => Some(*b),
+                        _ => None,
+                    })
+                    .collect();
+                DbusVal::Bytes(bytes)
+            } else {
+                DbusVal::Array(arr.iter().map(zvariant_to_dbus_val).collect())
+            }
+        }
         Value::Dict(dict) => {
             let mut map = BTreeMap::new();
             for (k, v) in dict.iter() {
@@ -251,6 +113,13 @@ fn zvariant_to_dbus_val(val: &Value<'_>) -> DbusVal {
     }
 }
 
+fn owned_props_to_map(props: HashMap<String, OwnedValue>) -> PropertyMap {
+    props
+        .into_iter()
+        .map(|(k, v)| (k, zvariant_to_dbus_val(&Value::from(v))))
+        .collect()
+}
+
 fn dbus_arg_to_value<'a>(arg: &'a DbusArg) -> Result<Value<'a>, TransportError> {
     match arg {
         DbusArg::ObjectPath(s) => ObjectPath::try_from(s.as_str())
@@ -262,13 +131,139 @@ fn dbus_arg_to_value<'a>(arg: &'a DbusArg) -> Result<Value<'a>, TransportError> 
     }
 }
 
-fn dbus_arg_to_owned_value(arg: &DbusArg) -> Result<OwnedValue, TransportError> {
-    OwnedValue::try_from(dbus_arg_to_value(arg)?)
-        .map_err(|e| TransportError::new("org.freedesktop.DBus.Error.InvalidArgs", e.to_string()))
+enum ControlItem {
+    Bus(zbus::Message),
+    AsyncDone {
+        op_id: u64,
+        error: Option<TransportError>,
+    },
+    Closed(Option<TransportError>),
 }
 
-fn call_with_first<A: Serialize + Type>(
-    conn: &BlockingConn,
+impl ControlItem {
+    fn is_evictable_signal(&self) -> bool {
+        matches!(self, Self::Bus(msg) if msg.header().message_type() == MsgType::Signal)
+    }
+}
+
+struct QueueState {
+    control: VecDeque<ControlItem>,
+    signals: VecDeque<zbus::Message>,
+    resync_needed: bool,
+    closed: bool,
+}
+
+struct EventQueue {
+    state: Mutex<QueueState>,
+    notify_read: Condvar,
+}
+
+impl EventQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(QueueState {
+                control: VecDeque::new(),
+                signals: VecDeque::new(),
+                resync_needed: false,
+                closed: false,
+            }),
+            notify_read: Condvar::new(),
+        }
+    }
+
+    fn is_property_changed(msg: &zbus::Message) -> bool {
+        let hdr = msg.header();
+        hdr.message_type() == MsgType::Signal
+            && hdr.interface().map(|i| i.as_str()) == Some("org.freedesktop.DBus.Properties")
+            && hdr.member().map(|m| m.as_str()) == Some("PropertiesChanged")
+    }
+
+    fn push_bus(&self, msg: zbus::Message) -> bool {
+        let mut guard = self.state.lock().unwrap();
+        if guard.closed {
+            return false;
+        }
+        if Self::is_property_changed(&msg) {
+            while guard.signals.len() >= MAX_QUEUED_SIGNALS {
+                guard.signals.pop_front();
+                guard.resync_needed = true;
+            }
+            guard.signals.push_back(msg);
+        } else {
+            if guard.control.len() >= MAX_QUEUED_CONTROL {
+                if let Some(idx) = guard.control.iter().position(ControlItem::is_evictable_signal) {
+                    guard.control.remove(idx);
+                    guard.resync_needed = true;
+                }
+            }
+            guard.control.push_back(ControlItem::Bus(msg));
+        }
+        self.notify_read.notify_one();
+        true
+    }
+
+    fn push_control(&self, item: ControlItem) {
+        let mut guard = self.state.lock().unwrap();
+        if !guard.closed {
+            guard.control.push_back(item);
+            self.notify_read.notify_one();
+        }
+    }
+
+    fn close(&self) {
+        let mut guard = self.state.lock().unwrap();
+        guard.closed = true;
+        self.notify_read.notify_all();
+    }
+
+    fn pop_batch(
+        &self,
+        wait: Duration,
+    ) -> Result<(Vec<ControlItem>, Vec<zbus::Message>, bool), TransportError> {
+        let mut guard = self.state.lock().unwrap();
+        if guard.control.is_empty()
+            && guard.signals.is_empty()
+            && !guard.resync_needed
+            && !guard.closed
+            && !wait.is_zero()
+        {
+            let deadline = Instant::now() + wait;
+            while guard.control.is_empty()
+                && guard.signals.is_empty()
+                && !guard.resync_needed
+                && !guard.closed
+            {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                if rem.is_zero() {
+                    break;
+                }
+                let (next_guard, res) = self.notify_read.wait_timeout(guard, rem).unwrap();
+                guard = next_guard;
+                if res.timed_out() {
+                    break;
+                }
+            }
+        }
+        if guard.control.is_empty() && guard.signals.is_empty() && !guard.resync_needed {
+            if guard.closed {
+                return Err(TransportError::new(
+                    "org.freedesktop.DBus.Error.Disconnected",
+                    "D-Bus connection closed",
+                ));
+            }
+            return Ok((Vec::new(), Vec::new(), false));
+        }
+        let control = guard.control.drain(..).collect();
+        let signals = guard.signals.drain(..).collect();
+        let resync_needed = std::mem::take(&mut guard.resync_needed);
+        Ok((control, signals, resync_needed))
+    }
+}
+
+async fn call_with_first<A: Serialize + Type>(
+    conn: &Connection,
     path: &str,
     iface: &str,
     method: &str,
@@ -276,28 +271,28 @@ fn call_with_first<A: Serialize + Type>(
     second: Option<&DbusArg>,
 ) -> Result<(), TransportError> {
     let res = match second {
-        None => conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, first),
+        None => conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, first).await,
         Some(DbusArg::ObjectPath(s)) => {
             let p = ObjectPath::try_from(s.as_str()).map_err(|e| {
                 TransportError::new("org.freedesktop.DBus.Error.InvalidArgs", e.to_string())
             })?;
-            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, p))
+            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, p)).await
         }
         Some(DbusArg::Str(s)) => {
-            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, s.as_str()))
+            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, s.as_str())).await
         }
         Some(DbusArg::Bool(b)) => {
-            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, *b))
+            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, *b)).await
         }
         Some(DbusArg::U32(u)) => {
-            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, *u))
+            conn.call_method(Some(BLUEZ_BUS), path, Some(iface), method, &(first, *u)).await
         }
     };
     res.map(|_| ()).map_err(zbus_err_to_transport)
 }
 
-fn invoke_bluez_method(
-    conn: &BlockingConn,
+async fn invoke_bluez_method(
+    conn: &Connection,
     path: &str,
     iface: &str,
     method: &str,
@@ -306,10 +301,11 @@ fn invoke_bluez_method(
     match args {
         [] => conn
             .call_method(Some(BLUEZ_BUS), path, Some(iface), method, &())
+            .await
             .map(|_| ())
             .map_err(zbus_err_to_transport),
-        [first] => dispatch_first_arg(conn, path, iface, method, first, None),
-        [first, second] => dispatch_first_arg(conn, path, iface, method, first, Some(second)),
+        [first] => dispatch_first_arg(conn, path, iface, method, first, None).await,
+        [first, second] => dispatch_first_arg(conn, path, iface, method, first, Some(second)).await,
         _ => Err(TransportError::new(
             "org.freedesktop.DBus.Error.InvalidArgs",
             "unsupported BlueZ argument arity",
@@ -317,8 +313,8 @@ fn invoke_bluez_method(
     }
 }
 
-fn dispatch_first_arg(
-    conn: &BlockingConn,
+async fn dispatch_first_arg(
+    conn: &Connection,
     path: &str,
     iface: &str,
     method: &str,
@@ -330,11 +326,11 @@ fn dispatch_first_arg(
             let p = ObjectPath::try_from(s.as_str()).map_err(|e| {
                 TransportError::new("org.freedesktop.DBus.Error.InvalidArgs", e.to_string())
             })?;
-            call_with_first(conn, path, iface, method, &p, second)
+            call_with_first(conn, path, iface, method, &p, second).await
         }
-        DbusArg::Str(s) => call_with_first(conn, path, iface, method, &s.as_str(), second),
-        DbusArg::Bool(b) => call_with_first(conn, path, iface, method, b, second),
-        DbusArg::U32(u) => call_with_first(conn, path, iface, method, u, second),
+        DbusArg::Str(s) => call_with_first(conn, path, iface, method, &s.as_str(), second).await,
+        DbusArg::Bool(b) => call_with_first(conn, path, iface, method, b, second).await,
+        DbusArg::U32(u) => call_with_first(conn, path, iface, method, u, second).await,
     }
 }
 
@@ -349,82 +345,69 @@ fn read_body_args(msg: &zbus::Message) -> Vec<DbusVal> {
     parsed.fields().iter().map(zvariant_to_dbus_val).collect()
 }
 
-fn dbus_val_to_interface_map(val: DbusVal) -> Option<BTreeMap<String, PropertyMap>> {
-    let DbusVal::Dict(ifaces_raw) = val else {
-        return None;
-    };
-    let mut out = BTreeMap::new();
-    for (iface, props_val) in ifaces_raw {
-        if let DbusVal::Dict(props) = props_val {
-            out.insert(iface, props);
-        }
-    }
-    Some(out)
-}
-
 pub struct ZbusTransport {
-    conn: Option<BlockingConn>,
-    queue: Arc<BoundedBusQueue>,
-    reader: Option<thread::JoinHandle<()>>,
+    conn: Connection,
+    queue: Arc<EventQueue>,
+    _reader_task: Task<()>,
     next_call_id: u64,
     next_op_id: u64,
     pending_agent_calls: HashMap<u64, zbus::Message>,
-    inflight_ops: HashMap<u64, InflightOp>,
-    inflight_workers: Arc<AtomicUsize>,
-    sync_waiters: Arc<AtomicUsize>,
+    inflight_tasks: HashMap<u64, (String, String, Task<()>)>,
     registered_agent_path: Option<String>,
 }
 
 impl ZbusTransport {
     pub fn connect() -> Result<Self, TransportError> {
-        let conn = ConnBuilder::system()
-            .map_err(zbus_err_to_transport)?
-            .method_timeout(Duration::from_secs(40))
-            .build()
-            .map_err(zbus_err_to_transport)?;
-        Self::from_connection(conn)
+        async_io::block_on(async {
+            let conn = ConnBuilder::system()
+                .map_err(zbus_err_to_transport)?
+                .build()
+                .await
+                .map_err(zbus_err_to_transport)?;
+            Self::from_connection(conn).await
+        })
     }
 
     #[cfg(test)]
     pub(crate) fn connect_address(addr: &str) -> Result<Self, TransportError> {
-        let conn = ConnBuilder::address(addr)
-            .map_err(zbus_err_to_transport)?
-            .method_timeout(Duration::from_secs(40))
-            .build()
-            .map_err(zbus_err_to_transport)?;
-        Self::from_connection(conn)
+        async_io::block_on(async {
+            let conn = ConnBuilder::address(addr)
+                .map_err(zbus_err_to_transport)?
+                .build()
+                .await
+                .map_err(zbus_err_to_transport)?;
+            Self::from_connection(conn).await
+        })
     }
 
-    fn from_connection(conn: BlockingConn) -> Result<Self, TransportError> {
-        let sync_waiters = Arc::new(AtomicUsize::new(0));
+    async fn from_connection(conn: Connection) -> Result<Self, TransportError> {
+        let dbus = DBusProxy::builder(&conn)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await
+            .map_err(zbus_err_to_transport)?;
         let rules = [
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'",
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesRemoved'",
             "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
             "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
         ];
-        for rule in rules {
-            let rule_str = rule.to_string();
-            call_sync_timeout(&conn, &sync_waiters, 2_000, move |c| {
-                c.call_method(
-                    Some("org.freedesktop.DBus"),
-                    "/org/freedesktop/DBus",
-                    Some("org.freedesktop.DBus"),
-                    "AddMatch",
-                    &rule_str,
-                )
-                .map(|_| ())
-                .map_err(zbus_err_to_transport)
-            })?;
+        for rule_str in rules {
+            let rule = zbus::MatchRule::try_from(rule_str).map_err(zbus_err_to_transport)?;
+            with_timeout(2_000, async {
+                dbus.add_match_rule(rule).await.map_err(fdo_err_to_zbus)
+            })
+            .await
+            .map_err(zbus_err_to_transport)?;
         }
 
-        let queue = Arc::new(BoundedBusQueue::new());
+        let queue = Arc::new(EventQueue::new());
         let reader_queue = Arc::clone(&queue);
         let reader_conn = conn.clone();
-        let reader = thread::Builder::new()
-            .name("lume-bluez-reader".to_string())
-            .spawn(move || {
-                for item in MessageIterator::from(&reader_conn) {
+        let reader_task = conn.executor().spawn(
+            async move {
+                let mut stream = MessageStream::from(&reader_conn);
+                while let Some(item) = stream.next().await {
                     match item {
                         Ok(msg) => {
                             if !reader_queue.push_bus(msg) {
@@ -432,36 +415,27 @@ impl ZbusTransport {
                             }
                         }
                         Err(err) => {
-                            let _ = reader_queue
-                                .push_control(ControlItem::Closed(Some(zbus_err_to_transport(err))));
+                            reader_queue.push_control(ControlItem::Closed(Some(
+                                zbus_err_to_transport(err),
+                            )));
                             return;
                         }
                     }
                 }
-                let _ = reader_queue.push_control(ControlItem::Closed(None));
-            })
-            .map_err(|e| TransportError::new("org.freedesktop.DBus.Error.Failed", e.to_string()))?;
+                reader_queue.push_control(ControlItem::Closed(None));
+            },
+            "lume-bluez-reader",
+        );
 
         Ok(Self {
-            conn: Some(conn),
+            conn,
             queue,
-            reader: Some(reader),
+            _reader_task: reader_task,
             next_call_id: 1,
             next_op_id: 1,
             pending_agent_calls: HashMap::new(),
-            inflight_ops: HashMap::new(),
-            inflight_workers: Arc::new(AtomicUsize::new(0)),
-            sync_waiters,
+            inflight_tasks: HashMap::new(),
             registered_agent_path: None,
-        })
-    }
-
-    fn conn(&self) -> Result<&BlockingConn, TransportError> {
-        self.conn.as_ref().ok_or_else(|| {
-            TransportError::new(
-                "org.freedesktop.DBus.Error.Disconnected",
-                "D-Bus connection closed",
-            )
         })
     }
 
@@ -469,24 +443,17 @@ impl ZbusTransport {
         let Some(sender) = sender else {
             return false;
         };
-        let Some(conn) = &self.conn else {
-            return false;
-        };
-        let owner = call_sync_timeout(conn, &self.sync_waiters, 1_000, move |c| {
-            let reply = c
-                .call_method(
-                    Some("org.freedesktop.DBus"),
-                    "/org/freedesktop/DBus",
-                    Some("org.freedesktop.DBus"),
-                    "GetNameOwner",
-                    &BLUEZ_BUS,
-                )
-                .map_err(zbus_err_to_transport)?;
-            reply
-                .body()
-                .deserialize::<String>()
-                .map_err(zbus_err_to_transport)
-        })
+        let owner = async_io::block_on(with_timeout(1_000, async {
+            let dbus = DBusProxy::builder(&self.conn)
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            let bus_name = zbus::names::BusName::try_from(BLUEZ_BUS)?;
+            dbus.get_name_owner(bus_name)
+                .await
+                .map(|o| o.to_string())
+                .map_err(fdo_err_to_zbus)
+        }))
         .ok();
         is_authorized_bluez_sender(sender, owner.as_deref())
     }
@@ -498,14 +465,12 @@ impl ZbusTransport {
         auth: AuthRequestKind,
     ) -> Option<BusEvent> {
         if self.pending_agent_calls.len() >= MAX_PENDING_AGENT_CALLS {
-            if let Some(conn) = &self.conn {
-                let hdr = msg.header();
-                let _ = conn.reply_error(
-                    &hdr,
-                    "org.bluez.Error.Rejected",
-                    &"Too many pending pairing authentication requests",
-                );
-            }
+            let hdr = msg.header();
+            let _ = async_io::block_on(self.conn.reply_error(
+                &hdr,
+                "org.bluez.Error.Rejected",
+                &"Too many pending pairing authentication requests",
+            ));
             return None;
         }
         let call_id = self.next_call_id;
@@ -527,69 +492,54 @@ impl ZbusTransport {
         match hdr.message_type() {
             MsgType::Signal => match (iface, member) {
                 (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesAdded")) => {
-                    let mut args = read_body_args(&msg);
-                    if args.len() >= 2 {
-                        let object_path = args[0].as_str().unwrap_or("").to_string();
-                        if let Some(interfaces) = dbus_val_to_interface_map(args.remove(1)) {
-                            if !object_path.is_empty() {
-                                events.push(BusEvent::InterfacesAdded {
-                                    object_path,
-                                    interfaces,
-                                });
-                            }
-                        }
+                    if let Ok((object_path, ifaces_raw)) = msg
+                        .body()
+                        .deserialize::<(OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>)>()
+                    {
+                        let interfaces = ifaces_raw
+                            .into_iter()
+                            .map(|(ifname, props)| (ifname, owned_props_to_map(props)))
+                            .collect();
+                        events.push(BusEvent::InterfacesAdded {
+                            object_path: object_path.to_string(),
+                            interfaces,
+                        });
                     }
                 }
                 (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesRemoved")) => {
-                    let args = read_body_args(&msg);
-                    if args.len() >= 2 {
-                        let object_path = args[0].as_str().unwrap_or("").to_string();
-                        let interfaces = args[1]
-                            .as_array()
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|v| v.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        if !object_path.is_empty() {
-                            events.push(BusEvent::InterfacesRemoved {
-                                object_path,
-                                interfaces,
-                            });
-                        }
+                    if let Ok((object_path, interfaces)) =
+                        msg.body().deserialize::<(OwnedObjectPath, Vec<String>)>()
+                    {
+                        events.push(BusEvent::InterfacesRemoved {
+                            object_path: object_path.to_string(),
+                            interfaces,
+                        });
                     }
                 }
                 (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                    let mut args = read_body_args(&msg);
-                    if !path.is_empty() && args.len() >= 2 {
-                        let interface = args[0].as_str().unwrap_or("").to_string();
-                        let invalidated = args
-                            .get(2)
-                            .and_then(DbusVal::as_array)
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|v| v.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        if let DbusVal::Dict(changed) = args.remove(1) {
+                    if !path.is_empty() {
+                        if let Ok((interface, changed_raw, invalidated)) = msg
+                            .body()
+                            .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+                        {
                             events.push(BusEvent::PropertiesChanged {
                                 object_path: path.to_string(),
                                 interface,
-                                changed,
+                                changed: owned_props_to_map(changed_raw),
                                 invalidated,
                             });
                         }
                     }
                 }
                 (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => {
-                    let args = read_body_args(&msg);
-                    if args.len() >= 3 && args[0].as_str() == Some(BLUEZ_BUS) {
-                        let new_owner = args[2].as_str().unwrap_or("");
-                        events.push(BusEvent::BluezOwnerChanged {
-                            has_owner: !new_owner.is_empty(),
-                        });
+                    if let Ok((name, _old, new_owner)) =
+                        msg.body().deserialize::<(String, String, String)>()
+                    {
+                        if name == BLUEZ_BUS {
+                            events.push(BusEvent::BluezOwnerChanged {
+                                has_owner: !new_owner.is_empty(),
+                            });
+                        }
                     }
                 }
                 _ => {}
@@ -600,13 +550,11 @@ impl ZbusTransport {
             {
                 let sender = hdr.sender().map(|s| s.as_str());
                 if !self.is_bluez_sender(sender) {
-                    if let Some(conn) = &self.conn {
-                        let _ = conn.reply_error(
-                            &hdr,
-                            "org.freedesktop.DBus.Error.AccessDenied",
-                            &"Only the current org.bluez owner may invoke this pairing agent",
-                        );
-                    }
+                    let _ = async_io::block_on(self.conn.reply_error(
+                        &hdr,
+                        "org.freedesktop.DBus.Error.AccessDenied",
+                        &"Only the current org.bluez owner may invoke this pairing agent",
+                    ));
                     return;
                 }
                 if iface != Some("org.bluez.Agent1") {
@@ -614,15 +562,11 @@ impl ZbusTransport {
                 }
                 match member {
                     Some("Cancel") => {
-                        if let Some(conn) = &self.conn {
-                            let _ = conn.reply(&hdr, &());
-                        }
+                        let _ = async_io::block_on(self.conn.reply(&hdr, &()));
                         events.push(BusEvent::AgentCancel);
                     }
                     Some("Release") => {
-                        if let Some(conn) = &self.conn {
-                            let _ = conn.reply(&hdr, &());
-                        }
+                        let _ = async_io::block_on(self.conn.reply(&hdr, &()));
                         events.push(BusEvent::AgentRelease);
                     }
                     Some("RequestPinCode") => {
@@ -650,9 +594,7 @@ impl ZbusTransport {
                             .and_then(DbusVal::as_str)
                             .unwrap_or("")
                             .to_string();
-                        if let Some(conn) = &self.conn {
-                            let _ = conn.reply(&hdr, &());
-                        }
+                        let _ = async_io::block_on(self.conn.reply(&hdr, &()));
                         let id = self.next_call_id;
                         self.next_call_id = self.next_call_id.wrapping_add(1).max(1);
                         events.push(BusEvent::AgentCall {
@@ -689,9 +631,7 @@ impl ZbusTransport {
                                 other => other.as_u32().and_then(|u| u16::try_from(u).ok()),
                             })
                             .unwrap_or(0);
-                        if let Some(conn) = &self.conn {
-                            let _ = conn.reply(&hdr, &());
-                        }
+                        let _ = async_io::block_on(self.conn.reply(&hdr, &()));
                         let id = self.next_call_id;
                         self.next_call_id = self.next_call_id.wrapping_add(1).max(1);
                         events.push(BusEvent::AgentCall {
@@ -766,74 +706,50 @@ impl Drop for ZbusTransport {
             let _ = self.reply_agent_call(id, Err(ErrorCode::AuthCanceled));
         }
         if let Some(path) = self.registered_agent_path.take() {
-            if let Some(conn) = &self.conn {
-                let _ = call_sync_timeout(conn, &self.sync_waiters, 1_000, move |c| {
-                    let obj_path = ObjectPath::try_from(path.as_str()).map_err(|e| {
-                        TransportError::new("org.freedesktop.DBus.Error.InvalidArgs", e.to_string())
-                    })?;
-                    c.call_method(
-                        Some(BLUEZ_BUS),
-                        BLUEZ_OBJ_MGR_ROOT,
-                        Some("org.bluez.AgentManager1"),
-                        "UnregisterAgent",
-                        &obj_path,
-                    )
-                    .map(|_| ())
-                    .map_err(zbus_err_to_transport)
-                });
-            }
+            let _ = async_io::block_on(with_timeout(1_000, async {
+                if let Ok(obj_path) = ObjectPath::try_from(path.as_str()) {
+                    let _ = self
+                        .conn
+                        .call_method(
+                            Some(BLUEZ_BUS),
+                            BLUEZ_OBJ_MGR_ROOT,
+                            Some("org.bluez.AgentManager1"),
+                            "UnregisterAgent",
+                            &obj_path,
+                        )
+                        .await;
+                }
+                Ok(())
+            }));
         }
+        self.inflight_tasks.clear();
         self.queue.close();
-        if let Some(conn) = self.conn.take() {
-            let _ = conn.close();
-        }
-        if let Some(handle) = self.reader.take() {
-            let _ = handle.join();
-        }
+        let _ = async_io::block_on(self.conn.clone().close());
     }
 }
 
 impl BluezTransport for ZbusTransport {
     fn get_managed_objects(&mut self) -> Result<ManagedObjects, TransportError> {
-        let conn = self.conn()?;
-        call_sync_timeout(conn, &self.sync_waiters, 4_000, move |c| {
-            let reply = c
-                .call_method(
-                    Some(BLUEZ_BUS),
-                    BLUEZ_ROOT,
-                    Some("org.freedesktop.DBus.ObjectManager"),
-                    "GetManagedObjects",
-                    &(),
-                )
-                .map_err(zbus_err_to_transport)?;
-            let body = reply.body();
-            if body.is_empty() {
-                return Err(TransportError::new(
-                    "org.freedesktop.DBus.Error.InvalidArgs",
-                    "empty GetManagedObjects response",
-                ));
-            }
-            let parsed: Structure<'_> = body.deserialize().map_err(|_| {
-                TransportError::new(
-                    "org.freedesktop.DBus.Error.InvalidArgs",
-                    "unexpected GetManagedObjects payload",
-                )
-            })?;
-            let Some(DbusVal::Dict(objects_raw)) = parsed.fields().first().map(zvariant_to_dbus_val)
-            else {
-                return Err(TransportError::new(
-                    "org.freedesktop.DBus.Error.InvalidArgs",
-                    "unexpected GetManagedObjects payload",
-                ));
-            };
-            let mut out = BTreeMap::new();
-            for (path, ifaces_val) in objects_raw {
-                if let Some(ifaces) = dbus_val_to_interface_map(ifaces_val) {
-                    out.insert(path, ifaces);
-                }
-            }
-            Ok(out)
-        })
+        let raw = async_io::block_on(with_timeout(4_000, async {
+            let om = ObjectManagerProxy::builder(&self.conn)
+                .destination(BLUEZ_BUS)?
+                .path(BLUEZ_ROOT)?
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            om.get_managed_objects().await.map_err(fdo_err_to_zbus)
+        }))
+        .map_err(zbus_err_to_transport)?;
+
+        let mut out = BTreeMap::new();
+        for (path, ifaces) in raw {
+            let iface_map = ifaces
+                .into_iter()
+                .map(|(ifname, props)| (ifname.to_string(), owned_props_to_map(props)))
+                .collect();
+            out.insert(path.to_string(), iface_map);
+        }
+        Ok(out)
     }
 
     fn call_method(
@@ -855,57 +771,56 @@ impl BluezTransport for ZbusTransport {
                 )
         );
         if async_bluez_op {
-            if self.inflight_workers.load(Ordering::Acquire) >= MAX_INFLIGHT_DBUS_CALLS {
+            if self.inflight_tasks.len() >= MAX_INFLIGHT_DBUS_CALLS {
                 return Err(TransportError::new(
                     "org.bluez.Error.InProgress",
                     "too many concurrent D-Bus calls",
                 ));
             }
-            let conn = self.conn()?.clone();
+            let conn = self.conn.clone();
             let queue = Arc::clone(&self.queue);
             let op_id = self.next_op_id;
             self.next_op_id = self.next_op_id.wrapping_add(1).max(1);
-            let deadline = (timeout_ms > 0)
-                .then(|| Instant::now() + Duration::from_millis(timeout_ms as u64));
-            self.inflight_ops.insert(
-                op_id,
-                InflightOp {
-                    object_path: object_path.to_string(),
-                    method: method.to_string(),
-                    deadline,
-                },
-            );
             let path = object_path.to_string();
             let iface = interface.to_string();
             let meth = method.to_string();
             let owned_args = args.to_vec();
-            self.inflight_workers.fetch_add(1, Ordering::AcqRel);
-            let slot_guard = WorkerSlotGuard(Arc::clone(&self.inflight_workers));
-            if let Err(err) = thread::Builder::new()
-                .name("lume-bluez-call".to_string())
-                .spawn(move || {
-                    let _slot = slot_guard;
-                    let error =
-                        invoke_bluez_method(&conn, &path, &iface, &meth, &owned_args).err();
-                    let _ = queue.push_control(ControlItem::AsyncDone { op_id, error });
-                })
-            {
-                self.inflight_ops.remove(&op_id);
-                return Err(TransportError::new(
-                    "org.freedesktop.DBus.Error.Failed",
-                    err.to_string(),
-                ));
-            }
+            let task = self.conn.executor().spawn(
+                async move {
+                    let res = with_timeout(timeout_ms, async {
+                        invoke_bluez_method(&conn, &path, &iface, &meth, &owned_args)
+                            .await
+                            .map_err(|e| zbus::Error::Failure(e.dbus_name + "|" + &e.message))
+                    })
+                    .await;
+                    let error = match res {
+                        Ok(()) => None,
+                        Err(zbus::Error::Failure(packed)) => {
+                            let (name, msg) = packed.split_once('|').unwrap_or((&packed, &packed));
+                            Some(TransportError::new(name, msg))
+                        }
+                        Err(other) => Some(zbus_err_to_transport(other)),
+                    };
+                    queue.push_control(ControlItem::AsyncDone { op_id, error });
+                },
+                "lume-bluez-call",
+            );
+            self.inflight_tasks
+                .insert(op_id, (object_path.to_string(), method.to_string(), task));
             return Ok(());
         }
 
-        let conn = self.conn()?;
-        let path = object_path.to_string();
-        let iface = interface.to_string();
-        let meth = method.to_string();
-        let owned_args = args.to_vec();
-        call_sync_timeout(conn, &self.sync_waiters, timeout_ms, move |c| {
-            invoke_bluez_method(&c, &path, &iface, &meth, &owned_args)
+        async_io::block_on(with_timeout(timeout_ms, async {
+            invoke_bluez_method(&self.conn, object_path, interface, method, args)
+                .await
+                .map_err(|e| zbus::Error::Failure(e.dbus_name + "|" + &e.message))
+        }))
+        .map_err(|err| match err {
+            zbus::Error::Failure(packed) => {
+                let (name, msg) = packed.split_once('|').unwrap_or((&packed, &packed));
+                TransportError::new(name, msg)
+            }
+            other => zbus_err_to_transport(other),
         })
     }
 
@@ -917,22 +832,21 @@ impl BluezTransport for ZbusTransport {
         value: DbusArg,
         timeout_ms: i32,
     ) -> Result<(), TransportError> {
-        let conn = self.conn()?;
-        let val = dbus_arg_to_owned_value(&value)?;
-        let path = object_path.to_string();
-        let iface = interface.to_string();
-        let prop = property.to_string();
-        call_sync_timeout(conn, &self.sync_waiters, timeout_ms, move |c| {
-            c.call_method(
-                Some(BLUEZ_BUS),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "Set",
-                &(iface, prop, val),
-            )
-            .map(|_| ())
-            .map_err(zbus_err_to_transport)
-        })
+        let val = dbus_arg_to_value(&value)?;
+        async_io::block_on(with_timeout(timeout_ms, async {
+            let props = PropertiesProxy::builder(&self.conn)
+                .destination(BLUEZ_BUS)?
+                .path(object_path)?
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            let iface_name = zbus::names::InterfaceName::try_from(interface)?;
+            props
+                .set(iface_name, property, val)
+                .await
+                .map_err(fdo_err_to_zbus)
+        }))
+        .map_err(zbus_err_to_transport)
     }
 
     fn register_agent(&mut self, agent_path: &str, capability: &str) -> Result<(), TransportError> {
@@ -973,44 +887,22 @@ impl BluezTransport for ZbusTransport {
     }
 
     fn poll_events(&mut self, wait_ms: i32) -> Result<Vec<BusEvent>, TransportError> {
-        let now = Instant::now();
-        let mut events = Vec::new();
-        let expired: Vec<u64> = self
-            .inflight_ops
-            .iter()
-            .filter_map(|(id, op)| op.deadline.filter(|d| *d <= now).map(|_| *id))
-            .collect();
-        for op_id in expired {
-            if let Some(op) = self.inflight_ops.remove(&op_id) {
-                events.push(BusEvent::MethodFailed {
-                    object_path: op.object_path,
-                    method: op.method,
-                    error: TransportError::new(
-                        "org.freedesktop.DBus.Error.Timeout",
-                        "D-Bus call timed out",
-                    ),
-                });
-            }
-        }
-
-        let mut effective_wait = if wait_ms > 0 && events.is_empty() {
+        let wait = if wait_ms > 0 {
             Duration::from_millis(wait_ms as u64)
         } else {
             Duration::ZERO
         };
-        if let Some(earliest) = self.inflight_ops.values().filter_map(|op| op.deadline).min() {
-            effective_wait = effective_wait.min(earliest.saturating_duration_since(now));
-        }
-
-        let (control, signals) = self.queue.pop_batch(effective_wait)?;
+        let (control, signals, resync_needed) = self.queue.pop_batch(wait)?;
+        let mut events = Vec::new();
         for item in control {
             match item {
                 ControlItem::AsyncDone { op_id, error } => {
-                    if let Some(op) = self.inflight_ops.remove(&op_id) {
+                    if let Some((object_path, method, _task)) = self.inflight_tasks.remove(&op_id)
+                    {
                         if let Some(error) = error {
                             events.push(BusEvent::MethodFailed {
-                                object_path: op.object_path,
-                                method: op.method,
+                                object_path,
+                                method,
                                 error,
                             });
                         }
@@ -1030,24 +922,8 @@ impl BluezTransport for ZbusTransport {
         for sig_msg in signals {
             self.handle_bus_message(sig_msg, &mut events);
         }
-
-        let after = Instant::now();
-        let expired_after: Vec<u64> = self
-            .inflight_ops
-            .iter()
-            .filter_map(|(id, op)| op.deadline.filter(|d| *d <= after).map(|_| *id))
-            .collect();
-        for op_id in expired_after {
-            if let Some(op) = self.inflight_ops.remove(&op_id) {
-                events.push(BusEvent::MethodFailed {
-                    object_path: op.object_path,
-                    method: op.method,
-                    error: TransportError::new(
-                        "org.freedesktop.DBus.Error.Timeout",
-                        "D-Bus call timed out",
-                    ),
-                });
-            }
+        if resync_needed {
+            events.push(BusEvent::ResyncRequired);
         }
         Ok(events)
     }
@@ -1060,20 +936,21 @@ impl BluezTransport for ZbusTransport {
         let Some(incoming) = self.pending_agent_calls.remove(&call_id) else {
             return Ok(());
         };
-        let conn = self.conn()?;
         let hdr = incoming.header();
-        let res = match reply {
-            Ok(AgentMethodReply::Void) => conn.reply(&hdr, &()),
-            Ok(AgentMethodReply::PinCode(pin)) => conn.reply(&hdr, &pin),
-            Ok(AgentMethodReply::Passkey(key)) => conn.reply(&hdr, &key),
-            Err(code) => {
-                let err_name = match code {
-                    ErrorCode::AuthCanceled => "org.bluez.Error.Canceled",
-                    _ => "org.bluez.Error.Rejected",
-                };
-                conn.reply_error(&hdr, err_name, &code.as_str())
+        let res = async_io::block_on(async {
+            match reply {
+                Ok(AgentMethodReply::Void) => self.conn.reply(&hdr, &()).await,
+                Ok(AgentMethodReply::PinCode(pin)) => self.conn.reply(&hdr, &pin).await,
+                Ok(AgentMethodReply::Passkey(key)) => self.conn.reply(&hdr, &key).await,
+                Err(code) => {
+                    let err_name = match code {
+                        ErrorCode::AuthCanceled => "org.bluez.Error.Canceled",
+                        _ => "org.bluez.Error.Rejected",
+                    };
+                    self.conn.reply_error(&hdr, err_name, &code.as_str()).await
+                }
             }
-        };
+        });
         res.map_err(zbus_err_to_transport)
     }
 }
@@ -1129,11 +1006,11 @@ mod authorization_tests {
     }
 
     #[test]
-    fn bounded_queue_evicts_property_floods_without_starving_control_or_deadlocking() {
-        use super::{BoundedBusQueue, ControlItem, MAX_QUEUED_SIGNALS};
+    fn bounded_queue_evicts_property_floods_marks_resync_and_preserves_control() {
+        use super::{ControlItem, EventQueue, MAX_QUEUED_SIGNALS};
         use zbus::Message;
 
-        let queue = BoundedBusQueue::new();
+        let queue = EventQueue::new();
         for i in 0..1_000u32 {
             let prop_sig = Message::signal(
                 "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01",
@@ -1150,18 +1027,13 @@ mod authorization_tests {
             assert!(queue.push_bus(prop_sig));
         }
 
-        assert!(queue.push_control(ControlItem::AsyncDone {
+        queue.push_control(ControlItem::AsyncDone {
             op_id: 42,
             error: None,
-        }));
+        });
 
-        {
-            let state = queue.state.lock().unwrap();
-            assert_eq!(state.signals.len(), MAX_QUEUED_SIGNALS);
-            assert_eq!(state.evicted_signals, 1_000 - MAX_QUEUED_SIGNALS as u64);
-        }
-
-        let (control, signals) = queue.pop_batch(std::time::Duration::ZERO).unwrap();
+        let (control, signals, resync_needed) = queue.pop_batch(std::time::Duration::ZERO).unwrap();
+        assert!(resync_needed, "eviction must trigger state resynchronization");
         assert_eq!(control.len(), 1);
         assert!(matches!(
             control.first(),
@@ -1213,25 +1085,29 @@ mod authorization_tests {
     }
 
     #[test]
-    fn dbus_daemon_bluez_ops_agent_auth_timeout_and_clean_shutdown() {
+    fn dbus_daemon_bluez_ops_agent_auth_timeout_resync_and_clean_shutdown() {
         use super::{AgentMethodReply, BluezTransport, BusEvent, DbusArg, ZbusTransport};
         use crate::types::{AuthRequestKind, LUME_AGENT_PATH};
+        use futures_lite::StreamExt;
         use std::collections::{BTreeMap, HashMap};
         use std::sync::{Arc, Mutex};
         use std::thread;
         use std::time::{Duration, Instant};
-        use zbus::blocking::connection::Builder;
-        use zbus::blocking::MessageIterator;
+        use zbus::connection::Builder;
         use zbus::message::Type as MsgType;
         use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+        use zbus::MessageStream;
 
         let Some(bus) = TempDbusDaemon::start() else {
             panic!("dbus-daemon must be installed to run BlueZ wire integration tests");
         };
         let addr = bus.address.clone();
 
-        let bluez_conn = Builder::address(addr.as_str()).unwrap().build().unwrap();
-        bluez_conn.request_name("org.bluez").unwrap();
+        let bluez_conn = async_io::block_on(async {
+            let c = Builder::address(addr.as_str()).unwrap().build().await.unwrap();
+            c.request_name("org.bluez").await.unwrap();
+            c
+        });
 
         let recorded_agent = Arc::new(Mutex::new(Option::<(String, String)>::None));
         let unregistered = Arc::new(Mutex::new(false));
@@ -1239,133 +1115,164 @@ mod authorization_tests {
         let unreg_rec = Arc::clone(&unregistered);
 
         let srv_conn = bluez_conn.clone();
-        let srv_handle = thread::spawn(move || {
-            for msg_res in MessageIterator::from(&srv_conn) {
-                let Ok(msg) = msg_res else { break };
-                let hdr = msg.header();
-                if hdr.message_type() != MsgType::MethodCall {
-                    continue;
-                }
-                let path = hdr.path().map(|p| p.as_str()).unwrap_or("");
-                let iface = hdr.interface().map(|i| i.as_str());
-                let member = hdr.member().map(|m| m.as_str());
-                match (iface, member) {
-                    (Some("org.freedesktop.DBus.ObjectManager"), Some("GetManagedObjects")) => {
-                        let mut adapter_props = BTreeMap::new();
-                        adapter_props
-                            .insert("Address".into(), Value::from("11:22:33:44:55:66").try_into().unwrap());
-                        adapter_props.insert("Alias".into(), Value::from("hci0").try_into().unwrap());
-                        adapter_props.insert("Powered".into(), OwnedValue::from(true));
-                        let mut adapter_ifaces = BTreeMap::new();
-                        adapter_ifaces.insert("org.bluez.Adapter1".into(), adapter_props);
-
-                        let mut dev_props = BTreeMap::new();
-                        dev_props.insert(
-                            "Adapter".into(),
-                            Value::ObjectPath(ObjectPath::try_from("/org/bluez/hci0").unwrap())
-                                .try_into()
-                                .unwrap(),
-                        );
-                        dev_props
-                            .insert("Address".into(), Value::from("AA:BB:CC:DD:EE:01").try_into().unwrap());
-                        dev_props.insert("Alias".into(), Value::from("Studio Cans").try_into().unwrap());
-                        dev_props.insert("Paired".into(), OwnedValue::from(false));
-                        dev_props.insert("Connected".into(), OwnedValue::from(false));
-                        dev_props.insert("Trusted".into(), OwnedValue::from(false));
-                        let mut bat_props = BTreeMap::new();
-                        bat_props.insert("Percentage".into(), OwnedValue::from(85u8));
-                        let mut dev_ifaces = BTreeMap::new();
-                        dev_ifaces.insert("org.bluez.Device1".into(), dev_props);
-                        dev_ifaces.insert("org.bluez.Battery1".into(), bat_props);
-
-                        let mut objects: HashMap<
-                            OwnedObjectPath,
-                            BTreeMap<String, BTreeMap<String, OwnedValue>>,
-                        > = HashMap::new();
-                        objects.insert(
-                            ObjectPath::try_from("/org/bluez/hci0").unwrap().into(),
-                            adapter_ifaces,
-                        );
-                        objects.insert(
-                            ObjectPath::try_from("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01")
-                                .unwrap()
-                                .into(),
-                            dev_ifaces,
-                        );
-                        let _ = srv_conn.reply(&hdr, &objects);
-                    }
-                    (Some("org.freedesktop.DBus.Properties"), Some("Set")) => {
-                        if let Ok((_ifname, prop, _val)) =
-                            msg.body().deserialize::<(String, String, OwnedValue)>()
-                        {
-                            if prop == "SlowProp" {
-                                let sc = srv_conn.clone();
-                                let msg_owned = msg.clone();
-                                thread::spawn(move || {
-                                    thread::sleep(Duration::from_millis(350));
-                                    let _ = sc.reply(&msg_owned.header(), &());
-                                });
-                            } else {
-                                let _ = srv_conn.reply(&hdr, &());
-                            }
+        let srv_task = srv_conn.executor().spawn(
+            {
+                let srv_conn = srv_conn.clone();
+                async move {
+                    let mut stream = MessageStream::from(&srv_conn);
+                    while let Some(Ok(msg)) = stream.next().await {
+                        let hdr = msg.header();
+                        if hdr.message_type() != MsgType::MethodCall {
+                            continue;
                         }
-                    }
-                    (Some("org.bluez.AgentManager1"), Some("RegisterAgent")) => {
-                        if let Ok((p, cap)) = msg.body().deserialize::<(OwnedObjectPath, String)>()
-                        {
-                            *agent_rec.lock().unwrap() = Some((p.to_string(), cap));
-                        }
-                        let _ = srv_conn.reply(&hdr, &());
-                    }
-                    (Some("org.bluez.AgentManager1"), Some("RequestDefaultAgent")) => {
-                        let _ = srv_conn.reply(&hdr, &());
-                    }
-                    (Some("org.bluez.AgentManager1"), Some("UnregisterAgent")) => {
-                        *unreg_rec.lock().unwrap() = true;
-                        let _ = srv_conn.reply(&hdr, &());
-                    }
-                    (Some("org.bluez.Device1"), Some("Pair")) => {
-                        if path.ends_with("slow_dev") {
-                            // Never reply promptly to verify async per-op timeout + fast Drop.
-                        } else {
-                            let sc = srv_conn.clone();
-                            let msg_owned = msg.clone();
-                            let caller = hdr.sender().unwrap().as_str().to_string();
-                            let agent_path = agent_rec
-                                .lock()
-                                .unwrap()
-                                .as_ref()
-                                .map(|(p, _)| p.clone())
-                                .unwrap_or_else(|| LUME_AGENT_PATH.to_string());
-                            let dev_path: OwnedObjectPath =
-                                ObjectPath::try_from(path).unwrap().into();
-                            thread::spawn(move || {
-                                let auth_res = sc.call_method(
-                                    Some(caller.as_str()),
-                                    agent_path.as_str(),
-                                    Some("org.bluez.Agent1"),
-                                    "RequestConfirmation",
-                                    &(dev_path, 654321u32),
+                        let path = hdr.path().map(|p| p.as_str()).unwrap_or("");
+                        let iface = hdr.interface().map(|i| i.as_str());
+                        let member = hdr.member().map(|m| m.as_str());
+                        match (iface, member) {
+                            (Some("org.freedesktop.DBus.ObjectManager"), Some("GetManagedObjects")) => {
+                                let mut adapter_props = BTreeMap::new();
+                                adapter_props.insert(
+                                    "Address".into(),
+                                    Value::from("11:22:33:44:55:66").try_into().unwrap(),
                                 );
-                                match auth_res {
-                                    Ok(_) => {
-                                        let _ = sc.reply(&msg_owned.header(), &());
-                                    }
-                                    Err(err) => {
-                                        let _ = sc.reply_error(
-                                            &msg_owned.header(),
-                                            "org.bluez.Error.AuthenticationFailed",
-                                            &err.to_string(),
-                                        );
+                                adapter_props
+                                    .insert("Alias".into(), Value::from("hci0").try_into().unwrap());
+                                adapter_props.insert("Powered".into(), OwnedValue::from(true));
+                                let mut adapter_ifaces = BTreeMap::new();
+                                adapter_ifaces.insert("org.bluez.Adapter1".into(), adapter_props);
+
+                                let mut dev_props = BTreeMap::new();
+                                dev_props.insert(
+                                    "Adapter".into(),
+                                    Value::ObjectPath(ObjectPath::try_from("/org/bluez/hci0").unwrap())
+                                        .try_into()
+                                        .unwrap(),
+                                );
+                                dev_props.insert(
+                                    "Address".into(),
+                                    Value::from("AA:BB:CC:DD:EE:01").try_into().unwrap(),
+                                );
+                                dev_props.insert(
+                                    "Alias".into(),
+                                    Value::from("Studio Cans").try_into().unwrap(),
+                                );
+                                dev_props.insert("Paired".into(), OwnedValue::from(false));
+                                dev_props.insert("Connected".into(), OwnedValue::from(false));
+                                dev_props.insert("Trusted".into(), OwnedValue::from(false));
+                                let mut bat_props = BTreeMap::new();
+                                bat_props.insert("Percentage".into(), OwnedValue::from(85u8));
+                                let mut dev_ifaces = BTreeMap::new();
+                                dev_ifaces.insert("org.bluez.Device1".into(), dev_props);
+                                dev_ifaces.insert("org.bluez.Battery1".into(), bat_props);
+
+                                let mut objects: HashMap<
+                                    OwnedObjectPath,
+                                    BTreeMap<String, BTreeMap<String, OwnedValue>>,
+                                > = HashMap::new();
+                                objects.insert(
+                                    ObjectPath::try_from("/org/bluez/hci0").unwrap().into(),
+                                    adapter_ifaces,
+                                );
+                                objects.insert(
+                                    ObjectPath::try_from("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01")
+                                        .unwrap()
+                                        .into(),
+                                    dev_ifaces,
+                                );
+                                let _ = srv_conn.reply(&hdr, &objects).await;
+                            }
+                            (Some("org.freedesktop.DBus.Properties"), Some("Set")) => {
+                                if let Ok((_ifname, prop, _val)) =
+                                    msg.body().deserialize::<(String, String, OwnedValue)>()
+                                {
+                                    if prop == "SlowProp" {
+                                        let sc = srv_conn.clone();
+                                        let msg_owned = msg.clone();
+                                        srv_conn
+                                            .executor()
+                                            .spawn(
+                                                async move {
+                                                    async_io::Timer::after(Duration::from_millis(350))
+                                                        .await;
+                                                    let _ = sc.reply(&msg_owned.header(), &()).await;
+                                                },
+                                                "mock-slow-prop",
+                                            )
+                                            .detach();
+                                    } else {
+                                        let _ = srv_conn.reply(&hdr, &()).await;
                                     }
                                 }
-                            });
+                            }
+                            (Some("org.bluez.AgentManager1"), Some("RegisterAgent")) => {
+                                if let Ok((p, cap)) =
+                                    msg.body().deserialize::<(OwnedObjectPath, String)>()
+                                {
+                                    *agent_rec.lock().unwrap() = Some((p.to_string(), cap));
+                                }
+                                let _ = srv_conn.reply(&hdr, &()).await;
+                            }
+                            (Some("org.bluez.AgentManager1"), Some("RequestDefaultAgent")) => {
+                                let _ = srv_conn.reply(&hdr, &()).await;
+                            }
+                            (Some("org.bluez.AgentManager1"), Some("UnregisterAgent")) => {
+                                *unreg_rec.lock().unwrap() = true;
+                                let _ = srv_conn.reply(&hdr, &()).await;
+                            }
+                            (Some("org.bluez.Device1"), Some("Pair")) => {
+                                if !path.ends_with("slow_dev") {
+                                    let sc = srv_conn.clone();
+                                    let msg_owned = msg.clone();
+                                    let caller = hdr.sender().unwrap().as_str().to_string();
+                                    let agent_path = agent_rec
+                                        .lock()
+                                        .unwrap()
+                                        .as_ref()
+                                        .map(|(p, _)| p.clone())
+                                        .unwrap_or_else(|| LUME_AGENT_PATH.to_string());
+                                    let dev_path: OwnedObjectPath =
+                                        ObjectPath::try_from(path).unwrap().into();
+                                    srv_conn
+                                        .executor()
+                                        .spawn(
+                                            async move {
+                                                let auth_res = sc
+                                                    .call_method(
+                                                        Some(caller.as_str()),
+                                                        agent_path.as_str(),
+                                                        Some("org.bluez.Agent1"),
+                                                        "RequestConfirmation",
+                                                        &(dev_path, 654321u32),
+                                                    )
+                                                    .await;
+                                                match auth_res {
+                                                    Ok(_) => {
+                                                        let _ =
+                                                            sc.reply(&msg_owned.header(), &()).await;
+                                                    }
+                                                    Err(err) => {
+                                                        let _ = sc
+                                                            .reply_error(
+                                                                &msg_owned.header(),
+                                                                "org.bluez.Error.AuthenticationFailed",
+                                                                &err.to_string(),
+                                                            )
+                                                            .await;
+                                                    }
+                                                }
+                                            },
+                                            "mock-pair",
+                                        )
+                                        .detach();
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    _ => {}
                 }
-            }
-        });
+            },
+            "mock-bluez-srv",
+        );
 
         let mut transport = ZbusTransport::connect_address(&addr).unwrap();
         let objects = transport.get_managed_objects().unwrap();
@@ -1412,17 +1319,23 @@ mod authorization_tests {
         );
 
         // Unauthorized peer on the same bus must receive AccessDenied on Agent1.
-        let attacker = Builder::address(addr.as_str()).unwrap().build().unwrap();
-        let target_name = transport.conn().unwrap().unique_name().unwrap().as_str().to_string();
+        let attacker = async_io::block_on(async {
+            Builder::address(addr.as_str()).unwrap().build().await.unwrap()
+        });
+        let target_name = transport.conn.unique_name().unwrap().as_str().to_string();
         let attacker_handle = thread::spawn(move || {
-            let dev = ObjectPath::try_from("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01").unwrap();
-            attacker.call_method(
-                Some(target_name.as_str()),
-                LUME_AGENT_PATH,
-                Some("org.bluez.Agent1"),
-                "RequestConfirmation",
-                &(dev, 111111u32),
-            )
+            async_io::block_on(async {
+                let dev = ObjectPath::try_from("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01").unwrap();
+                attacker
+                    .call_method(
+                        Some(target_name.as_str()),
+                        LUME_AGENT_PATH,
+                        Some("org.bluez.Agent1"),
+                        "RequestConfirmation",
+                        &(dev, 111111u32),
+                    )
+                    .await
+            })
         });
         let spoof_deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < spoof_deadline {
@@ -1511,7 +1424,39 @@ mod authorization_tests {
         );
         assert!(t_async.elapsed() < Duration::from_millis(400));
 
-        // Drop while another slow Pair is inflight: must UnregisterAgent and shut down fast.
+        // Overflowing PropertiesChanged signals triggers BusEvent::ResyncRequired.
+        async_io::block_on(async {
+            let empty_props: HashMap<&str, OwnedValue> = HashMap::new();
+            for i in 0..300u32 {
+                let _ = bluez_conn
+                    .emit_signal(
+                        None::<&str>,
+                        "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01",
+                        "org.freedesktop.DBus.Properties",
+                        "PropertiesChanged",
+                        &(
+                            "org.bluez.Device1",
+                            &empty_props,
+                            vec![format!("Rssi{i}")],
+                        ),
+                    )
+                    .await;
+            }
+        });
+        let mut saw_resync = false;
+        let resync_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < resync_deadline && !saw_resync {
+            if transport
+                .poll_events(25)
+                .unwrap()
+                .contains(&BusEvent::ResyncRequired)
+            {
+                saw_resync = true;
+            }
+        }
+        assert!(saw_resync, "dropped property signals must emit BusEvent::ResyncRequired");
+
+        // Drop while another slow Pair is inflight: must UnregisterAgent and cancel cleanly.
         transport
             .call_method(
                 "/org/bluez/hci0/slow_dev",
@@ -1526,8 +1471,8 @@ mod authorization_tests {
         assert!(drop_t0.elapsed() < Duration::from_millis(1_500));
         assert!(*unregistered.lock().unwrap());
 
-        drop(bluez_conn);
+        drop(srv_task);
+        let _ = async_io::block_on(bluez_conn.close());
         drop(bus);
-        let _ = srv_handle.join();
     }
 }

@@ -569,6 +569,8 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "lume-bluetooth-core"
 version = "0.1.0"
 dependencies = [
+ "async-io",
+ "futures-lite",
  "serde",
  "serde_json",
  "zbus",
@@ -578,6 +580,8 @@ dependencies = [
 name = "lumeshell-session"
 version = "0.1.0"
 dependencies = [
+ "async-io",
+ "futures-lite",
  "image",
  "libc",
  "lume-bluetooth-core",

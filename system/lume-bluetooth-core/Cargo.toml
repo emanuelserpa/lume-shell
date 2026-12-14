@@ -6,6 +6,8 @@ license = "MIT"
 description = "Desktop-independent BlueZ D-Bus core for Lume Bluetooth and Lume Shell"
 
 [dependencies]
+async-io = "2.6"
+futures-lite = "2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zbus = "5.19"
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }

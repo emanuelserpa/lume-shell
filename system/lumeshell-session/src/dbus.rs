@@ -1,195 +1,59 @@
 use crate::compositor::Actions;
 use crate::telemetry::escape_json;
+use futures_lite::StreamExt;
+pub(crate) use lume_bluetooth_core::{with_timeout, zvariant_to_dbus_val, DbusVal};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
-use std::thread;
-use std::time::Duration;
-use zbus::blocking::connection::Builder as ConnBuilder;
-use zbus::blocking::{Connection as BlockingConn, MessageIterator};
-use zbus::fdo::RequestNameFlags;
+use std::sync::Arc;
+use zbus::connection::Builder as ConnBuilder;
+use zbus::fdo::{self, DBusProxy, ObjectManagerProxy, PropertiesProxy, RequestNameFlags};
 use zbus::message::Type as MsgType;
-use zbus::zvariant::{OwnedFd, OwnedValue, Structure};
-
-const MAX_SYSTEM_TIMEOUT_WAITERS: usize = 32;
-
-struct WaiterSlotGuard(Arc<AtomicUsize>);
-
-impl Drop for WaiterSlotGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum DbusVal {
-    Str(String),
-    Bool(bool),
-    Byte(u8),
-    I16(i16),
-    U16(u16),
-    I32(i32),
-    U32(u32),
-    I64(i64),
-    U64(u64),
-    F64(f64),
-    Bytes(Vec<u8>),
-    Array(Vec<DbusVal>),
-    Dict(BTreeMap<String, DbusVal>),
-    Other,
-}
-
-#[allow(dead_code)]
-impl DbusVal {
-    pub fn as_str(&self) -> Option<&str> {
-        match self {
-            DbusVal::Str(s) => Some(s.as_str()),
-            _ => None,
-        }
-    }
-
-    pub fn as_bool(&self) -> Option<bool> {
-        match self {
-            DbusVal::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
-    pub fn as_u32(&self) -> Option<u32> {
-        match self {
-            DbusVal::U32(v) => Some(*v),
-            DbusVal::Byte(v) => Some(*v as u32),
-            DbusVal::U16(v) => Some(*v as u32),
-            DbusVal::I32(v) if *v >= 0 => Some(*v as u32),
-            DbusVal::U64(v) => u32::try_from(*v).ok(),
-            _ => None,
-        }
-    }
-
-    pub fn as_i32(&self) -> Option<i32> {
-        match self {
-            DbusVal::I32(v) => Some(*v),
-            DbusVal::Byte(v) => Some(*v as i32),
-            DbusVal::I16(v) => Some(*v as i32),
-            DbusVal::U16(v) => Some(*v as i32),
-            DbusVal::U32(v) => i32::try_from(*v).ok(),
-            _ => None,
-        }
-    }
-
-    pub fn as_u64(&self) -> Option<u64> {
-        match self {
-            DbusVal::U64(v) => Some(*v),
-            DbusVal::U32(v) => Some(*v as u64),
-            DbusVal::Byte(v) => Some(*v as u64),
-            DbusVal::I64(v) if *v >= 0 => Some(*v as u64),
-            _ => None,
-        }
-    }
-
-    pub fn as_bytes(&self) -> Option<&[u8]> {
-        match self {
-            DbusVal::Bytes(b) => Some(b.as_slice()),
-            _ => None,
-        }
-    }
-
-    pub fn as_array(&self) -> Option<&[DbusVal]> {
-        match self {
-            DbusVal::Array(arr) => Some(arr.as_slice()),
-            _ => None,
-        }
-    }
-
-    pub fn as_dict(&self) -> Option<&BTreeMap<String, DbusVal>> {
-        match self {
-            DbusVal::Dict(map) => Some(map),
-            _ => None,
-        }
-    }
-}
+use zbus::proxy::CacheProperties;
+use zbus::zvariant::{OwnedFd, OwnedValue, Structure, Value};
+use zbus::{Connection, MessageStream};
 
 pub type EventEmitter = Arc<dyn Fn(&str) + Send + Sync>;
 
-fn acquire_inhibit(
-    conn: &BlockingConn,
+fn zbus_err_string(err: zbus::Error) -> String {
+    match err {
+        zbus::Error::MethodError(name, detail, _) => detail.unwrap_or_else(|| name.to_string()),
+        other => other.to_string(),
+    }
+}
+
+fn fdo_err_to_zbus(err: fdo::Error) -> zbus::Error {
+    match err {
+        fdo::Error::ZBus(zerr) => zerr,
+        other => zbus::Error::FDO(Box::new(other)),
+    }
+}
+
+async fn acquire_inhibit(
+    conn: &Connection,
     what: &str,
     who: &str,
     why: &str,
     mode: &str,
 ) -> Option<OwnedFd> {
-    let args = (
-        what.to_string(),
-        who.to_string(),
-        why.to_string(),
-        mode.to_string(),
-    );
-    let reply = call_method_with_deadline(
-        conn,
-        None,
-        "org.freedesktop.login1",
-        "/org/freedesktop/login1",
-        "org.freedesktop.login1.Manager",
-        "Inhibit",
-        args,
+    let reply = with_timeout(
         5_000,
-    );
+        conn.call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1",
+            Some("org.freedesktop.login1.Manager"),
+            "Inhibit",
+            &(what, who, why, mode),
+        ),
+    )
+    .await;
     match reply {
         Ok(msg) => msg.body().deserialize::<OwnedFd>().ok(),
-        Err(detail) => {
-            eprintln!("lumeshell-session: Inhibit({what}, {mode}) failed: {detail}");
+        Err(err) => {
+            eprintln!(
+                "lumeshell-session: Inhibit({what}, {mode}) failed: {}",
+                zbus_err_string(err)
+            );
             None
         }
-    }
-}
-
-fn call_method_with_deadline<B>(
-    conn: &BlockingConn,
-    waiters: Option<&Arc<AtomicUsize>>,
-    dest: &str,
-    path: &str,
-    iface: &str,
-    method: &str,
-    body: B,
-    timeout_ms: i32,
-) -> Result<zbus::Message, String>
-where
-    B: serde::ser::Serialize + zbus::zvariant::DynamicType + Send + 'static,
-{
-    if timeout_ms <= 0 {
-        return conn
-            .call_method(Some(dest), path, Some(iface), method, &body)
-            .map_err(zbus_err_string);
-    }
-    let counter = waiters
-        .cloned()
-        .unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
-    if counter.load(Ordering::Acquire) >= MAX_SYSTEM_TIMEOUT_WAITERS {
-        return Err("too many pending timed-out D-Bus calls".to_string());
-    }
-    counter.fetch_add(1, Ordering::AcqRel);
-    let guard = WaiterSlotGuard(Arc::clone(&counter));
-    let conn_cloned = conn.clone();
-    let dest = dest.to_string();
-    let path = path.to_string();
-    let iface = iface.to_string();
-    let method = method.to_string();
-    let (tx, rx) = mpsc::sync_channel(1);
-    if let Err(err) = thread::Builder::new()
-        .name("lume-dbus-rpc".to_string())
-        .spawn(move || {
-            let _slot = guard;
-            let res = conn_cloned
-                .call_method(Some(dest), path, Some(iface), method, &body)
-                .map_err(zbus_err_string);
-            let _ = tx.send(res);
-        })
-    {
-        return Err(err.to_string());
-    }
-    match rx.recv_timeout(Duration::from_millis(timeout_ms as u64)) {
-        Ok(res) => res,
-        Err(_) => Err("D-Bus call timed out".to_string()),
     }
 }
 
@@ -368,52 +232,68 @@ pub(crate) fn format_oom_event_json(source: &str, target: &str, unit: &str, reas
     )
 }
 
-fn add_match(conn: &BlockingConn, rule: &str) {
-    let _ = call_method_with_deadline(
-        conn,
-        None,
-        "org.freedesktop.DBus",
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "AddMatch",
-        rule.to_string(),
-        2_000,
-    );
+async fn add_match(conn: &Connection, rule: &str) {
+    if let Ok(parsed) = zbus::MatchRule::try_from(rule) {
+        if let Ok(dbus) = DBusProxy::builder(conn)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await
+        {
+            let _ = with_timeout(2_000, async {
+                dbus.add_match_rule(parsed).await.map_err(fdo_err_to_zbus)
+            })
+            .await;
+        }
+    }
 }
 
-fn subscribe_systemd_user(conn: &BlockingConn) {
-    let _ = call_method_with_deadline(
-        conn,
-        None,
-        "org.freedesktop.systemd1",
-        "/org/freedesktop/systemd1",
-        "org.freedesktop.systemd1.Manager",
-        "Subscribe",
-        (),
+async fn subscribe_systemd_user(conn: &Connection) {
+    let _ = with_timeout(
         2_000,
-    );
+        conn.call_method(
+            Some("org.freedesktop.systemd1"),
+            "/org/freedesktop/systemd1",
+            Some("org.freedesktop.systemd1.Manager"),
+            "Subscribe",
+            &(),
+        ),
+    )
+    .await;
 }
 
 pub fn run_system_bus_loop(actions: Arc<dyn Actions>, emit: EventEmitter) {
-    let conn = match ConnBuilder::system()
-        .map(|b| b.method_timeout(Duration::from_millis(10_000)))
-        .and_then(|b| b.build())
-    {
-        Ok(c) => c,
-        Err(err) => {
-            eprintln!("lumeshell-session: failed to connect system D-Bus: {err}");
-            return;
-        }
-    };
-    run_system_bus_with_conn(conn, actions, emit);
+    async_io::block_on(async move {
+        let conn = match ConnBuilder::system() {
+            Ok(builder) => match builder.build().await {
+                Ok(c) => c,
+                Err(err) => {
+                    eprintln!("lumeshell-session: failed to connect system D-Bus: {err}");
+                    return;
+                }
+            },
+            Err(err) => {
+                eprintln!("lumeshell-session: failed to connect system D-Bus: {err}");
+                return;
+            }
+        };
+        run_system_bus_async(conn, actions, emit).await;
+    });
 }
 
+#[cfg(test)]
 pub(crate) fn run_system_bus_with_conn(
-    conn: BlockingConn,
+    conn: Connection,
     actions: Arc<dyn Actions>,
     emit: EventEmitter,
 ) {
+    async_io::block_on(run_system_bus_async(conn, actions, emit));
+}
 
+async fn run_system_bus_async(
+    conn: Connection,
+    actions: Arc<dyn Actions>,
+    emit: EventEmitter,
+) {
     // Hold lid switch inhibitor directly so logind delegates lid actions to Lume.
     let _lid_fd = acquire_inhibit(
         &conn,
@@ -421,14 +301,16 @@ pub(crate) fn run_system_bus_with_conn(
         "Lume",
         "Lume handles the lid switch",
         "block",
-    );
+    )
+    .await;
     let mut sleep_fd = acquire_inhibit(
         &conn,
         "sleep",
         "Lume",
         "Lock screen cleanly before system sleep",
         "delay",
-    );
+    )
+    .await;
 
     for rule in [
         "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'",
@@ -437,10 +319,11 @@ pub(crate) fn run_system_bus_with_conn(
         "type='signal',interface='org.freedesktop.oom1.Manager',member='Killed'",
         "type='signal',interface='net.nuetzlich.SystemNotifications',member='Notify'",
     ] {
-        add_match(&conn, rule);
+        add_match(&conn, rule).await;
     }
 
-    for msg_res in MessageIterator::from(&conn) {
+    let mut stream = MessageStream::from(&conn);
+    while let Some(msg_res) = stream.next().await {
         let msg = match msg_res {
             Ok(m) => m,
             Err(err) => {
@@ -469,7 +352,8 @@ pub(crate) fn run_system_bus_with_conn(
                                 "Lume",
                                 "Lock screen cleanly before system sleep",
                                 "delay",
-                            );
+                            )
+                            .await;
                         }
                         actions.dpms(true);
                         emit(r#"{"type":"sleep","preparing":false}"#);
@@ -506,39 +390,53 @@ pub(crate) fn run_system_bus_with_conn(
 }
 
 pub fn run_screensaver_loop(emit: EventEmitter) {
-    let conn = match ConnBuilder::session()
-        .map(|b| b.method_timeout(Duration::from_millis(10_000)))
-        .and_then(|b| b.build())
-    {
-        Ok(c) => c,
-        Err(err) => {
-            eprintln!("lumeshell-session: failed to connect session D-Bus: {err}");
-            return;
-        }
-    };
-    run_screensaver_with_conn(conn, emit);
+    async_io::block_on(async move {
+        let conn = match ConnBuilder::session() {
+            Ok(builder) => match builder.build().await {
+                Ok(c) => c,
+                Err(err) => {
+                    eprintln!("lumeshell-session: failed to connect session D-Bus: {err}");
+                    return;
+                }
+            },
+            Err(err) => {
+                eprintln!("lumeshell-session: failed to connect session D-Bus: {err}");
+                return;
+            }
+        };
+        run_screensaver_async(conn, emit).await;
+    });
 }
 
-pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) {
+#[cfg(test)]
+pub(crate) fn run_screensaver_with_conn(conn: Connection, emit: EventEmitter) {
+    async_io::block_on(run_screensaver_async(conn, emit));
+}
 
+async fn run_screensaver_async(conn: Connection, emit: EventEmitter) {
     let flags = RequestNameFlags::AllowReplacement | RequestNameFlags::ReplaceExisting;
-    if let Err(err) = conn.request_name_with_flags("org.freedesktop.ScreenSaver", flags) {
+    if let Err(err) = conn
+        .request_name_with_flags("org.freedesktop.ScreenSaver", flags)
+        .await
+    {
         eprintln!(
             "lumeshell-session: could not acquire org.freedesktop.ScreenSaver: {}",
             zbus_err_string(err)
         );
     }
 
-    subscribe_systemd_user(&conn);
+    subscribe_systemd_user(&conn).await;
 
     add_match(
         &conn,
         "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'",
-    );
+    )
+    .await;
     add_match(
         &conn,
         "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/org/freedesktop/systemd1/unit'",
-    );
+    )
+    .await;
 
     let mut cookies: HashMap<u32, String> = HashMap::new();
     let mut next_cookie: u32 = 1;
@@ -555,7 +453,8 @@ pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) 
         }
     };
 
-    for msg_res in MessageIterator::from(&conn) {
+    let mut stream = MessageStream::from(&conn);
+    while let Some(msg_res) = stream.next().await {
         let msg = match msg_res {
             Ok(m) => m,
             Err(err) => {
@@ -576,7 +475,7 @@ pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) 
                     let cookie = next_cookie;
                     next_cookie = next_cookie.wrapping_add(1).max(1);
                     cookies.insert(cookie, sender);
-                    let _ = conn.reply(&hdr, &cookie);
+                    let _ = conn.reply(&hdr, &cookie).await;
                     emit_if_changed(&cookies, &mut was_active);
                 }
                 (Some("org.freedesktop.ScreenSaver"), Some("UnInhibit")) => {
@@ -584,14 +483,14 @@ pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) 
                         cookies.remove(&cookie);
                         emit_if_changed(&cookies, &mut was_active);
                     }
-                    let _ = conn.reply(&hdr, &());
+                    let _ = conn.reply(&hdr, &()).await;
                 }
                 (Some("org.freedesktop.ScreenSaver"), Some("SimulateUserActivity")) => {
                     emit(r#"{"type":"user_activity"}"#);
-                    let _ = conn.reply(&hdr, &());
+                    let _ = conn.reply(&hdr, &()).await;
                 }
                 (Some("org.freedesktop.DBus.Peer"), Some("Ping")) => {
-                    let _ = conn.reply(&hdr, &());
+                    let _ = conn.reply(&hdr, &()).await;
                 }
                 _ => {}
             },
@@ -607,32 +506,27 @@ pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) 
                     }
                 }
                 (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                    let body = msg.body();
-                    if let Ok(parsed) = body.deserialize::<Structure<'_>>() {
-                        let fields = parsed.fields();
-                        if fields.len() >= 2 {
-                            if let (DbusVal::Str(unit_iface), DbusVal::Dict(changed)) = (
-                                zvariant_to_dbus_val(&fields[0]),
-                                zvariant_to_dbus_val(&fields[1]),
-                            ) {
-                                let is_unit_iface = matches!(
-                                    unit_iface.as_str(),
-                                    "org.freedesktop.systemd1.Service"
-                                        | "org.freedesktop.systemd1.Scope"
-                                );
-                                if is_unit_iface
-                                    && changed.get("Result").and_then(DbusVal::as_str)
-                                        == Some("oom-kill")
-                                {
-                                    let obj_path = hdr.path().map(|p| p.as_str()).unwrap_or("");
-                                    let raw_unit = obj_path.rsplit('/').next().unwrap_or("");
-                                    let unit = unescape_systemd_unit(raw_unit);
-                                    let target = oom_target_label(&unit);
-                                    emit(&format_oom_event_json(
-                                        "systemd", &target, &unit, "oom-kill",
-                                    ));
-                                }
-                            }
+                    if let Ok((unit_iface, changed_raw, _)) = msg
+                        .body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+                    {
+                        let is_unit_iface = matches!(
+                            unit_iface.as_str(),
+                            "org.freedesktop.systemd1.Service" | "org.freedesktop.systemd1.Scope"
+                        );
+                        if is_unit_iface
+                            && changed_raw
+                                .get("Result")
+                                .and_then(|v| v.downcast_ref::<&str>().ok())
+                                == Some("oom-kill")
+                        {
+                            let obj_path = hdr.path().map(|p| p.as_str()).unwrap_or("");
+                            let raw_unit = obj_path.rsplit('/').next().unwrap_or("");
+                            let unit = unescape_systemd_unit(raw_unit);
+                            let target = oom_target_label(&unit);
+                            emit(&format_oom_event_json(
+                                "systemd", &target, &unit, "oom-kill",
+                            ));
                         }
                     }
                 }
@@ -645,127 +539,59 @@ pub(crate) fn run_screensaver_with_conn(conn: BlockingConn, emit: EventEmitter) 
 }
 
 pub(crate) struct SystemBus {
-    conn: Option<zbus::blocking::Connection>,
-    inflight_timeouts: Arc<AtomicUsize>,
+    conn: Connection,
 }
 
 impl Drop for SystemBus {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            let _ = conn.close();
-        }
-    }
-}
-
-fn zbus_err_string(err: zbus::Error) -> String {
-    match err {
-        zbus::Error::MethodError(name, detail, _) => {
-            detail.unwrap_or_else(|| name.to_string())
-        }
-        other => other.to_string(),
-    }
-}
-
-pub(crate) fn zvariant_to_dbus_val(val: &zbus::zvariant::Value<'_>) -> DbusVal {
-    use zbus::zvariant::{Signature, Value};
-    match val {
-        Value::U8(v) => DbusVal::Byte(*v),
-        Value::Bool(v) => DbusVal::Bool(*v),
-        Value::I16(v) => DbusVal::I16(*v),
-        Value::U16(v) => DbusVal::U16(*v),
-        Value::I32(v) => DbusVal::I32(*v),
-        Value::U32(v) => DbusVal::U32(*v),
-        Value::I64(v) => DbusVal::I64(*v),
-        Value::U64(v) => DbusVal::U64(*v),
-        Value::F64(v) => DbusVal::F64(*v),
-        Value::Str(s) => DbusVal::Str(s.to_string()),
-        Value::ObjectPath(p) => DbusVal::Str(p.to_string()),
-        Value::Signature(s) => DbusVal::Str(s.to_string()),
-        Value::Value(inner) => zvariant_to_dbus_val(inner),
-        Value::Array(arr) => {
-            if matches!(arr.element_signature(), Signature::U8) {
-                let bytes = arr
-                    .iter()
-                    .filter_map(|item| match item {
-                        Value::U8(b) => Some(*b),
-                        _ => None,
-                    })
-                    .collect();
-                DbusVal::Bytes(bytes)
-            } else {
-                DbusVal::Array(arr.iter().map(zvariant_to_dbus_val).collect())
-            }
-        }
-        Value::Dict(dict) => {
-            let mut map = BTreeMap::new();
-            for (k, v) in dict.iter() {
-                if let DbusVal::Str(key) = zvariant_to_dbus_val(k) {
-                    if !key.is_empty() {
-                        map.insert(key, zvariant_to_dbus_val(v));
-                    }
-                }
-            }
-            DbusVal::Dict(map)
-        }
-        _ => DbusVal::Other,
+        let _ = async_io::block_on(self.conn.clone().close());
     }
 }
 
 impl SystemBus {
     pub fn connect() -> Result<Self, String> {
-        let conn = zbus::blocking::connection::Builder::system()
-            .map_err(zbus_err_string)?
-            .method_timeout(std::time::Duration::from_millis(10_000))
-            .build()
-            .map_err(zbus_err_string)?;
-        Ok(Self {
-            conn: Some(conn),
-            inflight_timeouts: Arc::new(AtomicUsize::new(0)),
-        })
+        let conn = async_io::block_on(async {
+            ConnBuilder::system()
+                .map_err(zbus_err_string)?
+                .build()
+                .await
+                .map_err(zbus_err_string)
+        })?;
+        Ok(Self { conn })
     }
 
     #[cfg(test)]
     pub(crate) fn connect_address(addr: &str) -> Result<Self, String> {
-        let conn = zbus::blocking::connection::Builder::address(addr)
-            .map_err(zbus_err_string)?
-            .method_timeout(std::time::Duration::from_millis(10_000))
-            .build()
-            .map_err(zbus_err_string)?;
-        Ok(Self {
-            conn: Some(conn),
-            inflight_timeouts: Arc::new(AtomicUsize::new(0)),
-        })
+        let conn = async_io::block_on(async {
+            ConnBuilder::address(addr)
+                .map_err(zbus_err_string)?
+                .build()
+                .await
+                .map_err(zbus_err_string)
+        })?;
+        Ok(Self { conn })
     }
 
-    fn call_and_read<B: serde::ser::Serialize + zbus::zvariant::DynamicType + Send + 'static>(
+    fn call_and_read<B: serde::ser::Serialize + zbus::zvariant::DynamicType>(
         &self,
         dest: &str,
         path: &str,
         iface: &str,
         method: &str,
-        body: B,
+        body: &B,
         timeout_ms: i32,
     ) -> Result<Option<DbusVal>, String> {
-        let conn = self
-            .conn
-            .as_ref()
-            .ok_or_else(|| "D-Bus connection closed".to_string())?;
-        let reply = call_method_with_deadline(
-            conn,
-            Some(&self.inflight_timeouts),
-            dest,
-            path,
-            iface,
-            method,
-            body,
+        let reply = async_io::block_on(with_timeout(
             timeout_ms,
-        )?;
+            self.conn
+                .call_method(Some(dest), path, Some(iface), method, body),
+        ))
+        .map_err(zbus_err_string)?;
         let msg_body = reply.body();
         if msg_body.is_empty() {
             return Ok(None);
         }
-        let parsed: zbus::zvariant::Structure<'_> =
-            msg_body.deserialize().map_err(zbus_err_string)?;
+        let parsed: Structure<'_> = msg_body.deserialize().map_err(zbus_err_string)?;
         Ok(parsed.fields().first().map(zvariant_to_dbus_val))
     }
 
@@ -777,19 +603,7 @@ impl SystemBus {
         method: &str,
         timeout_ms: i32,
     ) -> Result<Option<DbusVal>, String> {
-        self.call_and_read(dest, path, iface, method, (), timeout_ms)
-    }
-
-    pub fn call_one_str(
-        &self,
-        dest: &str,
-        path: &str,
-        iface: &str,
-        method: &str,
-        arg: &str,
-        timeout_ms: i32,
-    ) -> Result<Option<DbusVal>, String> {
-        self.call_and_read(dest, path, iface, method, arg.to_string(), timeout_ms)
+        self.call_and_read(dest, path, iface, method, &(), timeout_ms)
     }
 
     pub fn call_empty_vardict(
@@ -801,7 +615,7 @@ impl SystemBus {
         timeout_ms: i32,
     ) -> Result<(), String> {
         let empty: BTreeMap<String, OwnedValue> = BTreeMap::new();
-        let _ = self.call_and_read(dest, path, iface, method, empty, timeout_ms)?;
+        let _ = self.call_and_read(dest, path, iface, method, &empty, timeout_ms)?;
         Ok(())
     }
 
@@ -811,16 +625,30 @@ impl SystemBus {
         path: &str,
         timeout_ms: i32,
     ) -> Result<BTreeMap<String, DbusVal>, String> {
-        match self.call_no_args(
-            dest,
-            path,
-            "org.freedesktop.DBus.ObjectManager",
-            "GetManagedObjects",
-            timeout_ms,
-        )? {
-            Some(DbusVal::Dict(map)) => Ok(map),
-            _ => Err("unexpected GetManagedObjects response".to_string()),
+        let raw = async_io::block_on(with_timeout(timeout_ms, async {
+            let om = ObjectManagerProxy::builder(&self.conn)
+                .destination(dest)?
+                .path(path)?
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            om.get_managed_objects().await.map_err(fdo_err_to_zbus)
+        }))
+        .map_err(zbus_err_string)?;
+
+        let mut out = BTreeMap::new();
+        for (obj_path, ifaces) in raw {
+            let mut iface_map = BTreeMap::new();
+            for (iface, props) in ifaces {
+                let prop_map: BTreeMap<String, DbusVal> = props
+                    .into_iter()
+                    .map(|(k, v)| (k, zvariant_to_dbus_val(&Value::from(v))))
+                    .collect();
+                iface_map.insert(iface.to_string(), DbusVal::Dict(prop_map));
+            }
+            out.insert(obj_path.to_string(), DbusVal::Dict(iface_map));
         }
+        Ok(out)
     }
 
     pub fn get_all_props(
@@ -830,17 +658,22 @@ impl SystemBus {
         iface: &str,
         timeout_ms: i32,
     ) -> Result<BTreeMap<String, DbusVal>, String> {
-        match self.call_one_str(
-            dest,
-            path,
-            "org.freedesktop.DBus.Properties",
-            "GetAll",
-            iface,
-            timeout_ms,
-        )? {
-            Some(DbusVal::Dict(map)) => Ok(map),
-            _ => Err("unexpected Properties.GetAll response".to_string()),
-        }
+        let raw = async_io::block_on(with_timeout(timeout_ms, async {
+            let props = PropertiesProxy::builder(&self.conn)
+                .destination(dest)?
+                .path(path)?
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            let iface_name = zbus::names::InterfaceName::try_from(iface)?;
+            props.get_all(iface_name).await.map_err(fdo_err_to_zbus)
+        }))
+        .map_err(zbus_err_string)?;
+
+        Ok(raw
+            .into_iter()
+            .map(|(k, v)| (k, zvariant_to_dbus_val(&Value::from(v))))
+            .collect())
     }
 }
 
@@ -980,106 +813,126 @@ mod tests {
     #[test]
     fn dbus_daemon_network_queries_and_per_call_timeout() {
         use super::{DbusVal, SystemBus};
+        use futures_lite::StreamExt;
         use std::collections::{BTreeMap, HashMap};
         use std::sync::{Arc, Mutex};
-        use std::thread;
         use std::time::{Duration, Instant};
-        use zbus::blocking::connection::Builder;
-        use zbus::blocking::MessageIterator;
+        use zbus::connection::Builder;
         use zbus::message::Type as MsgType;
         use zbus::zvariant::{Array, ObjectPath, OwnedObjectPath, OwnedValue, Signature, Value};
+        use zbus::MessageStream;
 
         let Some(bus) = TempDbusDaemon::start() else {
             panic!("dbus-daemon must be installed to run D-Bus wire integration tests");
         };
         let addr = bus.address.clone();
-        let server_conn = Builder::address(addr.as_str()).unwrap().build().unwrap();
-        server_conn
-            .request_name("org.freedesktop.NetworkManager")
-            .unwrap();
+        let server_conn = async_io::block_on(async {
+            let c = Builder::address(addr.as_str()).unwrap().build().await.unwrap();
+            c.request_name("org.freedesktop.NetworkManager")
+                .await
+                .unwrap();
+            c
+        });
 
         let scan_called = Arc::new(Mutex::new(false));
         let scan_flag = Arc::clone(&scan_called);
-        let srv_handle = thread::spawn(move || {
-            for msg_res in MessageIterator::from(&server_conn) {
-                let Ok(msg) = msg_res else { break };
-                let hdr = msg.header();
-                if hdr.message_type() != MsgType::MethodCall {
-                    continue;
-                }
-                let iface = hdr.interface().map(|i| i.as_str());
-                let member = hdr.member().map(|m| m.as_str());
-                match (iface, member) {
-                    (Some("org.freedesktop.DBus.ObjectManager"), Some("GetManagedObjects")) => {
-                        let mut ssid = Array::new(&Signature::U8);
-                        for b in b"StudioNet" {
-                            ssid.append(Value::U8(*b)).unwrap();
+        let srv_task = server_conn.executor().spawn(
+            {
+                let server_conn = server_conn.clone();
+                async move {
+                    let mut stream = MessageStream::from(&server_conn);
+                    while let Some(Ok(msg)) = stream.next().await {
+                        let hdr = msg.header();
+                        if hdr.message_type() != MsgType::MethodCall {
+                            continue;
                         }
-                        let mut ap_props: BTreeMap<String, OwnedValue> = BTreeMap::new();
-                        ap_props.insert("Ssid".into(), Value::Array(ssid).try_into().unwrap());
-                        ap_props.insert("Strength".into(), OwnedValue::from(88u8));
+                        let iface = hdr.interface().map(|i| i.as_str());
+                        let member = hdr.member().map(|m| m.as_str());
+                        match (iface, member) {
+                            (Some("org.freedesktop.DBus.ObjectManager"), Some("GetManagedObjects")) => {
+                                let mut ssid = Array::new(&Signature::U8);
+                                for b in b"StudioNet" {
+                                    ssid.append(Value::U8(*b)).unwrap();
+                                }
+                                let mut ap_props: BTreeMap<String, OwnedValue> = BTreeMap::new();
+                                ap_props
+                                    .insert("Ssid".into(), Value::Array(ssid).try_into().unwrap());
+                                ap_props.insert("Strength".into(), OwnedValue::from(88u8));
 
-                        let mut ap_ifaces: BTreeMap<String, BTreeMap<String, OwnedValue>> =
-                            BTreeMap::new();
-                        ap_ifaces.insert(
-                            "org.freedesktop.NetworkManager.AccessPoint".into(),
-                            ap_props,
-                        );
+                                let mut ap_ifaces: BTreeMap<String, BTreeMap<String, OwnedValue>> =
+                                    BTreeMap::new();
+                                ap_ifaces.insert(
+                                    "org.freedesktop.NetworkManager.AccessPoint".into(),
+                                    ap_props,
+                                );
 
-                        let mut nm_props: BTreeMap<String, OwnedValue> = BTreeMap::new();
-                        nm_props.insert("WirelessEnabled".into(), OwnedValue::from(true));
-                        let mut nm_ifaces: BTreeMap<String, BTreeMap<String, OwnedValue>> =
-                            BTreeMap::new();
-                        nm_ifaces.insert("org.freedesktop.NetworkManager".into(), nm_props);
+                                let mut nm_props: BTreeMap<String, OwnedValue> = BTreeMap::new();
+                                nm_props.insert("WirelessEnabled".into(), OwnedValue::from(true));
+                                let mut nm_ifaces: BTreeMap<String, BTreeMap<String, OwnedValue>> =
+                                    BTreeMap::new();
+                                nm_ifaces
+                                    .insert("org.freedesktop.NetworkManager".into(), nm_props);
 
-                        let mut objects: HashMap<
-                            OwnedObjectPath,
-                            BTreeMap<String, BTreeMap<String, OwnedValue>>,
-                        > = HashMap::new();
-                        objects.insert(
-                            ObjectPath::try_from("/org/freedesktop/NetworkManager")
-                                .unwrap()
-                                .into(),
-                            nm_ifaces,
-                        );
-                        objects.insert(
-                            ObjectPath::try_from("/org/freedesktop/NetworkManager/AccessPoint/1")
-                                .unwrap()
-                                .into(),
-                            ap_ifaces,
-                        );
-                        let _ = server_conn.reply(&hdr, &objects);
+                                let mut objects: HashMap<
+                                    OwnedObjectPath,
+                                    BTreeMap<String, BTreeMap<String, OwnedValue>>,
+                                > = HashMap::new();
+                                objects.insert(
+                                    ObjectPath::try_from("/org/freedesktop/NetworkManager")
+                                        .unwrap()
+                                        .into(),
+                                    nm_ifaces,
+                                );
+                                objects.insert(
+                                    ObjectPath::try_from(
+                                        "/org/freedesktop/NetworkManager/AccessPoint/1",
+                                    )
+                                    .unwrap()
+                                    .into(),
+                                    ap_ifaces,
+                                );
+                                let _ = server_conn.reply(&hdr, &objects).await;
+                            }
+                            (Some("org.freedesktop.NetworkManager"), Some("CheckConnectivity")) => {
+                                let _ = server_conn.reply(&hdr, &4u32).await;
+                            }
+                            (
+                                Some("org.freedesktop.NetworkManager.Device.Wireless"),
+                                Some("RequestScan"),
+                            ) => {
+                                *scan_flag.lock().unwrap() = true;
+                                let _ = server_conn.reply(&hdr, &()).await;
+                            }
+                            (Some("org.freedesktop.NetworkManager"), Some("SlowMethod")) => {
+                                let sc = server_conn.clone();
+                                let msg_owned = msg.clone();
+                                server_conn
+                                    .executor()
+                                    .spawn(
+                                        async move {
+                                            async_io::Timer::after(Duration::from_millis(350))
+                                                .await;
+                                            let _ = sc.reply(&msg_owned.header(), &0u32).await;
+                                        },
+                                        "mock-slow-nm",
+                                    )
+                                    .detach();
+                            }
+                            (Some("org.freedesktop.DBus.Properties"), Some("GetAll")) => {
+                                let mut d: BTreeMap<String, OwnedValue> = BTreeMap::new();
+                                d.insert(
+                                    "HwAddress".into(),
+                                    Value::from("AA:BB:CC:11:22:33").try_into().unwrap(),
+                                );
+                                let _ = server_conn.reply(&hdr, &d).await;
+                            }
+                            _ => {}
+                        }
                     }
-                    (Some("org.freedesktop.NetworkManager"), Some("CheckConnectivity")) => {
-                        let _ = server_conn.reply(&hdr, &4u32);
-                    }
-                    (
-                        Some("org.freedesktop.NetworkManager.Device.Wireless"),
-                        Some("RequestScan"),
-                    ) => {
-                        *scan_flag.lock().unwrap() = true;
-                        let _ = server_conn.reply(&hdr, &());
-                    }
-                    (Some("org.freedesktop.NetworkManager"), Some("SlowMethod")) => {
-                        let sc = server_conn.clone();
-                        let msg_owned = msg.clone();
-                        thread::spawn(move || {
-                            thread::sleep(Duration::from_millis(350));
-                            let _ = sc.reply(&msg_owned.header(), &0u32);
-                        });
-                    }
-                    (Some("org.freedesktop.DBus.Properties"), Some("GetAll")) => {
-                        let mut d: BTreeMap<String, OwnedValue> = BTreeMap::new();
-                        d.insert(
-                            "HwAddress".into(),
-                            Value::from("AA:BB:CC:11:22:33").try_into().unwrap(),
-                        );
-                        let _ = server_conn.reply(&hdr, &d);
-                    }
-                    _ => {}
                 }
-            }
-        });
+            },
+            "mock-nm-srv",
+        );
 
         let sb = SystemBus::connect_address(&addr).unwrap();
         let objects = sb
@@ -1097,6 +950,19 @@ mod tests {
             .and_then(|m| m.get("Ssid"))
             .and_then(DbusVal::as_bytes);
         assert_eq!(ap_ssid, Some(b"StudioNet".as_slice()));
+
+        let all_props = sb
+            .get_all_props(
+                "org.freedesktop.NetworkManager",
+                "/org/freedesktop/NetworkManager/Devices/0",
+                "org.freedesktop.NetworkManager.Device.Wireless",
+                1_500,
+            )
+            .unwrap();
+        assert_eq!(
+            all_props.get("HwAddress").and_then(DbusVal::as_str),
+            Some("AA:BB:CC:11:22:33")
+        );
 
         let conn_state = sb
             .call_no_args(
@@ -1140,77 +1006,85 @@ mod tests {
         );
 
         drop(sb);
+        drop(srv_task);
+        let _ = async_io::block_on(server_conn.close());
         drop(bus);
-        let _ = srv_handle.join();
     }
 
     #[test]
     fn dbus_daemon_logind_and_screensaver_loops() {
         use super::{run_screensaver_with_conn, run_system_bus_with_conn};
+        use futures_lite::StreamExt;
         use std::os::fd::AsFd;
         use std::os::unix::net::UnixStream;
         use std::sync::{Arc, Mutex};
         use std::thread;
         use std::time::{Duration, Instant};
-        use zbus::blocking::connection::Builder;
-        use zbus::blocking::MessageIterator;
+        use zbus::connection::Builder;
         use zbus::message::Type as MsgType;
         use zbus::zvariant::{Fd, OwnedValue, Value};
+        use zbus::MessageStream;
 
         let Some(bus) = TempDbusDaemon::start() else {
             panic!("dbus-daemon must be installed to run D-Bus wire integration tests");
         };
         let addr = bus.address.clone();
 
-        // Mock login1 + systemd1 provider on the temporary bus.
-        let mock_conn = Builder::address(addr.as_str()).unwrap().build().unwrap();
-        mock_conn.request_name("org.freedesktop.login1").unwrap();
-        mock_conn.request_name("org.freedesktop.systemd1").unwrap();
+        let mock_conn = async_io::block_on(async {
+            let c = Builder::address(addr.as_str()).unwrap().build().await.unwrap();
+            c.request_name("org.freedesktop.login1").await.unwrap();
+            c.request_name("org.freedesktop.systemd1").await.unwrap();
+            c
+        });
         let inhibit_calls = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
         let inhibit_log = Arc::clone(&inhibit_calls);
         let _kept_fds = Arc::new(Mutex::new(Vec::<UnixStream>::new()));
         let fds_keep = Arc::clone(&_kept_fds);
         let srv_conn = mock_conn.clone();
-        let srv_handle = thread::spawn(move || {
-            for msg_res in MessageIterator::from(&srv_conn) {
-                let Ok(msg) = msg_res else { break };
-                let hdr = msg.header();
-                if hdr.message_type() != MsgType::MethodCall {
-                    continue;
-                }
-                match (
-                    hdr.interface().map(|i| i.as_str()),
-                    hdr.member().map(|m| m.as_str()),
-                ) {
-                    (Some("org.freedesktop.login1.Manager"), Some("Inhibit")) => {
-                        if let Ok((what, _who, _why, mode)) =
-                            msg.body().deserialize::<(String, String, String, String)>()
-                        {
-                            inhibit_log.lock().unwrap().push((what, mode));
+        let srv_task = srv_conn.executor().spawn(
+            {
+                let srv_conn = srv_conn.clone();
+                async move {
+                    let mut stream = MessageStream::from(&srv_conn);
+                    while let Some(Ok(msg)) = stream.next().await {
+                        let hdr = msg.header();
+                        if hdr.message_type() != MsgType::MethodCall {
+                            continue;
                         }
-                        let (a, b) = UnixStream::pair().unwrap();
-                        let fd = Fd::Borrowed(a.as_fd());
-                        let _ = srv_conn.reply(&hdr, &fd);
-                        fds_keep.lock().unwrap().push(b);
+                        match (
+                            hdr.interface().map(|i| i.as_str()),
+                            hdr.member().map(|m| m.as_str()),
+                        ) {
+                            (Some("org.freedesktop.login1.Manager"), Some("Inhibit")) => {
+                                if let Ok((what, _who, _why, mode)) =
+                                    msg.body().deserialize::<(String, String, String, String)>()
+                                {
+                                    inhibit_log.lock().unwrap().push((what, mode));
+                                }
+                                let (a, b) = UnixStream::pair().unwrap();
+                                let fd = Fd::Borrowed(a.as_fd());
+                                let _ = srv_conn.reply(&hdr, &fd).await;
+                                fds_keep.lock().unwrap().push(b);
+                            }
+                            (Some("org.freedesktop.systemd1.Manager"), Some("Subscribe")) => {
+                                let _ = srv_conn.reply(&hdr, &()).await;
+                            }
+                            _ => {}
+                        }
                     }
-                    (Some("org.freedesktop.systemd1.Manager"), Some("Subscribe")) => {
-                        let _ = srv_conn.reply(&hdr, &());
-                    }
-                    _ => {}
                 }
-            }
-        });
+            },
+            "mock-login1-srv",
+        );
 
         let events = Arc::new(Mutex::new(Vec::<String>::new()));
         let actions = Arc::new(TestActions {
             events: Mutex::new(Vec::new()),
         });
 
-        let sys_conn = Builder::address(addr.as_str())
-            .unwrap()
-            .method_timeout(Duration::from_millis(5_000))
-            .build()
-            .unwrap();
+        let sys_conn = async_io::block_on(async {
+            Builder::address(addr.as_str()).unwrap().build().await.unwrap()
+        });
         let sys_emit_buf = Arc::clone(&events);
         let sys_emit: super::EventEmitter = Arc::new(move |line| {
             sys_emit_buf.lock().unwrap().push(line.to_string());
@@ -1220,11 +1094,9 @@ mod tests {
             run_system_bus_with_conn(sys_conn, sys_actions, sys_emit);
         });
 
-        let ss_conn = Builder::address(addr.as_str())
-            .unwrap()
-            .method_timeout(Duration::from_millis(5_000))
-            .build()
-            .unwrap();
+        let ss_conn = async_io::block_on(async {
+            Builder::address(addr.as_str()).unwrap().build().await.unwrap()
+        });
         let ss_emit_buf = Arc::clone(&events);
         let ss_emit: super::EventEmitter = Arc::new(move |line| {
             ss_emit_buf.lock().unwrap().push(line.to_string());
@@ -1253,34 +1125,39 @@ mod tests {
             "login1 inhibitors were not acquired"
         );
 
-        let driver = Builder::address(addr.as_str()).unwrap().build().unwrap();
+        let driver = async_io::block_on(async {
+            Builder::address(addr.as_str()).unwrap().build().await.unwrap()
+        });
         assert!(
-            wait_until(&|| driver
+            wait_until(&|| async_io::block_on(driver.call_method(
+                Some("org.freedesktop.ScreenSaver"),
+                "/org/freedesktop/ScreenSaver",
+                Some("org.freedesktop.ScreenSaver"),
+                "SimulateUserActivity",
+                &(),
+            ))
+            .is_ok()),
+            "ScreenSaver service never registered"
+        );
+
+        let client = async_io::block_on(async {
+            Builder::address(addr.as_str()).unwrap().build().await.unwrap()
+        });
+        let cookie: u32 = async_io::block_on(async {
+            client
                 .call_method(
                     Some("org.freedesktop.ScreenSaver"),
                     "/org/freedesktop/ScreenSaver",
                     Some("org.freedesktop.ScreenSaver"),
-                    "SimulateUserActivity",
-                    &(),
+                    "Inhibit",
+                    &("firefox", "playing video"),
                 )
-                .is_ok()),
-            "ScreenSaver service never registered"
-        );
-
-        // Separate client tests NameOwnerChanged automatic cookie cleanup on disconnect.
-        let client = Builder::address(addr.as_str()).unwrap().build().unwrap();
-        let cookie: u32 = client
-            .call_method(
-                Some("org.freedesktop.ScreenSaver"),
-                "/org/freedesktop/ScreenSaver",
-                Some("org.freedesktop.ScreenSaver"),
-                "Inhibit",
-                &("firefox", "playing video"),
-            )
-            .unwrap()
-            .body()
-            .deserialize()
-            .unwrap();
+                .await
+                .unwrap()
+                .body()
+                .deserialize()
+                .unwrap()
+        });
         assert!(cookie >= 1);
         assert!(wait_until(&|| events
             .lock()
@@ -1288,68 +1165,74 @@ mod tests {
             .iter()
             .any(|e| e == r#"{"type":"screensaver_inhibit","active":true,"count":1}"#)));
 
-        drop(client);
+        let _ = async_io::block_on(client.close());
         assert!(wait_until(&|| events
             .lock()
             .unwrap()
             .iter()
             .any(|e| e == r#"{"type":"screensaver_inhibit","active":false,"count":0}"#)));
 
-        // systemd unit OOM signal + logind PrepareForSleep / Session.Lock / oom1 / earlyoom.
         let changed: std::collections::BTreeMap<&str, OwnedValue> =
             [("Result", Value::from("oom-kill").try_into().unwrap())]
                 .into_iter()
                 .collect();
-        mock_conn
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/systemd1/unit/app_2dzen_2dbrowser_2d1234_2escope",
-                "org.freedesktop.DBus.Properties",
-                "PropertiesChanged",
-                &(
-                    "org.freedesktop.systemd1.Scope",
-                    changed,
-                    Vec::<String>::new(),
-                ),
-            )
-            .unwrap();
+        async_io::block_on(async {
+            mock_conn
+                .emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/systemd1/unit/app_2dzen_2dbrowser_2d1234_2escope",
+                    "org.freedesktop.DBus.Properties",
+                    "PropertiesChanged",
+                    &(
+                        "org.freedesktop.systemd1.Scope",
+                        changed,
+                        Vec::<String>::new(),
+                    ),
+                )
+                .await
+                .unwrap();
 
-        mock_conn
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/login1",
-                "org.freedesktop.login1.Manager",
-                "PrepareForSleep",
-                &true,
-            )
-            .unwrap();
-        mock_conn
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/login1",
-                "org.freedesktop.login1.Manager",
-                "PrepareForSleep",
-                &false,
-            )
-            .unwrap();
-        mock_conn
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/login1/session/self",
-                "org.freedesktop.login1.Session",
-                "Lock",
-                &(),
-            )
-            .unwrap();
-        mock_conn
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/oom1",
-                "org.freedesktop.oom1.Manager",
-                "Killed",
-                &("/user.slice/app-firefox-99.scope", "memory-high"),
-            )
-            .unwrap();
+            mock_conn
+                .emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                    "PrepareForSleep",
+                    &true,
+                )
+                .await
+                .unwrap();
+            mock_conn
+                .emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                    "PrepareForSleep",
+                    &false,
+                )
+                .await
+                .unwrap();
+            mock_conn
+                .emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/login1/session/self",
+                    "org.freedesktop.login1.Session",
+                    "Lock",
+                    &(),
+                )
+                .await
+                .unwrap();
+            mock_conn
+                .emit_signal(
+                    None::<&str>,
+                    "/org/freedesktop/oom1",
+                    "org.freedesktop.oom1.Manager",
+                    "Killed",
+                    &("/user.slice/app-firefox-99.scope", "memory-high"),
+                )
+                .await
+                .unwrap();
+        });
 
         assert!(wait_until(&|| {
             let log = events.lock().unwrap();
@@ -1364,12 +1247,12 @@ mod tests {
         assert!(actions.events.lock().unwrap().contains(&"pause_lock"));
         assert!(actions.events.lock().unwrap().contains(&"dpms"));
 
-        drop(driver);
-        drop(mock_conn);
+        drop(srv_task);
+        let _ = async_io::block_on(driver.close());
+        let _ = async_io::block_on(mock_conn.close());
         drop(bus);
         let _ = sys_thread.join();
         let _ = ss_thread.join();
-        let _ = srv_handle.join();
     }
 }
 

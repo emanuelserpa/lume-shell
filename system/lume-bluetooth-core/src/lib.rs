@@ -3,7 +3,7 @@ pub mod core;
 pub mod transport;
 pub mod types;
 
-pub use bluez_dbus::ZbusTransport;
+pub use bluez_dbus::{with_timeout, zvariant_to_dbus_val, ZbusTransport};
 pub use core::BluetoothCore;
 pub use transport::{AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError};
 pub use types::{
@@ -831,5 +831,35 @@ mod tests {
             unpaired_count <= 128,
             "expected <= 128 unpaired, got {unpaired_count}"
         );
+    }
+
+    #[test]
+    fn resync_required_event_triggers_authoritative_snapshot_refresh() {
+        let mut core = BluetoothCore::new(MockTransport::new(), AgentConfig::default());
+        core.init(1000).unwrap();
+
+        let mut new_dev = PropertyMap::new();
+        new_dev.insert(
+            "Adapter".into(),
+            DbusVal::ObjectPath("/org/bluez/hci0".into()),
+        );
+        new_dev.insert("Address".into(), DbusVal::Str("11:22:33:44:55:99".into()));
+        new_dev.insert("Alias".into(), DbusVal::Str("Resynced Earbuds".into()));
+        new_dev.insert("Paired".into(), DbusVal::Bool(true));
+        new_dev.insert("Connected".into(), DbusVal::Bool(true));
+        let mut ifaces = InterfaceMap::new();
+        ifaces.insert("org.bluez.Device1".into(), new_dev);
+        core.transport_mut()
+            .objects
+            .insert("/org/bluez/hci0/dev_11_22_33_44_55_99".into(), ifaces);
+        core.transport_mut()
+            .pending_events
+            .push_back(BusEvent::ResyncRequired);
+
+        let snap = core.poll_and_process(0, 1100).unwrap();
+        assert!(snap
+            .devices
+            .iter()
+            .any(|d| d.path == "/org/bluez/hci0/dev_11_22_33_44_55_99" && d.connected));
     }
 }
