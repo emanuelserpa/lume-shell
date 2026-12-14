@@ -77,6 +77,8 @@ class TestDetectCurrentWallpaper(unittest.TestCase):
                  patch.object(command_utils.shutil, "which", return_value="/usr/bin/awww"), \
                  patch.object(command_utils, "run_command") as rc_none:
                 self.assertEqual(detect_current_wallpaper(cache_file, state_file), str(saved_img))
+                state_file.write_text("[]", encoding="utf-8")
+                self.assertEqual(detect_current_wallpaper(cache_file, state_file), str(cache_file))
                 state_file.write_text("{broken", encoding="utf-8")
                 self.assertEqual(detect_current_wallpaper(cache_file, state_file), str(cache_file))
             rc_none.assert_not_called()

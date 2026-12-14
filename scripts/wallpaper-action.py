@@ -173,7 +173,7 @@ def cmd_folder():
         return result(False, "folder", "zenity não encontrado")
     rc, stdout, _ = run_command(
         ["zenity", "--file-selection", "--directory", "--title=Selecionar pasta de wallpapers"],
-        timeout=60,
+        timeout=None,
     )
     folder = Path(stdout).expanduser().resolve() if rc == 0 and stdout else None
     if not folder or not folder.is_dir():

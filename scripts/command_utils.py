@@ -79,9 +79,11 @@ def detect_current_wallpaper(
     if cache_file is not None and cache_file.is_file():
         if state_file is not None and state_file.is_file():
             try:
-                saved = json.loads(state_file.read_text(encoding="utf-8")).get("wallpaper")
-                if saved and Path(saved).is_file():
-                    return saved
+                data = json.loads(state_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    saved = data.get("wallpaper")
+                    if isinstance(saved, str) and saved and Path(saved).is_file():
+                        return saved
             except (OSError, ValueError, TypeError):
                 pass
         return str(cache_file)
