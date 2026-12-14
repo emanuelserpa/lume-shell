@@ -48,20 +48,45 @@ class TestBarSettingsRust(unittest.TestCase):
 
     def test_layout_hidden_clock_and_glass_and_migrate_paths_round_trip(self):
         run_session_json("bar-settings", "set", "omarchy", env=self.env)
+        # Legacy flat layout migrates to nested islands preserving module order and defaults.
         rc, res, _ = run_session_json(
             "bar-settings",
             "set-layout",
             json.dumps({
                 "left": ["clock", "start"],
-                "center": ["workspaces"],
+                "center": ["media", "workspaces"],
                 "right": ["audio", "battery"],
                 "hidden": ["weather", "printer"],
             }),
             env=self.env,
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(res["layout"]["left"][:2], ["clock", "start"])
+        self.assertEqual(res["layout"]["left"], [["clock", "start"]])
+        self.assertEqual(res["layout"]["center"], [["media"], ["workspaces"]])
         self.assertIn("weather", res["layout"]["hidden"])
+
+        # Nested multi-island layout + configurable spacing round-trip.
+        rc_n, res_n, _ = run_session_json(
+            "bar-settings",
+            "set-layout",
+            json.dumps({
+                "left": [["start"], ["workspaces"], []],
+                "center": [["weather", "clock"]],
+                "right": [["network", "bluetooth"], ["battery", "audio"], ["notifications"]],
+                "hidden": [],
+            }),
+            env=self.env,
+        )
+        self.assertEqual(rc_n, 0)
+        self.assertEqual(res_n["layout"]["left"], [["start"], ["workspaces"], []])
+        self.assertEqual(res_n["layout"]["right"][:2], [["network", "bluetooth"], ["battery", "audio"]])
+
+        rc_sp, res_sp, _ = run_session_json("bar-settings", "set-island-spacing", "12", env=self.env)
+        self.assertEqual(rc_sp, 0)
+        self.assertEqual(res_sp["islandSpacing"], 12)
+        rc_sp_bad, bad_sp, _ = run_session_json("bar-settings", "set-island-spacing", "abc", env=self.env)
+        self.assertEqual(rc_sp_bad, 1)
+        self.assertFalse(bad_sp["ok"])
 
         rc_c, res_c, _ = run_session_json(
             "bar-settings",
@@ -77,6 +102,8 @@ class TestBarSettingsRust(unittest.TestCase):
         rc_rl, res_rl, _ = run_session_json("bar-settings", "reset-layout", env=self.env)
         self.assertEqual(rc_rl, 0)
         self.assertEqual(res_rl["surface"], "omarchy")
+        self.assertEqual(res_rl["islandSpacing"], 6)
+        self.assertEqual(res_rl["layout"]["left"], [["start", "workspaces"]])
         self.assertEqual(res_rl["layout"]["hidden"], [])
 
         rc_rc, res_rc, _ = run_session_json("bar-settings", "reset-clock", env=self.env)

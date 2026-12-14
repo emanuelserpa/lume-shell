@@ -150,7 +150,10 @@ pub fn migrate_paths_cli() -> (String, i32) {
 // -----------------------------------------------------------------------------
 
 const BAR_MODES: &[&str] = &["islands", "continuous", "omarchy", "transparent", "flat"];
-const BAR_BUCKETS: &[&str] = &["left", "center", "right", "hidden"];
+const BAR_ZONES: &[&str] = &["left", "center", "right"];
+const DEFAULT_ISLAND_SPACING: i64 = 6;
+const MIN_ISLAND_SPACING: i64 = 0;
+const MAX_ISLAND_SPACING: i64 = 24;
 const BAR_MODULES: &[(&str, &str)] = &[
     ("start", "left"),
     ("workspaces", "left"),
@@ -170,16 +173,44 @@ const BAR_MODULES: &[(&str, &str)] = &[
 ];
 const DATE_FORMATS: &[&str] = &["dd/MM", "ddd dd/MM", "dd MMM", "ddd, dd MMM"];
 
+fn is_standalone_default(mod_id: &str) -> bool {
+    matches!(mod_id, "media" | "status")
+}
+
+fn group_flat_zone_modules(mods: &[String]) -> Vec<Vec<String>> {
+    let mut islands: Vec<Vec<String>> = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    for id in mods {
+        if is_standalone_default(id) {
+            if !current.is_empty() {
+                islands.push(std::mem::take(&mut current));
+            }
+            islands.push(vec![id.clone()]);
+        } else {
+            current.push(id.clone());
+        }
+    }
+    if !current.is_empty() {
+        islands.push(current);
+    }
+    islands
+}
+
 fn default_bar_layout() -> Value {
     let mut map = Map::new();
-    for bucket in BAR_BUCKETS {
-        let items: Vec<Value> = BAR_MODULES
+    for zone in BAR_ZONES {
+        let flat: Vec<String> = BAR_MODULES
             .iter()
-            .filter(|(_, zone)| zone == bucket)
-            .map(|(m, _)| Value::String((*m).to_string()))
+            .filter(|(_, def_zone)| def_zone == zone)
+            .map(|(m, _)| (*m).to_string())
             .collect();
-        map.insert((*bucket).to_string(), Value::Array(items));
+        let islands = group_flat_zone_modules(&flat)
+            .into_iter()
+            .map(|island| Value::Array(island.into_iter().map(Value::String).collect()))
+            .collect();
+        map.insert((*zone).to_string(), Value::Array(islands));
     }
+    map.insert("hidden".to_string(), Value::Array(Vec::new()));
     Value::Object(map)
 }
 
@@ -193,51 +224,117 @@ fn default_bar_clock() -> Value {
     })
 }
 
+fn normalize_module_id(item: &Value) -> Option<String> {
+    let mod_id = match item {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    BAR_MODULES
+        .iter()
+        .any(|(m, _)| *m == mod_id)
+        .then_some(mod_id)
+}
+
 fn normalize_bar_layout(raw: Option<&Value>) -> Value {
     let Some(obj) = raw.and_then(Value::as_object) else {
         return default_bar_layout();
     };
     let mut seen: HashSet<String> = HashSet::new();
-    let mut buckets: BTreeMap<&str, Vec<String>> =
-        BAR_BUCKETS.iter().map(|b| (*b, Vec::new())).collect();
+    let mut zones: BTreeMap<&str, Vec<Vec<String>>> =
+        BAR_ZONES.iter().map(|z| (*z, Vec::new())).collect();
+    let mut hidden: Vec<String> = Vec::new();
 
-    for bucket in BAR_BUCKETS {
-        let Some(arr) = obj.get(*bucket).and_then(Value::as_array) else {
+    for zone in BAR_ZONES {
+        let Some(arr) = obj.get(*zone).and_then(Value::as_array) else {
             continue;
         };
+        if arr.iter().any(Value::is_array) {
+            for entry in arr {
+                let Some(island_arr) = entry.as_array() else {
+                    continue;
+                };
+                let mut island = Vec::new();
+                for item in island_arr {
+                    if let Some(mod_id) = normalize_module_id(item) {
+                        if seen.insert(mod_id.clone()) {
+                            island.push(mod_id);
+                        }
+                    }
+                }
+                if let Some(list) = zones.get_mut(*zone) {
+                    list.push(island);
+                }
+            }
+        } else {
+            let mut flat = Vec::new();
+            for item in arr {
+                if let Some(mod_id) = normalize_module_id(item) {
+                    if seen.insert(mod_id.clone()) {
+                        flat.push(mod_id);
+                    }
+                }
+            }
+            if let Some(list) = zones.get_mut(*zone) {
+                *list = group_flat_zone_modules(&flat);
+            }
+        }
+    }
+
+    if let Some(arr) = obj.get("hidden").and_then(Value::as_array) {
         for item in arr {
-            let mod_id = match item {
-                Value::String(s) => s.clone(),
-                Value::Null => String::new(),
-                other => other.to_string(),
-            };
-            if BAR_MODULES.iter().any(|(m, _)| *m == mod_id) && seen.insert(mod_id.clone()) {
-                if let Some(list) = buckets.get_mut(*bucket) {
-                    list.push(mod_id);
+            if let Some(mod_id) = normalize_module_id(item) {
+                if seen.insert(mod_id.clone()) {
+                    hidden.push(mod_id);
                 }
             }
         }
     }
+
     for (mod_id, def_zone) in BAR_MODULES {
-        if !seen.contains(*mod_id) {
-            seen.insert((*mod_id).to_string());
-            if let Some(list) = buckets.get_mut(*def_zone) {
-                list.push((*mod_id).to_string());
+        if seen.contains(*mod_id) {
+            continue;
+        }
+        seen.insert((*mod_id).to_string());
+        if let Some(zone_islands) = zones.get_mut(*def_zone) {
+            let last_standalone_only = zone_islands
+                .last()
+                .is_some_and(|last| !last.is_empty() && last.iter().all(|id| is_standalone_default(id)));
+            if is_standalone_default(mod_id) || zone_islands.is_empty() || last_standalone_only {
+                zone_islands.push(vec![(*mod_id).to_string()]);
+            } else if let Some(last) = zone_islands.last_mut() {
+                last.push((*mod_id).to_string());
             }
         }
     }
 
     let mut out = Map::new();
-    for bucket in BAR_BUCKETS {
-        let arr = buckets
-            .remove(bucket)
+    for zone in BAR_ZONES {
+        let arr = zones
+            .remove(zone)
             .unwrap_or_default()
             .into_iter()
-            .map(Value::String)
+            .map(|island| Value::Array(island.into_iter().map(Value::String).collect()))
             .collect();
-        out.insert(bucket.to_string(), Value::Array(arr));
+        out.insert((*zone).to_string(), Value::Array(arr));
     }
+    out.insert(
+        "hidden".to_string(),
+        Value::Array(hidden.into_iter().map(Value::String).collect()),
+    );
     Value::Object(out)
+}
+
+fn normalize_island_spacing(raw: Option<&Value>) -> i64 {
+    let parsed = match raw {
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .or_else(|| n.as_f64().filter(|f| f.is_finite()).map(|f| f.round() as i64)),
+        _ => None,
+    };
+    parsed
+        .unwrap_or(DEFAULT_ISLAND_SPACING)
+        .clamp(MIN_ISLAND_SPACING, MAX_ISLAND_SPACING)
 }
 
 fn normalize_bar_clock(raw: Option<&Value>) -> Value {
@@ -291,6 +388,7 @@ fn write_bar_payload(
     surface: &str,
     layout: Option<Value>,
     clock: Option<Value>,
+    island_spacing: i64,
 ) -> Result<(), String> {
     let mut payload = Map::new();
     payload.insert("version".to_string(), json!(VERSION));
@@ -305,6 +403,12 @@ fn write_bar_payload(
             payload.insert("clock".to_string(), c);
         }
     }
+    if island_spacing != DEFAULT_ISLAND_SPACING {
+        payload.insert(
+            "islandSpacing".to_string(),
+            json!(island_spacing.clamp(MIN_ISLAND_SPACING, MAX_ISLAND_SPACING)),
+        );
+    }
     let text = format!("{}\n", Value::Object(payload));
     paths::write_atomic_private(file, text.as_bytes()).map_err(|e| e.to_string())
 }
@@ -316,6 +420,10 @@ fn bar_state_payload(file: &Path, ok: bool, error: Option<&str>) -> Value {
     map.insert("version".to_string(), json!(VERSION));
     map.insert("surface".to_string(), json!(bar_surface_from(&raw)));
     map.insert("layout".to_string(), normalize_bar_layout(raw.get("layout")));
+    map.insert(
+        "islandSpacing".to_string(),
+        json!(normalize_island_spacing(raw.get("islandSpacing"))),
+    );
     map.insert("clock".to_string(), normalize_bar_clock(raw.get("clock")));
     if let Some(err) = error {
         map.insert("error".to_string(), json!(err));
@@ -343,7 +451,8 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             let raw = read_bar_raw(file);
             let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
             let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
-            match write_bar_payload(file, mode, existing_layout, existing_clock) {
+            let existing_spacing = normalize_island_spacing(raw.get("islandSpacing"));
+            match write_bar_payload(file, mode, existing_layout, existing_clock, existing_spacing) {
                 Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
                 Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
             }
@@ -365,8 +474,28 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             let raw = read_bar_raw(file);
             let mode = bar_surface_from(&raw);
             let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
+            let existing_spacing = normalize_island_spacing(raw.get("islandSpacing"));
             let normalized = normalize_bar_layout(Some(&val));
-            match write_bar_payload(file, &mode, Some(normalized), existing_clock) {
+            match write_bar_payload(file, &mode, Some(normalized), existing_clock, existing_spacing) {
+                Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
+                Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
+            }
+        }
+        "set-island-spacing" if args.len() == 2 => {
+            let parsed = args[1].trim().parse::<i64>();
+            let Ok(spacing) = parsed else {
+                return (
+                    bar_state_payload(file, false, Some("espaçamento deve ser um número inteiro"))
+                        .to_string(),
+                    1,
+                );
+            };
+            let raw = read_bar_raw(file);
+            let mode = bar_surface_from(&raw);
+            let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
+            let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
+            let clamped = spacing.clamp(MIN_ISLAND_SPACING, MAX_ISLAND_SPACING);
+            match write_bar_payload(file, &mode, existing_layout, existing_clock, clamped) {
                 Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
                 Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
             }
@@ -375,7 +504,7 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             let raw = read_bar_raw(file);
             let mode = bar_surface_from(&raw);
             let existing_clock = raw.get("clock").map(|c| normalize_bar_clock(Some(c)));
-            match write_bar_payload(file, &mode, None, existing_clock) {
+            match write_bar_payload(file, &mode, None, existing_clock, DEFAULT_ISLAND_SPACING) {
                 Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
                 Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
             }
@@ -397,8 +526,9 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             let raw = read_bar_raw(file);
             let mode = bar_surface_from(&raw);
             let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
+            let existing_spacing = normalize_island_spacing(raw.get("islandSpacing"));
             let normalized = normalize_bar_clock(Some(&val));
-            match write_bar_payload(file, &mode, existing_layout, Some(normalized)) {
+            match write_bar_payload(file, &mode, existing_layout, Some(normalized), existing_spacing) {
                 Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
                 Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
             }
@@ -407,7 +537,8 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             let raw = read_bar_raw(file);
             let mode = bar_surface_from(&raw);
             let existing_layout = raw.get("layout").map(|l| normalize_bar_layout(Some(l)));
-            match write_bar_payload(file, &mode, existing_layout, None) {
+            let existing_spacing = normalize_island_spacing(raw.get("islandSpacing"));
+            match write_bar_payload(file, &mode, existing_layout, None, existing_spacing) {
                 Ok(()) => (bar_state_payload(file, true, None).to_string(), 0),
                 Err(e) => (bar_state_payload(file, false, Some(&e)).to_string(), 1),
             }
@@ -416,7 +547,7 @@ pub fn bar_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             json!({
                 "ok": false,
                 "version": VERSION,
-                "error": "Uso: bar-settings [get|set <modo>|set-layout <json>|reset-layout|set-clock <json>|reset-clock]",
+                "error": "Uso: bar-settings [get|set <modo>|set-layout <json>|set-island-spacing <int>|reset-layout|set-clock <json>|reset-clock]",
             })
             .to_string(),
             2,
@@ -741,6 +872,8 @@ mod tests {
         assert_eq!(rc, 0);
         let v: Value = serde_json::from_str(&out_def).unwrap();
         assert_eq!(v["surface"], "islands");
+        assert_eq!(v["islandSpacing"], 6);
+        assert_eq!(v["layout"]["left"], json!([["start", "workspaces"]]));
         assert_eq!(v["clock"]["dateFormat"], "dd/MM");
 
         let (_, rc_bad) = bar_settings_at(&file, &["set".to_string(), "free".to_string()]);
@@ -749,6 +882,45 @@ mod tests {
         let (out_set, rc_ok) = bar_settings_at(&file, &["set".to_string(), "transparent".to_string()]);
         assert_eq!(rc_ok, 0);
         assert_eq!(serde_json::from_str::<Value>(&out_set).unwrap()["surface"], "transparent");
+
+        // Legacy flat layout migrates preserving standalone media/status islands and order.
+        let (out_mig, rc_mig) = bar_settings_at(
+            &file,
+            &[
+                "set-layout".to_string(),
+                r#"{"left":["clock","start"],"center":["media","workspaces"],"right":["audio","battery"],"hidden":["weather"]}"#.to_string(),
+            ],
+        );
+        assert_eq!(rc_mig, 0);
+        let mig_v: Value = serde_json::from_str(&out_mig).unwrap();
+        assert_eq!(mig_v["layout"]["left"], json!([["clock", "start"]]));
+        assert_eq!(mig_v["layout"]["center"], json!([["media"], ["workspaces"]]));
+        assert_eq!(mig_v["layout"]["hidden"], json!(["weather"]));
+
+        // Explicit nested multi-island layout + empty island + clamped spacing round-trip.
+        let (out_nested, rc_nested) = bar_settings_at(
+            &file,
+            &[
+                "set-layout".to_string(),
+                r#"{"left":[["start"],["workspaces"],[]],"center":[["weather","clock"]],"right":[["network","bluetooth"],["battery","audio"]],"hidden":[]}"#.to_string(),
+            ],
+        );
+        assert_eq!(rc_nested, 0);
+        let nest_v: Value = serde_json::from_str(&out_nested).unwrap();
+        assert_eq!(nest_v["layout"]["left"], json!([["start"], ["workspaces"], []]));
+
+        let (out_sp, rc_sp) = bar_settings_at(
+            &file,
+            &["set-island-spacing".to_string(), "99".to_string()],
+        );
+        assert_eq!(rc_sp, 0);
+        assert_eq!(serde_json::from_str::<Value>(&out_sp).unwrap()["islandSpacing"], 24);
+
+        let (out_reset, rc_reset) = bar_settings_at(&file, &["reset-layout".to_string()]);
+        assert_eq!(rc_reset, 0);
+        let rst_l: Value = serde_json::from_str(&out_reset).unwrap();
+        assert_eq!(rst_l["islandSpacing"], 6);
+        assert_eq!(rst_l["layout"]["left"], json!([["start", "workspaces"]]));
 
         let (out_clk, rc_clk) = bar_settings_at(
             &file,

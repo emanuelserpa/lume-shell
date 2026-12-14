@@ -2374,6 +2374,7 @@ Item {
                     id: barLayoutSection
                     width: parent.width
                     themeColors: root.themeColors
+                    barState: BarPreferenceState
                     kbZone: root.kbZone
                     onZoneSelected: function(zone) { root.kbZone = zone }
                 }

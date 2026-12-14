@@ -1,0 +1,3 @@
+module BarPreferenceStateUnderTest
+singleton BarPreferenceState 1.0 BarPreferenceState.qml
+SettingsBinding 1.0 SettingsBinding.qml

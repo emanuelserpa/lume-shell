@@ -170,8 +170,8 @@ if [ -n "$SCOPE" ]; then
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
-            qml_tests=(tst_bar_layout.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml tst_settings_binding.qml)
-            qml_files=(bar/Bar.qml bar/Workspaces.qml services/SettingsBinding.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_settings_binding.qml)
+            qml_tests=(tst_bar_layout.qml tst_bar_layout_section.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml tst_settings_binding.qml)
+            qml_files=(bar/Bar.qml bar/BarZoneCluster.qml bar/Workspaces.qml launcher/BarLayoutSection.qml services/SettingsBinding.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_bar_layout_section.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_settings_binding.qml)
             ;;
     esac
 

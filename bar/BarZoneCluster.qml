@@ -12,14 +12,15 @@ Row {
     required property var screen
     required property var panelWindow
     required property var launcherController
-    required property var moduleIds
+    required property var islands
     property string zoneId: "left"
+    property int islandSpacing: BarPreferenceState.islandSpacing
 
     readonly property bool hasVisibleModules: implicitWidth > 0
     readonly property int zoneSpacing: zoneId === "left" ? root.theme.barIslandSpacing
                                      : zoneId === "center" ? root.theme.spacingTokens.smPlus
                                      : root.theme.spacingTokens.xsPlus
-    readonly property var segments: BarLayout.zoneSegments(root.moduleIds)
+    readonly property var segments: BarLayout.zoneSegments(root.islands)
 
     height: root.theme.barIslandHeight
     spacing: 0
@@ -181,7 +182,7 @@ Row {
             Item {
                 visible: segmentSlot.hasContent && segmentSlot.hasPreviousSegmentContent
                 width: root.theme.barStyleSpec.usesIslands
-                    ? root.theme.spacingTokens.sm
+                    ? root.islandSpacing
                     : root.zoneSpacing
                 height: 1
             }
