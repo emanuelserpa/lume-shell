@@ -117,4 +117,20 @@ TestCase {
         mouseClick(save, save.width / 2, save.height / 2)
         compare(wallpaperStateFixture.saveCalls, 1)
     }
+
+    function test_programmaticKeywordSyncAndScrollHelpers() {
+        const search = findChild(panel, "online-keyword-search")
+        verify(search !== null)
+        requestedKeyword = ""
+        panel.setKeywordText("nebula")
+        compare(search.text, "nebula")
+        wait(550)
+        compare(requestedKeyword, "")
+
+        panel.focusKeywordSearch()
+        verify(search.focus || panel.keywordInputFocused)
+
+        panel.ensureTileVisible(0)
+        panel.resetScroll()
+    }
 }

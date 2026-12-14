@@ -8,10 +8,21 @@ TextInput {
     property color placeholderColor: theme.surfaceVariantForeground
     property bool placeholderWhileFocused: true
     property int debounceInterval: 0
+    property bool _suppressQuerySignal: false
 
     signal queryChanged(string query)
 
+    function setTextSilently(value) {
+        root._suppressQuerySignal = true
+        debounce.stop()
+        root.text = String(value ?? "")
+        debounce.stop()
+        root._suppressQuerySignal = false
+    }
+
     onTextChanged: {
+        if (root._suppressQuerySignal)
+            return
         if (root.debounceInterval > 0)
             debounce.restart()
         else

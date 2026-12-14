@@ -39,7 +39,6 @@ Item {
     property string catalogCategoryFilter: "all"
     property string pendingRemoveThemeId: ""
     property bool glassExpanded: false
-    property bool syncingKeywordText: false
     property string pendingColorListPath: ""
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
@@ -541,7 +540,7 @@ Item {
             next = sections[((cur < 0 ? 0 : cur) + step + sections.length) % sections.length]
         }
         root.studioSection = next
-        if (onlineKeywordInput.activeFocus)
+        if (onlinePanel.keywordInputFocused)
             root.onlineKeywordFocusReleased()
         if (workspaceSection.iconInputFocused)
             root.onlineKeywordFocusReleased()
@@ -611,10 +610,9 @@ Item {
         }
         if (root.kbZone === "onlineSearch") {
             Qt.callLater(function() {
-                onlineKeywordInput.forceActiveFocus()
-                onlineKeywordInput.selectAll()
+                onlinePanel.focusKeywordSearch()
             })
-        } else if (onlineKeywordInput.activeFocus) {
+        } else if (onlinePanel.keywordInputFocused) {
             root.onlineKeywordFocusReleased()
         }
         if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
@@ -685,9 +683,7 @@ Item {
         // searches Wallhaven when in Online mode, or filters themes otherwise.
         const query = rawFilter.replace(/^:\w*\s*/, "").trim()
         if (root.studioSection === "wallpaper" && root.galleryTab === "online" && WallpaperState.onlineSource === "wallhaven") {
-            root.syncingKeywordText = true
-            onlineKeywordInput.text = query
-            root.syncingKeywordText = false
+            onlinePanel.setKeywordText(query)
             onlineSearchDebounce.restart()
             return
         }
@@ -751,7 +747,7 @@ Item {
         root.galleryTab = tab === "online" ? "online" : "local"
         root.studioSection = "wallpaper"
         root.kbZone = "gallery"
-        if (onlineKeywordInput.activeFocus)
+        if (onlinePanel.keywordInputFocused)
             root.onlineKeywordFocusReleased()
         if (root.galleryTab === "online") {
             const items = WallpaperState.onlineItems ?? []
@@ -806,7 +802,7 @@ Item {
 
     function selectOnlineFilter(source, query, page) {
         root.onlineIndex = 0
-        onlineFlick.contentY = 0
+        onlinePanel.resetScroll()
         WallpaperState.fetchOnline(source, query, page)
     }
 
@@ -818,15 +814,7 @@ Item {
     }
 
     function onlineEnsureVisible() {
-        const items = WallpaperState.onlineItems ?? []
-        if (root.onlineIndex < 0 || root.onlineIndex >= items.length)
-            return
-        const rowH = 112 + root.themeColors.spacingTokens.sm
-        const y = Math.floor(root.onlineIndex / 3) * rowH
-        if (y < onlineFlick.contentY)
-            onlineFlick.contentY = y
-        else if (y + rowH > onlineFlick.contentY + onlineFlick.height)
-            onlineFlick.contentY = Math.min(y + rowH - onlineFlick.height, Math.max(0, onlineFlick.contentHeight - onlineFlick.height))
+        onlinePanel.ensureTileVisible(root.onlineIndex)
     }
 
     function wpMove(d) {
@@ -1417,6 +1405,7 @@ Item {
                     }
 
                 WallpaperOnlinePanel {
+                    id: onlinePanel
                     anchors.fill: parent
                     themeColors: root.themeColors
                     wallpaperState: WallpaperState
