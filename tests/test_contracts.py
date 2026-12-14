@@ -409,6 +409,15 @@ class TestContracts(unittest.TestCase):
             pr_action_mod.out(False, "probe")
         self.assertEqual(json.loads(buf.getvalue())["version"], 1)
 
+        timeout_buf = io.StringIO()
+        with patch.object(pr_action_mod.shutil, "which", return_value="/usr/bin/cancel"), \
+             patch.object(pr_action_mod, "run_command", return_value=(124, "", "Tempo esgotado ao cancelar trabalho de impressão.")) as pr_rc, \
+             contextlib.redirect_stdout(timeout_buf):
+            exit_code = pr_action_mod.main(["cancel", "42"])
+        self.assertEqual(exit_code, 124)
+        self.assertEqual(pr_rc.call_args.kwargs.get("timeout"), 10)
+        self.assertFalse(json.loads(timeout_buf.getvalue())["ok"])
+
     def test_qml_process_imports_and_qtobject_children(self):
         import pathlib
         import re

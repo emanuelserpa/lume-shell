@@ -2,11 +2,17 @@
 """Return normalized system details for the Spotlight system-info popup."""
 
 import json
+from pathlib import Path
 import shutil
-import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from command_utils import run_command
 
 VERSION = 1
 STRUCTURE = (
@@ -142,18 +148,15 @@ def get_status(binary=None):
         }
 
     try:
-        completed = subprocess.run(
+        rc, stdout, stderr = run_command(
             [fastfetch, "--config", "none", "--structure", STRUCTURE, "--format", "json"],
-            capture_output=True,
-            text=True,
             timeout=8,
-            check=False,
+            timeout_message="Tempo esgotado ao consultar Fastfetch",
         )
-        if completed.returncode != 0:
-            message = completed.stderr.strip() or "Falha ao consultar Fastfetch"
-            raise ValueError(message)
-        data = parse_fastfetch(json.loads(completed.stdout))
-    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError) as error:
+        if rc != 0:
+            raise ValueError(stderr or "Falha ao consultar Fastfetch")
+        data = parse_fastfetch(json.loads(stdout))
+    except (json.JSONDecodeError, ValueError) as error:
         return {"ok": False, "version": VERSION, "data": {}, "error": str(error)}
 
     return {"ok": True, "version": VERSION, "data": data, "error": None}

@@ -22,6 +22,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from command_utils import detect_current_wallpaper as _detect_current_wallpaper_impl, run_command
 from lume_paths import cache_dir, cache_home, migrate_dir, migrate_file, state_dir
 
 STATE_DIR = state_dir()
@@ -48,41 +49,9 @@ def result(ok: bool, action: str, error: str | None = None, **kwargs):
 
 
 def detect_current_wallpaper_path() -> str | None:
-    if shutil.which("awww"):
-        try:
-            res = subprocess.run(["awww", "query"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0:
-                for line in res.stdout.splitlines():
-                    if "image:" in line:
-                        p = line.split("image:")[-1].strip()
-                        if Path(p).is_file():
-                            return p
-        except Exception:
-            pass
-
-    if shutil.which("swww"):
-        try:
-            res = subprocess.run(["swww", "query"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0:
-                for line in res.stdout.splitlines():
-                    if "image:" in line:
-                        p = line.split("image:")[-1].strip()
-                        if Path(p).is_file():
-                            return p
-        except Exception:
-            pass
-
     if CURRENT_WALLPAPER.is_file():
         migrate_file(WALLPAPER_STATE)
-        try:
-            saved = json.loads(WALLPAPER_STATE.read_text()).get("wallpaper")
-            if saved and Path(saved).is_file():
-                return saved
-        except (OSError, ValueError, TypeError):
-            pass
-        return str(CURRENT_WALLPAPER)
-
-    return None
+    return _detect_current_wallpaper_impl(CURRENT_WALLPAPER, WALLPAPER_STATE)
 
 
 def apply_wallpaper(image_path: Path | str) -> tuple[bool, str | None]:
@@ -202,10 +171,11 @@ def cmd_random():
 def cmd_folder():
     if not shutil.which("zenity"):
         return result(False, "folder", "zenity não encontrado")
-    res = subprocess.run(["zenity", "--file-selection", "--directory",
-                          "--title=Selecionar pasta de wallpapers"],
-                         capture_output=True, text=True)
-    folder = Path(res.stdout.strip()).expanduser().resolve() if res.returncode == 0 else None
+    rc, stdout, _ = run_command(
+        ["zenity", "--file-selection", "--directory", "--title=Selecionar pasta de wallpapers"],
+        timeout=60,
+    )
+    folder = Path(stdout).expanduser().resolve() if rc == 0 and stdout else None
     if not folder or not folder.is_dir():
         return result(False, "folder", "Seleção cancelada")
     try:

@@ -93,6 +93,17 @@ class TestNightLightManager(unittest.TestCase):
         backend = nm.detect_backend()
         self.assertIn(backend, ["hyprsunset", "wlsunset", "none"])
 
+    def test_stop_daemons_uses_bounded_pkill_timeout(self):
+        from unittest.mock import patch
+
+        with patch.object(nm, "run_command", return_value=(0, "", "")) as rc, \
+             patch.object(nm.time, "sleep"):
+            nm.stop_daemons(reset_identity=False)
+
+        self.assertEqual(len(rc.call_args_list), 2)
+        for call in rc.call_args_list:
+            self.assertEqual(call.kwargs.get("timeout"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
