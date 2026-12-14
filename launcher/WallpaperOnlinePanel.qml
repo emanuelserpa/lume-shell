@@ -14,7 +14,7 @@ Item {
     property int selectedIndex: 0
     property string kbZone: "gallery"
     property var onlinePresets: []
-    property bool syncingKeywordText: false
+    readonly property bool keywordInputFocused: onlineKeywordInput.activeFocus
 
     signal selectedIndexRequested(int index)
     signal keyboardZoneRequested(string zone)
@@ -22,6 +22,34 @@ Item {
     signal keywordFocusReleased()
     signal filterRequested(string source, string query, int page)
     signal keywordRequested(string query)
+
+    function focusKeywordSearch() {
+        onlineKeywordInput.forceActiveFocus()
+        onlineKeywordInput.selectAll()
+    }
+
+    function setKeywordText(value) {
+        onlineKeywordInput.setTextSilently(value)
+    }
+
+    function resetScroll() {
+        onlineFlick.contentY = 0
+    }
+
+    function ensureTileVisible(index) {
+        const items = root.wallpaperState.onlineItems ?? []
+        if (index < 0 || index >= items.length)
+            return
+        const rowH = 112 + root.themeColors.spacingTokens.xs
+        const y = Math.floor(index / 3) * rowH
+        if (y < onlineFlick.contentY)
+            onlineFlick.contentY = y
+        else if (y + rowH > onlineFlick.contentY + onlineFlick.height)
+            onlineFlick.contentY = Math.min(
+                y + rowH - onlineFlick.height,
+                Math.max(0, onlineFlick.contentHeight - onlineFlick.height)
+            )
+    }
 
                 Column {
                     visible: root.galleryTab === "online"
@@ -125,9 +153,7 @@ Item {
                                     HoverHandler { id: onlineTagHov; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
                                         onTapped: {
-                                            root.syncingKeywordText = true
-                                            onlineKeywordInput.text = ""
-                                            root.syncingKeywordText = false
+                                            onlineKeywordInput.setTextSilently("")
                                             root.filterRequested("wallhaven", onlineTagBtn.modelData.id, 1)
                                         }
                                     }
@@ -179,8 +205,6 @@ Item {
                                     clip: true
 
                                     onQueryChanged: function(q) {
-                                        if (root.syncingKeywordText)
-                                            return
                                         if (root.galleryTab === "online"
                                                 && root.wallpaperState.onlineSource === "wallhaven") {
                                             root.keywordRequested(q)
@@ -239,9 +263,7 @@ Item {
                                     HoverHandler { id: clearKwHov; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
                                         onTapped: {
-                                            root.syncingKeywordText = true
-                                            onlineKeywordInput.text = ""
-                                            root.syncingKeywordText = false
+                                            onlineKeywordInput.setTextSilently("")
                                             root.filterRequested("wallhaven", "", 1)
                                         }
                                     }
@@ -424,7 +446,7 @@ Item {
                                      ? "Salvando wallpaper na sua pasta..."
                                      : "Baixando e aplicando wallpaper...")
                                   : ("Buscando no " + (root.wallpaperState.onlineSource === "bing" ? "Bing" : "Wallhaven") + "...")
-                            color: root.themeColors.offWhite
+                            color: root.themeColors.offWhite ?? root.themeColors.textMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
                         }
