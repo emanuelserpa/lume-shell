@@ -14,6 +14,7 @@ pub enum DbusVal {
     I64(i64),
     U64(u64),
     F64(f64),
+    Bytes(Vec<u8>),
     Array(Vec<DbusVal>),
     Dict(BTreeMap<String, DbusVal>),
     Other,
@@ -60,6 +61,23 @@ impl DbusVal {
             Self::U16(v) => Some(*v as u32),
             Self::I32(v) if *v >= 0 => Some(*v as u32),
             Self::U64(v) => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    }
+
+    pub fn as_u64(&self) -> Option<u64> {
+        match self {
+            Self::U64(v) => Some(*v),
+            Self::U32(v) => Some(*v as u64),
+            Self::Byte(v) => Some(*v as u64),
+            Self::I64(v) if *v >= 0 => Some(*v as u64),
+            _ => None,
+        }
+    }
+
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Bytes(b) => Some(b.as_slice()),
             _ => None,
         }
     }
@@ -183,6 +201,7 @@ pub enum BusEvent {
     },
     AgentCancel,
     AgentRelease,
+    ResyncRequired,
 }
 
 #[derive(Clone, PartialEq, Eq)]

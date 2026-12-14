@@ -2,7 +2,7 @@ use crate::theme::{palette_path, read_theme, Theme};
 use eframe::egui;
 use lume_bluetooth_core::{
     AdapterInfo, AgentConfig, AgentPrompt, AgentReply, AuthRequestKind, BluetoothCore, CoreError,
-    CoreSnapshot, DeviceCategory, DeviceInfo, ErrorCode, LibdbusTransport,
+    CoreSnapshot, DeviceCategory, DeviceInfo, ErrorCode, ZbusTransport,
 };
 use std::io::{Read, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -398,9 +398,9 @@ fn connect_core(
     events: &std::sync::mpsc::Sender<Event>,
     repaint: &egui::Context,
     shutdown: &AtomicBool,
-) -> Option<BluetoothCore<LibdbusTransport>> {
+) -> Option<BluetoothCore<ZbusTransport>> {
     while !shutdown.load(Ordering::Acquire) {
-        match LibdbusTransport::connect() {
+        match ZbusTransport::connect() {
             Ok(transport) => {
                 let mut core = BluetoothCore::new(transport, AgentConfig::default());
                 core.register_client(CLIENT_ID);

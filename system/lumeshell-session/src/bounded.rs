@@ -1,3 +1,7 @@
+use libc::{
+    fcntl, kill, killpg, nfds_t, poll, pollfd, setpgid, F_GETFL, F_SETFL, O_NONBLOCK, POLLIN,
+    SIGKILL, SIGTERM,
+};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::raw::c_int;
@@ -8,28 +12,6 @@ use std::time::{Duration, Instant};
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const TERMINATE_GRACE: Duration = Duration::from_millis(250);
 const KILL_DRAIN: Duration = Duration::from_millis(250);
-
-const F_GETFL: c_int = 3;
-const F_SETFL: c_int = 4;
-const O_NONBLOCK: c_int = 0o4000;
-const POLLIN: i16 = 0x001;
-const SIGTERM: c_int = 15;
-const SIGKILL: c_int = 9;
-
-#[repr(C)]
-struct PollFd {
-    fd: c_int,
-    events: i16,
-    revents: i16,
-}
-
-extern "C" {
-    fn setpgid(pid: c_int, pgid: c_int) -> c_int;
-    fn killpg(pgrp: c_int, sig: c_int) -> c_int;
-    fn kill(pid: c_int, sig: c_int) -> c_int;
-    fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
-    fn poll(fds: *mut PollFd, nfds: usize, timeout: c_int) -> c_int;
-}
 
 fn set_nonblocking(fd: c_int) {
     unsafe {
@@ -206,9 +188,9 @@ fn capture_bounded(mut child: Child, timeout_ms: u64, use_process_group: bool) -
             break;
         }
 
-        let mut poll_fds: Vec<PollFd> = Vec::with_capacity(2);
+        let mut poll_fds: Vec<pollfd> = Vec::with_capacity(2);
         let stdout_idx = stdout_pipe.as_ref().map(|p| {
-            poll_fds.push(PollFd {
+            poll_fds.push(pollfd {
                 fd: p.as_raw_fd(),
                 events: POLLIN,
                 revents: 0,
@@ -216,7 +198,7 @@ fn capture_bounded(mut child: Child, timeout_ms: u64, use_process_group: bool) -
             poll_fds.len() - 1
         });
         let stderr_idx = stderr_pipe.as_ref().map(|p| {
-            poll_fds.push(PollFd {
+            poll_fds.push(pollfd {
                 fd: p.as_raw_fd(),
                 events: POLLIN,
                 revents: 0,
@@ -236,7 +218,7 @@ fn capture_bounded(mut child: Child, timeout_ms: u64, use_process_group: bool) -
         if !poll_fds.is_empty() {
             let wait_ms = wait_dur.as_millis().min(i32::MAX as u128) as c_int;
             unsafe {
-                poll(poll_fds.as_mut_ptr(), poll_fds.len(), wait_ms);
+                poll(poll_fds.as_mut_ptr(), poll_fds.len() as nfds_t, wait_ms);
             }
 
             if let Some(idx) = stdout_idx {

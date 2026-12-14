@@ -276,8 +276,8 @@ pub(crate) fn bluetooth_json_from_objects(objects: &BTreeMap<String, DbusVal>) -
 }
 
 pub fn bluetooth_status_json() -> String {
-    use lume_bluetooth_core::{AgentConfig, BluetoothCore, LibdbusTransport};
-    let transport = match LibdbusTransport::connect() {
+    use lume_bluetooth_core::{AgentConfig, BluetoothCore, ZbusTransport};
+    let transport = match ZbusTransport::connect() {
         Ok(transport) => transport,
         Err(err) => return bt_error_json(&err.message),
     };
