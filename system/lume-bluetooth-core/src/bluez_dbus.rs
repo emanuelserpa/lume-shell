@@ -24,6 +24,7 @@ const BLUEZ_OBJ_MGR_ROOT: &str = "/org/bluez";
 const MAX_PENDING_AGENT_CALLS: usize = 16;
 const MAX_INFLIGHT_DBUS_CALLS: usize = 16;
 const MAX_QUEUED_CONTROL: usize = 128;
+const MAX_BUS_CONTROL: usize = MAX_QUEUED_CONTROL - MAX_INFLIGHT_DBUS_CALLS - 1;
 const MAX_QUEUED_SIGNALS: usize = 256;
 
 fn is_authorized_bluez_sender(sender: &str, current_bluez_owner: Option<&str>) -> bool {
@@ -149,8 +150,17 @@ impl ControlItem {
 struct QueueState {
     control: VecDeque<ControlItem>,
     signals: VecDeque<zbus::Message>,
+    agent_path: Option<String>,
     resync_needed: bool,
     closed: bool,
+}
+
+#[derive(Debug)]
+enum PushBusOutcome {
+    Queued,
+    Ignored,
+    RejectAgent(zbus::Message),
+    Closed,
 }
 
 struct EventQueue {
@@ -164,6 +174,7 @@ impl EventQueue {
             state: Mutex::new(QueueState {
                 control: VecDeque::new(),
                 signals: VecDeque::new(),
+                agent_path: None,
                 resync_needed: false,
                 closed: false,
             }),
@@ -171,17 +182,52 @@ impl EventQueue {
         }
     }
 
+    fn set_agent_path(&self, path: Option<String>) {
+        self.state.lock().unwrap().agent_path = path;
+    }
+
     fn is_property_changed(msg: &zbus::Message) -> bool {
         let hdr = msg.header();
         hdr.message_type() == MsgType::Signal
             && hdr.interface().map(|i| i.as_str()) == Some("org.freedesktop.DBus.Properties")
             && hdr.member().map(|m| m.as_str()) == Some("PropertiesChanged")
+            && hdr.path().is_some_and(|p| !p.as_str().is_empty())
     }
 
-    fn push_bus(&self, msg: zbus::Message) -> bool {
+    fn is_relevant_bus_message(msg: &zbus::Message, agent_path: Option<&str>) -> bool {
+        let hdr = msg.header();
+        let iface = hdr.interface().map(|i| i.as_str());
+        let member = hdr.member().map(|m| m.as_str());
+        let path = hdr.path().map(|p| p.as_str()).unwrap_or("");
+
+        match hdr.message_type() {
+            MsgType::Signal => matches!(
+                (iface, member),
+                (
+                    Some("org.freedesktop.DBus.ObjectManager"),
+                    Some("InterfacesAdded" | "InterfacesRemoved")
+                ) | (
+                    Some("org.freedesktop.DBus.Properties"),
+                    Some("PropertiesChanged")
+                ) if !path.is_empty()
+            ) || matches!(
+                (iface, member),
+                (Some("org.freedesktop.DBus"), Some("NameOwnerChanged"))
+            ),
+            MsgType::MethodCall => {
+                path == LUME_AGENT_PATH || agent_path.is_some_and(|registered| path == registered)
+            }
+            _ => false,
+        }
+    }
+
+    fn push_bus(&self, msg: zbus::Message) -> PushBusOutcome {
         let mut guard = self.state.lock().unwrap();
         if guard.closed {
-            return false;
+            return PushBusOutcome::Closed;
+        }
+        if !Self::is_relevant_bus_message(&msg, guard.agent_path.as_deref()) {
+            return PushBusOutcome::Ignored;
         }
         if Self::is_property_changed(&msg) {
             while guard.signals.len() >= MAX_QUEUED_SIGNALS {
@@ -190,24 +236,50 @@ impl EventQueue {
             }
             guard.signals.push_back(msg);
         } else {
-            if guard.control.len() >= MAX_QUEUED_CONTROL {
+            // Reserve headroom above MAX_BUS_CONTROL for AsyncDone and Closed.
+            if guard.control.len() >= MAX_BUS_CONTROL {
                 if let Some(idx) = guard.control.iter().position(ControlItem::is_evictable_signal) {
                     guard.control.remove(idx);
                     guard.resync_needed = true;
                 }
             }
+            if guard.control.len() >= MAX_BUS_CONTROL {
+                if msg.header().message_type() == MsgType::MethodCall {
+                    return PushBusOutcome::RejectAgent(msg);
+                }
+                guard.resync_needed = true;
+                self.notify_read.notify_one();
+                return PushBusOutcome::Queued;
+            }
             guard.control.push_back(ControlItem::Bus(msg));
         }
         self.notify_read.notify_one();
-        true
+        PushBusOutcome::Queued
     }
 
     fn push_control(&self, item: ControlItem) {
         let mut guard = self.state.lock().unwrap();
-        if !guard.closed {
-            guard.control.push_back(item);
-            self.notify_read.notify_one();
+        if guard.closed {
+            return;
         }
+        if guard.control.len() >= MAX_QUEUED_CONTROL {
+            if let Some(idx) = guard.control.iter().position(ControlItem::is_evictable_signal) {
+                guard.control.remove(idx);
+                guard.resync_needed = true;
+            } else if matches!(item, ControlItem::Closed(_)) {
+                if let Some(idx) = guard
+                    .control
+                    .iter()
+                    .position(|queued| !matches!(queued, ControlItem::Closed(_)))
+                {
+                    guard.control.remove(idx);
+                }
+            } else {
+                return;
+            }
+        }
+        guard.control.push_back(item);
+        self.notify_read.notify_one();
     }
 
     fn close(&self) {
@@ -409,11 +481,20 @@ impl ZbusTransport {
                 let mut stream = MessageStream::from(&reader_conn);
                 while let Some(item) = stream.next().await {
                     match item {
-                        Ok(msg) => {
-                            if !reader_queue.push_bus(msg) {
-                                return;
+                        Ok(msg) => match reader_queue.push_bus(msg) {
+                            PushBusOutcome::Queued | PushBusOutcome::Ignored => {}
+                            PushBusOutcome::RejectAgent(msg) => {
+                                let hdr = msg.header();
+                                let _ = reader_conn
+                                    .reply_error(
+                                        &hdr,
+                                        "org.bluez.Error.Rejected",
+                                        &"Pairing agent queue saturated",
+                                    )
+                                    .await;
                             }
-                        }
+                            PushBusOutcome::Closed => return,
+                        },
                         Err(err) => {
                             reader_queue.push_control(ControlItem::Closed(Some(
                                 zbus_err_to_transport(err),
@@ -861,6 +942,7 @@ impl BluezTransport for ZbusTransport {
             3000,
         )?;
         self.registered_agent_path = Some(agent_path.to_string());
+        self.queue.set_agent_path(Some(agent_path.to_string()));
         Ok(())
     }
 
@@ -873,6 +955,7 @@ impl BluezTransport for ZbusTransport {
             2000,
         );
         self.registered_agent_path = None;
+        self.queue.set_agent_path(None);
         res
     }
 
@@ -1007,7 +1090,7 @@ mod authorization_tests {
 
     #[test]
     fn bounded_queue_evicts_property_floods_marks_resync_and_preserves_control() {
-        use super::{ControlItem, EventQueue, MAX_QUEUED_SIGNALS};
+        use super::{ControlItem, EventQueue, PushBusOutcome, MAX_QUEUED_SIGNALS};
         use zbus::Message;
 
         let queue = EventQueue::new();
@@ -1024,7 +1107,7 @@ mod authorization_tests {
                 vec![format!("Prop{i}")],
             ))
             .unwrap();
-            assert!(queue.push_bus(prop_sig));
+            assert!(matches!(queue.push_bus(prop_sig), PushBusOutcome::Queued));
         }
 
         queue.push_control(ControlItem::AsyncDone {
@@ -1046,6 +1129,94 @@ mod authorization_tests {
 
         queue.close();
         assert!(queue.pop_batch(std::time::Duration::from_millis(50)).is_err());
+    }
+
+    #[test]
+    fn bounded_queue_filters_irrelevant_and_enforces_strict_control_cap() {
+        use super::{
+            ControlItem, EventQueue, PushBusOutcome, MAX_BUS_CONTROL, MAX_INFLIGHT_DBUS_CALLS,
+            MAX_QUEUED_CONTROL,
+        };
+        use zbus::Message;
+
+        let queue = EventQueue::new();
+
+        // Irrelevant signals and unrelated MethodCalls must not consume control slots.
+        let name_acquired = Message::signal(
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameAcquired",
+        )
+        .unwrap()
+        .build(&(":1.42",))
+        .unwrap();
+        assert!(matches!(queue.push_bus(name_acquired), PushBusOutcome::Ignored));
+
+        let unrelated_call = Message::method_call("/org/unrelated/Object", "Ping")
+            .unwrap()
+            .interface("org.example.Test")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        assert!(matches!(queue.push_bus(unrelated_call), PushBusOutcome::Ignored));
+        assert_eq!(queue.state.lock().unwrap().control.len(), 0);
+
+        // Fill control queue up to MAX_BUS_CONTROL with Agent1 MethodCalls (non-evictable).
+        for i in 0..MAX_BUS_CONTROL {
+            let call = Message::method_call(crate::types::LUME_AGENT_PATH, "RequestConfirmation")
+                .unwrap()
+                .interface("org.bluez.Agent1")
+                .unwrap()
+                .build(&(i as u32,))
+                .unwrap();
+            assert!(matches!(queue.push_bus(call), PushBusOutcome::Queued));
+        }
+        assert_eq!(queue.state.lock().unwrap().control.len(), MAX_BUS_CONTROL);
+
+        // Next Agent1 MethodCall cannot fit cleanly: must return RejectAgent without overflowing.
+        let overflow_call =
+            Message::method_call(crate::types::LUME_AGENT_PATH, "RequestConfirmation")
+                .unwrap()
+                .interface("org.bluez.Agent1")
+                .unwrap()
+                .build(&(9999u32,))
+                .unwrap();
+        assert!(matches!(
+            queue.push_bus(overflow_call),
+            PushBusOutcome::RejectAgent(_)
+        ));
+        assert_eq!(queue.state.lock().unwrap().control.len(), MAX_BUS_CONTROL);
+
+        // Overflowing topology signal sets resync_needed without growing past MAX_BUS_CONTROL.
+        let overflow_sig = Message::signal(
+            "/org/bluez",
+            "org.freedesktop.DBus.ObjectManager",
+            "InterfacesRemoved",
+        )
+        .unwrap()
+        .build(&("/org/bluez/hci0/dev_AA", Vec::<String>::new()))
+        .unwrap();
+        assert!(matches!(queue.push_bus(overflow_sig), PushBusOutcome::Queued));
+        {
+            let guard = queue.state.lock().unwrap();
+            assert_eq!(guard.control.len(), MAX_BUS_CONTROL);
+            assert!(guard.resync_needed);
+        }
+
+        // Reserved headroom fits all inflight AsyncDone + Closed without overflowing MAX_QUEUED_CONTROL.
+        for op_id in 0..(MAX_INFLIGHT_DBUS_CALLS as u64 + 8) {
+            queue.push_control(ControlItem::AsyncDone { op_id, error: None });
+            assert!(queue.state.lock().unwrap().control.len() <= MAX_QUEUED_CONTROL);
+        }
+        assert_eq!(queue.state.lock().unwrap().control.len(), MAX_QUEUED_CONTROL);
+
+        // Closed always replaces an older non-Closed item rather than exceeding MAX_QUEUED_CONTROL.
+        queue.push_control(ControlItem::Closed(None));
+        {
+            let guard = queue.state.lock().unwrap();
+            assert_eq!(guard.control.len(), MAX_QUEUED_CONTROL);
+            assert!(matches!(guard.control.back(), Some(ControlItem::Closed(None))));
+        }
     }
 
     struct TempDbusDaemon {
