@@ -85,6 +85,14 @@ class TestWallpaperAction(unittest.TestCase):
             })
             self.assertEqual((base / "current_wallpaper").read_bytes(), b"image")
 
+    def test_folder_selection_waits_without_timeout(self):
+        with patch.object(wallpaper.shutil, "which", return_value="/usr/bin/zenity"), \
+             patch.object(wallpaper, "run_command", return_value=(1, "", "")) as rc:
+            code = wallpaper.cmd_folder()
+
+        self.assertEqual(code, 1)
+        self.assertIsNone(rc.call_args.kwargs.get("timeout"))
+
 
 if __name__ == "__main__":
     unittest.main()

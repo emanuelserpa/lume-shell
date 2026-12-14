@@ -26,7 +26,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lume_paths import ensure_compat_symlink, legacy_siblings, migrate_file, state_dir, state_home
+from command_utils import detect_current_wallpaper as _detect_current_wallpaper_impl
+from lume_paths import config_home as lume_config_home, ensure_compat_symlink, legacy_siblings, migrate_file, state_dir, state_home
 from theme_colors import (
     brighten_hex,
     darken_hex,
@@ -180,66 +181,11 @@ def material_tonal_spot_roles(source_hex: str, is_dark: bool = True) -> dict:
 
 
 def detect_current_wallpaper() -> str | None:
-    """
-    Detecta o wallpaper ativo no sistema.
-    1. Consulta o daemon awww se estiver rodando
-    2. Consulta o daemon swww se estiver rodando
-    3. Consulta hyprpaper se estiver rodando
-    4. Usa ~/.cache/current_wallpaper
-    """
-    import shutil
-    import subprocess
-
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
-    wayland_display = os.environ.get("WAYLAND_DISPLAY", "")
-    wayland_socket_live = bool(
-        runtime_dir and wayland_display and (Path(runtime_dir) / wayland_display).exists()
+    """Detecta o wallpaper ativo via daemons Wayland/Hyprpaper ou cache local."""
+    return _detect_current_wallpaper_impl(
+        DEFAULT_WALLPAPER_PATH,
+        state_file=STATE_DIR / "wallpaper.json",
     )
-
-    # 1. awww query
-    if wayland_socket_live and shutil.which("awww"):
-        try:
-            res = subprocess.run(["awww", "query"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0:
-                m = re.search(r"currently displaying:\s*image:\s*(.+)$", res.stdout.strip(), re.MULTILINE)
-                if m:
-                    p = Path(m.group(1).strip())
-                    if p.is_file():
-                        return str(p)
-        except Exception:
-            pass
-
-    # 2. swww query
-    if wayland_socket_live and shutil.which("swww"):
-        try:
-            res = subprocess.run(["swww", "query"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0:
-                m = re.search(r"image:\s*(.+)$", res.stdout.strip(), re.MULTILINE)
-                if m:
-                    p = Path(m.group(1).strip())
-                    if p.is_file():
-                        return str(p)
-        except Exception:
-            pass
-
-    # 3. hyprpaper
-    if is_hyprland_session() and shutil.which("hyprctl"):
-        try:
-            res = subprocess.run(["hyprctl", "hyprpaper", "listactive"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0:
-                m = re.search(r"=\s*(.+)$", res.stdout.strip(), re.MULTILINE)
-                if m:
-                    p = Path(m.group(1).strip())
-                    if p.is_file():
-                        return str(p)
-        except Exception:
-            pass
-
-    # 4. ~/.cache/current_wallpaper
-    if DEFAULT_WALLPAPER_PATH.is_file():
-        return str(DEFAULT_WALLPAPER_PATH)
-
-    return None
 
 
 def _wallpaper_color_preference(path):
@@ -417,12 +363,6 @@ def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path
     """
     t_dir = themes_dir if themes_dir is not None else GHOSTTY_THEMES_DIR
     theme_file = t_dir / theme_name
-    allowed, orig_existed, reason = check_standalone_write_permission(
-        STATE_DIR, "ghostty", theme_file
-    )
-    if not allowed:
-        raise UnsafeDestinationError(reason or f"Arquivo Ghostty '{theme_file}' preservado.")
-
     t_dir.mkdir(parents=True, exist_ok=True)
     term = resolve_ansi_palette(palette)
     lines = [f"{OMARCHY_HEADER_PREFIX} — ghostty ({theme_name})."]
@@ -436,15 +376,9 @@ def generate_ghostty_theme_file(theme_name: str, palette: dict, themes_dir: Path
         f"selection-foreground = {term['selectionForeground']}",
     ])
     content = "\n".join(lines) + "\n"
-    atomic_write_text(theme_file, content, reject_symlink=True)
-    save_ownership_record(
-        STATE_DIR,
-        "ghostty",
-        theme_file,
-        operation="create_file",
-        original_existed=orig_existed,
-        content_hash=sha256_text(content),
-    )
+    ok, reason = _write_owned_text_file("ghostty", theme_file, content)
+    if not ok:
+        raise UnsafeDestinationError(reason or f"Arquivo Ghostty '{theme_file}' preservado.")
     return theme_file
 
 
@@ -858,6 +792,89 @@ def _read_ini_key_raw(content: str, section: str, key: str) -> str | None:
     return None
 
 
+def _commit_owned_text_file(
+    adapter_id: str,
+    target_file: Path,
+    content: str,
+    original_existed: bool,
+) -> None:
+    atomic_write_text(target_file, content, reject_symlink=True)
+    save_ownership_record(
+        STATE_DIR,
+        adapter_id,
+        target_file,
+        operation="create_file",
+        original_existed=original_existed,
+        content_hash=sha256_text(content),
+    )
+
+
+def _write_owned_text_file(
+    adapter_id: str,
+    target_file: Path,
+    content: str,
+    *,
+    legacy_marker_check=None,
+) -> tuple[bool, str | None]:
+    kwargs = {"legacy_marker_check": legacy_marker_check} if legacy_marker_check is not None else {}
+    allowed, orig_existed, reason = check_standalone_write_permission(
+        STATE_DIR, adapter_id, target_file, **kwargs
+    )
+    if not allowed:
+        return False, reason
+    _commit_owned_text_file(adapter_id, target_file, content, orig_existed)
+    return True, None
+
+
+def _upsert_single_key_line_and_record(
+    target: Path,
+    adapter_id: str,
+    key: str,
+    line_regex: str,
+    prev_capture_regex: str,
+    formatted_line: str,
+    new_val: str,
+) -> None:
+    content = target.read_text(encoding="utf-8")
+    m_prev = re.search(prev_capture_regex, content, flags=re.MULTILINE)
+    prev_val = m_prev.group(1).strip() if m_prev else None
+    if re.search(line_regex, content, flags=re.MULTILINE):
+        new_content = re.sub(line_regex, formatted_line, content, flags=re.MULTILINE, count=1)
+    else:
+        new_content = content.rstrip() + f"\n{formatted_line}\n"
+    atomic_write_text(target, new_content, reject_symlink=True)
+    save_ownership_record(
+        STATE_DIR,
+        adapter_id,
+        target,
+        operation="modify_keys",
+        original_existed=True,
+        original_values={key: prev_val},
+        applied_values={key: new_val},
+        managed_keys=[key],
+    )
+
+
+def _read_owned_regular_text(
+    target: Path,
+    conflicts: list[str],
+    errors: list[str],
+) -> str | None:
+    if target.is_symlink():
+        conflicts.append(f"Destino '{target}' é um symlink e não foi modificado.")
+        return None
+    if not target.exists():
+        return None
+    if not target.is_file():
+        conflicts.append(f"Destino '{target}' não é um arquivo regular.")
+        return None
+    try:
+        return target.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"Falha ao ler '{target}': {exc}")
+        return None
+
+
 def _restore_single_key_line(
     target: Path,
     state_dir: Path,
@@ -871,21 +888,10 @@ def _restore_single_key_line(
     conflicts: list[str],
     errors: list[str],
 ) -> None:
-    if target.is_symlink():
-        conflicts.append(f"Destino '{target}' é um symlink e não foi modificado.")
+    txt = _read_owned_regular_text(target, conflicts, errors)
+    if txt is None:
         return
-    if not target.exists():
-        return
-    if not target.is_file():
-        conflicts.append(f"Destino '{target}' não é um arquivo regular.")
-        return
-
     rec = get_ownership_record(state_dir, adapter_id, target)
-    try:
-        txt = target.read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Falha ao ler '{target}': {exc}")
-        return
 
     m = re.search(line_regex, txt, flags=re.MULTILINE)
     if not m:
@@ -967,18 +973,16 @@ def restore_adapter_config(
         end = "# END Lume Shell theme integration"
         legacy_start = "# BEGIN Quickshell theme integration"
         legacy_end = "# END Quickshell theme integration"
-        if KITTY_CONFIG_PATH.is_symlink():
-            conflicts.append(f"'{KITTY_CONFIG_PATH}' é um symlink inesperado.")
-        elif KITTY_CONFIG_PATH.is_file():
-            try:
-                content = KITTY_CONFIG_PATH.read_text(encoding="utf-8")
-                pattern = re.compile(
-                    r"\n*(?:" + re.escape(start) + r".*?" + re.escape(end)
-                    + r"|" + re.escape(legacy_start) + r".*?" + re.escape(legacy_end) + r")\n*",
-                    re.DOTALL,
-                )
-                cleaned = pattern.sub("\n", content).strip()
-                if cleaned != content.strip():
+        content = _read_owned_regular_text(KITTY_CONFIG_PATH, conflicts, errors)
+        if content is not None:
+            pattern = re.compile(
+                r"\n*(?:" + re.escape(start) + r".*?" + re.escape(end)
+                + r"|" + re.escape(legacy_start) + r".*?" + re.escape(legacy_end) + r")\n*",
+                re.DOTALL,
+            )
+            cleaned = pattern.sub("\n", content).strip()
+            if cleaned != content.strip():
+                try:
                     atomic_write_text(
                         KITTY_CONFIG_PATH,
                         (cleaned + "\n") if cleaned else "",
@@ -987,8 +991,8 @@ def restore_adapter_config(
                     restored.append(f"{KITTY_CONFIG_PATH} (managed block)")
                     preserved.append(str(KITTY_CONFIG_PATH))
                     remove_ownership_record(STATE_DIR, "kitty", KITTY_CONFIG_PATH)
-            except OSError as exc:
-                errors.append(f"Falha ao restaurar '{KITTY_CONFIG_PATH}': {exc}")
+                except OSError as exc:
+                    errors.append(f"Falha ao restaurar '{KITTY_CONFIG_PATH}': {exc}")
         _record_file_removal(
             KITTY_THEME_FILE,
             "kitty",
@@ -1049,11 +1053,9 @@ def restore_adapter_config(
         )
     elif aid == "mango":
         m_rec = get_ownership_record(STATE_DIR, "mango", MANGO_CONFIG_PATH)
-        if MANGO_CONFIG_PATH.is_symlink():
-            conflicts.append(f"'{MANGO_CONFIG_PATH}' é um symlink inesperado.")
-        elif MANGO_CONFIG_PATH.is_file() and m_rec and m_rec.get("originalValues"):
+        content = _read_owned_regular_text(MANGO_CONFIG_PATH, conflicts, errors)
+        if content is not None and m_rec and m_rec.get("originalValues"):
             try:
-                content = MANGO_CONFIG_PATH.read_text(encoding="utf-8")
                 applied = m_rec.get("appliedValues") or {}
                 orig = m_rec.get("originalValues") or {}
                 changed_any = False
@@ -1074,11 +1076,9 @@ def restore_adapter_config(
                 errors.append(f"Falha ao restaurar '{MANGO_CONFIG_PATH}': {exc}")
     elif aid == "fastfetch":
         ff_rec = get_ownership_record(STATE_DIR, "fastfetch", FASTFETCH_CONFIG_PATH)
-        if FASTFETCH_CONFIG_PATH.is_symlink():
-            conflicts.append(f"'{FASTFETCH_CONFIG_PATH}' é um symlink inesperado.")
-        elif FASTFETCH_CONFIG_PATH.is_file() and ff_rec and ff_rec.get("originalValues"):
+        txt = _read_owned_regular_text(FASTFETCH_CONFIG_PATH, conflicts, errors)
+        if txt is not None and ff_rec and ff_rec.get("originalValues"):
             try:
-                txt = FASTFETCH_CONFIG_PATH.read_text(encoding="utf-8")
                 orig = ff_rec.get("originalValues") or {}
                 if all(isinstance(orig.get(k), str) for k in ("logo.1", "logo.2", "display.keys", "display.title")):
                     l_s, l_e = _jsonc_object_span(txt, "logo")
@@ -1098,12 +1098,10 @@ def restore_adapter_config(
             ch = cfg_home / ver / "colors" / "Chameleon.colors"
             _record_file_removal(ch, "qt")
             conf = cfg_home / ver / f"{ver}.conf"
-            if conf.is_symlink():
-                conflicts.append(f"'{conf}' é um symlink inesperado.")
-            elif conf.is_file():
+            txt = _read_owned_regular_text(conf, conflicts, errors)
+            if txt is not None:
                 rec_conf = get_ownership_record(STATE_DIR, "qt", conf)
                 try:
-                    txt = conf.read_text(encoding="utf-8")
                     orig = (rec_conf or {}).get("originalValues", {})
                     applied_csp = str((rec_conf or {}).get("appliedValues", {}).get("color_scheme_path", ""))
                     m_csp = re.search(r"^[ \t]*color_scheme_path=(.+)$", txt, flags=re.MULTILINE)
@@ -1129,11 +1127,10 @@ def restore_adapter_config(
 
         qte_conf = cfg_home / "qtengine" / "config.json"
         qte_rec = get_ownership_record(STATE_DIR, "qt", qte_conf)
-        if qte_conf.is_symlink():
-            conflicts.append(f"'{qte_conf}' é um symlink inesperado.")
-        elif qte_conf.is_file() and qte_rec:
+        qte_txt = _read_owned_regular_text(qte_conf, conflicts, errors)
+        if qte_txt is not None and qte_rec:
             try:
-                raw = json.loads(qte_conf.read_text(encoding="utf-8"))
+                raw = json.loads(qte_txt)
                 theme_cfg = raw.get("theme") if isinstance(raw, dict) else None
                 applied = qte_rec.get("appliedValues") or {}
                 orig = qte_rec.get("originalValues") or {}
@@ -1152,11 +1149,9 @@ def restore_adapter_config(
 
         kde_path = cfg_home / "kdeglobals"
         kde_rec = get_ownership_record(STATE_DIR, "qt", kde_path)
-        if kde_path.is_symlink():
-            conflicts.append(f"'{kde_path}' é um symlink inesperado.")
-        elif kde_path.is_file() and kde_rec:
+        kde_txt = _read_owned_regular_text(kde_path, conflicts, errors)
+        if kde_txt is not None and kde_rec:
             try:
-                kde_txt = kde_path.read_text(encoding="utf-8")
                 orig = kde_rec.get("originalValues") or {}
                 if _read_ini_key_raw(kde_txt, "General", "ColorScheme") == "Lume":
                     updated_kde = update_ini_section_keys_preserving(
@@ -2072,24 +2067,14 @@ def sync_ghostty_theme(theme_id: str, config_path: Path | None = None, themes_di
             return False
 
     try:
-        content = path.read_text(encoding="utf-8")
-        m_prev = re.search(r"^\s*theme\s*=\s*(.+?)\s*$", content, flags=re.MULTILINE)
-        prev_val = m_prev.group(1).strip() if m_prev else None
-        if m_prev:
-            new_content = re.sub(r"^\s*theme\s*=.*$", f"theme = {ghostty_theme}", content, flags=re.MULTILINE, count=1)
-        else:
-            new_content = content.rstrip() + f"\ntheme = {ghostty_theme}\n"
-
-        atomic_write_text(path, new_content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "ghostty",
+        _upsert_single_key_line_and_record(
             path,
-            operation="modify_keys",
-            original_existed=True,
-            original_values={"theme": prev_val},
-            applied_values={"theme": ghostty_theme},
-            managed_keys=["theme"],
+            "ghostty",
+            "theme",
+            r"^\s*theme\s*=.*$",
+            r"^\s*theme\s*=\s*(.+?)\s*$",
+            f"theme = {ghostty_theme}",
+            ghostty_theme,
         )
 
         if active_palette:
@@ -2174,13 +2159,6 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
     try:
         target_dir = cache_dir if cache_dir is not None else HYPR_CACHE_DIR
         target_file = target_dir / "theme.lua"
-        allowed, orig_existed, perm_err = check_standalone_write_permission(
-            STATE_DIR, "hyprland", target_file
-        )
-        if not allowed:
-            record_adapter("hyprland", False, tid, details=make_adapter_status("hyprland", available=True, status="conflict", error=perm_err))
-            return False
-
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
         surface = colors.get("surface", "#313244")
@@ -2211,15 +2189,10 @@ def sync_hyprland_theme(palette: dict | None = None, cache_dir: Path | None = No
             "}\n"
         )
 
-        atomic_write_text(target_file, lua_content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "hyprland",
-            target_file,
-            operation="create_file",
-            original_existed=orig_existed,
-            content_hash=sha256_text(lua_content),
-        )
+        allowed, perm_err = _write_owned_text_file("hyprland", target_file, lua_content)
+        if not allowed:
+            record_adapter("hyprland", False, tid, details=make_adapter_status("hyprland", available=True, status="conflict", error=perm_err))
+            return False
 
         warnings: list[str] = []
         reload_step = "unverified"
@@ -2361,13 +2334,6 @@ def sync_hyprlock_theme(palette: dict | None = None, cache_dir: Path | None = No
     try:
         target_dir = cache_dir if cache_dir is not None else HYPRLOCK_COLORS_CONF.parent
         target_file = target_dir / "hyprlock_colors.conf"
-        allowed, orig_existed, perm_err = check_standalone_write_permission(
-            STATE_DIR, "hyprlock", target_file
-        )
-        if not allowed:
-            record_adapter("hyprlock", False, tid, details=make_adapter_status("hyprlock", available=True, status="conflict", error=perm_err))
-            return False
-
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
         surface = colors.get("surface", "#313244")
@@ -2390,15 +2356,10 @@ def sync_hyprlock_theme(palette: dict | None = None, cache_dir: Path | None = No
             f"$fail = {to_hyprlang_rgba(red, 1.00)}\n"
         )
 
-        atomic_write_text(target_file, conf_content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "hyprlock",
-            target_file,
-            operation="create_file",
-            original_existed=orig_existed,
-            content_hash=sha256_text(conf_content),
-        )
+        allowed, perm_err = _write_owned_text_file("hyprlock", target_file, conf_content)
+        if not allowed:
+            record_adapter("hyprlock", False, tid, details=make_adapter_status("hyprlock", available=True, status="conflict", error=perm_err))
+            return False
         record_adapter("hyprlock", True, tid, palette, details=make_adapter_status(
             "hyprlock", available=True, status="configured",
             steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},
@@ -2435,16 +2396,8 @@ def sync_labwc_theme(palette: dict | None = None, config_home: Path | None = Non
         record_adapter("labwc", False, tid, details=make_adapter_status("labwc", status="failed", error="Paleta inválida para labwc."))
         return False
     try:
-        base = config_home if config_home is not None else Path(
-            os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        base = Path(config_home) if config_home is not None else lume_config_home()
         target_file = base / "labwc" / "themerc-override"
-        allowed, orig_existed, perm_err = check_standalone_write_permission(
-            STATE_DIR, "labwc", target_file
-        )
-        if not allowed:
-            record_adapter("labwc", False, tid, details=make_adapter_status("labwc", available=True, status="conflict", error=perm_err))
-            return False
-
         colors = palette["colors"]
         accent = colors.get("accent", "#89b4fa")
         bg = colors.get("backgroundOpaque", "#1e1e2e")
@@ -2492,15 +2445,10 @@ def sync_labwc_theme(palette: dict | None = None, config_home: Path | None = Non
             f"snapping.overlay.edge.border.color: {accent}\n"
         )
 
-        atomic_write_text(target_file, override_content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "labwc",
-            target_file,
-            operation="create_file",
-            original_existed=orig_existed,
-            content_hash=sha256_text(override_content),
-        )
+        allowed, perm_err = _write_owned_text_file("labwc", target_file, override_content)
+        if not allowed:
+            record_adapter("labwc", False, tid, details=make_adapter_status("labwc", available=True, status="conflict", error=perm_err))
+            return False
         warnings: list[str] = []
         reload_step = "unverified"
         if os.environ.get("LABWC_PID"):
@@ -3075,15 +3023,9 @@ def generate_btop_chameleon_theme(palette: dict | None = None,
     yellow = c.get("yellow", "#f9e2af")
     blue = c.get("blue", "#89b4fa")
     pink = c.get("pink", "#f5c2e7")
-    base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    base = Path(config_home) if config_home is not None else lume_config_home()
     tdir = base / "btop" / "themes"
     theme_file = tdir / "chameleon.theme"
-    allowed, orig_existed, _ = check_standalone_write_permission(
-        STATE_DIR, "btop", theme_file
-    )
-    if not allowed:
-        return None
     try:
         lines = [
             "# Generated by Lume Shell Theme Manager: chameleon palette.",
@@ -3108,23 +3050,14 @@ def generate_btop_chameleon_theme(palette: dict | None = None,
             lines += [f'{box}_start="{green}"', f'{box}_mid="{yellow}"',
                       f'{box}_end="{red}"']
         content = "\n".join(lines) + "\n"
-        atomic_write_text(theme_file, content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "btop",
-            theme_file,
-            operation="create_file",
-            original_existed=orig_existed,
-            content_hash=sha256_text(content),
-        )
-        return theme_file
+        ok, _ = _write_owned_text_file("btop", theme_file, content)
+        return theme_file if ok else None
     except Exception:
         return None
 
 
 def _set_btop_theme(theme_name: str, config_home: Path | None = None) -> bool:
-    base = Path(config_home) if config_home is not None else Path(
-        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    base = Path(config_home) if config_home is not None else lume_config_home()
     conf = base / "btop" / "btop.conf"
     safe, _ = check_safe_destination(conf, allow_missing=False)
     if not safe:
@@ -3132,25 +3065,14 @@ def _set_btop_theme(theme_name: str, config_home: Path | None = None) -> bool:
     try:
         if not conf.is_file():
             return False
-        text = conf.read_text(encoding="utf-8")
-        m_prev = re.search(r'^\s*color_theme\s*=\s*"?([^"\n]+)"?', text, flags=re.MULTILINE)
-        prev_val = m_prev.group(1).strip() if m_prev else None
-        if re.search(r'^\s*color_theme\s*=', text, flags=re.MULTILINE):
-            text = re.sub(r'^\s*color_theme\s*=.*$',
-                          f'color_theme = "{theme_name}"',
-                          text, flags=re.MULTILINE, count=1)
-        else:
-            text = text.rstrip() + f'\ncolor_theme = "{theme_name}"\n'
-        atomic_write_text(conf, text, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "btop",
+        _upsert_single_key_line_and_record(
             conf,
-            operation="modify_keys",
-            original_existed=True,
-            original_values={"color_theme": prev_val},
-            applied_values={"color_theme": theme_name},
-            managed_keys=["color_theme"],
+            "btop",
+            "color_theme",
+            r'^\s*color_theme\s*=.*$',
+            r'^\s*color_theme\s*=\s*"?([^"\n]+)"?',
+            f'color_theme = "{theme_name}"',
+            theme_name,
         )
         return True
     except Exception:
@@ -3196,15 +3118,12 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
         generate_qt_chameleon_theme(active, base)
         scheme = _build_qt_scheme_text(active, tid)
         color_scheme = data / "color-schemes" / "Lume.colors"
-        allowed, original_exists, error = check_standalone_write_permission(STATE_DIR, "qt", color_scheme)
-        if allowed:
-            try:
-                atomic_write_text(color_scheme, scheme, reject_symlink=True)
-                save_ownership_record(STATE_DIR, "qt", color_scheme, operation="create_file", original_existed=original_exists, content_hash=sha256_text(scheme))
-            except OSError as exc:
-                warnings.append(f"Falha ao escrever '{color_scheme}': {exc}")
-        elif error:
-            warnings.append(error)
+        try:
+            allowed, error = _write_owned_text_file("qt", color_scheme, scheme)
+            if not allowed and error:
+                warnings.append(error)
+        except OSError as exc:
+            warnings.append(f"Falha ao escrever '{color_scheme}': {exc}")
     qt6_present, qt5_present = qt6_conf.is_file(), qt5_conf.is_file()
     qt6_ok = verify_adapter("qt6", tid, active, config_home=base) if qt6_present and active else False
     qt5_ok = verify_adapter("qt5", tid, active, config_home=base) if qt5_present and active else False
@@ -3242,22 +3161,13 @@ def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_c
         return False
     is_light = str(palette.get("category", "")).lower() == "light"
     target_scheme = config_home / "qtengine" / "lume.colors"
-    allowed, orig_scheme_existed, _ = check_standalone_write_permission(
-        STATE_DIR, "qt", target_scheme
-    )
     safe_conf, _ = check_safe_destination(qtengine_conf, allow_missing=False)
-    if not allowed or not safe_conf:
+    if not safe_conf:
         return False
     try:
-        atomic_write_text(target_scheme, scheme_text, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR,
-            "qt",
-            target_scheme,
-            operation="create_file",
-            original_existed=orig_scheme_existed,
-            content_hash=sha256_text(scheme_text),
-        )
+        allowed, _ = _write_owned_text_file("qt", target_scheme, scheme_text)
+        if not allowed:
+            return False
 
         raw = json.loads(_read_text_safe(qtengine_conf) or "{}")
         if not isinstance(raw, dict):
@@ -3620,16 +3530,8 @@ def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
         return False
 
     try:
-        atomic_write_text(target, content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR, "omarchy", target,
-            operation="create_file", original_existed=orig1, content_hash=sha256_text(content),
-        )
-        atomic_write_text(qtengine_target, qtengine_content, reject_symlink=True)
-        save_ownership_record(
-            STATE_DIR, "omarchy", qtengine_target,
-            operation="create_file", original_existed=orig2, content_hash=sha256_text(qtengine_content),
-        )
+        _commit_owned_text_file("omarchy", target, content, orig1)
+        _commit_owned_text_file("omarchy", qtengine_target, qtengine_content, orig2)
         record_adapter("omarchy", True, tid, info, details=make_adapter_status(
             "omarchy", available=True, status="configured",
             steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},

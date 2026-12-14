@@ -24,6 +24,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from command_utils import run_command
 from lume_paths import migrate_file, state_dir as lume_state_dir
 from weather_state_utils import (
     fetch_https_geolocation,
@@ -294,25 +295,22 @@ def get_running_pids() -> list[int]:
     """Retorna PIDs de instâncias ativas do hyprsunset ou wlsunset."""
     pids = []
     for binary in ["hyprsunset", "wlsunset"]:
-        try:
-            res = subprocess.run(["pgrep", "-x", binary], capture_output=True, text=True, timeout=2)
-            if res.returncode == 0:
-                for line in res.stdout.strip().splitlines():
-                    try:
-                        pid = int(line.strip())
-                        if pid != os.getpid():
-                            pids.append(pid)
-                    except ValueError:
-                        pass
-        except Exception:
-            pass
+        rc, stdout, _ = run_command(["pgrep", "-x", binary], timeout=2)
+        if rc == 0 and stdout:
+            for line in stdout.splitlines():
+                try:
+                    pid = int(line.strip())
+                    if pid != os.getpid():
+                        pids.append(pid)
+                except ValueError:
+                    pass
     return sorted(list(set(pids)))
 
 
 def stop_daemons(reset_identity: bool = True) -> None:
     """Interrompe qualquer daemon de luz noturna e restaura a gama para normal se solicitado."""
     for binary in ["hyprsunset", "wlsunset"]:
-        subprocess.run(["pkill", "-x", binary], capture_output=True)
+        run_command(["pkill", "-x", binary], timeout=2)
 
     time.sleep(0.1)
 
