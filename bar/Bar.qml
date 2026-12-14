@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import qs
 import qs.components
 import qs.services
+import "../services/BarLayout.js" as BarLayout
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -31,11 +32,14 @@ PanelWindow {
         }
         return Quickshell.screens.length === 0 || root.screen === Quickshell.screens[0]
     }
+    // Quickshell.PanelWindow metadata is incomplete when stubbed in QML tests.
+    // qmllint disable unqualified
     anchors {
         top: true
         left: true
         right: true
     }
+    // qmllint enable unqualified
 
     IdleInhibitor {
         window: root
@@ -44,7 +48,9 @@ PanelWindow {
 
     implicitHeight: barTheme.barHeight
     color: "transparent"
+    // qmllint disable unqualified
     surfaceFormat.opaque: false
+    // qmllint enable unqualified
     exclusiveZone: barTheme.barHeight
     WlrLayershell.namespace: barTheme.barStyleSpec.hasTopScrim
         ? "lume-shell-transparent-bar"
@@ -78,6 +84,29 @@ PanelWindow {
 
     Rectangle {
         id: panel
+        readonly property int edgeMargin: barTheme.barStyleSpec.usesIslands
+            ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
+            : barTheme.spacingTokens.md
+        readonly property int clusterGap: barTheme.barStyleSpec.usesIslands
+            ? BarPreferenceState.islandSpacing
+            : barTheme.spacingTokens.sm
+        readonly property int submapGap: leftIsland.hasVisibleModules
+            ? (barTheme.barStyleSpec.usesIslands
+               ? barTheme.barIslandPadding + barTheme.spacingTokens.sm
+               : barTheme.spacingTokens.sm)
+            : barTheme.spacingTokens.md
+        readonly property var zoneGeom: BarLayout.computeZoneGeometry(
+            width,
+            edgeMargin,
+            clusterGap,
+            submapGap,
+            barTheme.spacingTokens.md,
+            leftIsland.hasVisibleModules ? leftIsland.implicitWidth : 0,
+            submapWidget.visible ? submapWidget.implicitWidth : 0,
+            centerCluster.hasVisibleModules ? centerCluster.implicitWidth : 0,
+            rightIsland.hasVisibleModules ? rightIsland.implicitWidth : 0
+        )
+
         anchors.fill: parent
         anchors.margins: barTheme.barPanelInset
         color: "transparent"
@@ -114,22 +143,18 @@ PanelWindow {
             panelWindow: root
             launcherController: root.launcherController
             zoneId: "left"
-            moduleIds: BarPreferenceState.layout.left
+            islands: BarPreferenceState.layout.left
+            width: Math.min(implicitWidth, panel.zoneGeom.leftAllocW)
+            clip: width < implicitWidth
             anchors.left: parent.left
-            anchors.leftMargin: barTheme.barStyleSpec.usesIslands
-                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
-                : barTheme.spacingTokens.md
+            anchors.leftMargin: panel.edgeMargin
             anchors.verticalCenter: parent.verticalCenter
         }
 
         Item {
             id: submapIslandSlot
             anchors.left: leftIsland.right
-            anchors.leftMargin: leftIsland.hasVisibleModules
-                ? (barTheme.barStyleSpec.usesIslands
-                   ? barTheme.barIslandPadding + barTheme.spacingTokens.sm
-                   : barTheme.spacingTokens.sm)
-                : barTheme.spacingTokens.md
+            anchors.leftMargin: panel.submapGap
             anchors.verticalCenter: parent.verticalCenter
             implicitWidth: submapWidget.visible ? submapWidget.implicitWidth : 0
             width: implicitWidth
@@ -150,8 +175,11 @@ PanelWindow {
             panelWindow: root
             launcherController: root.launcherController
             zoneId: "center"
-            moduleIds: BarPreferenceState.layout.center
-            anchors.centerIn: parent
+            islands: BarPreferenceState.layout.center
+            width: Math.min(implicitWidth, panel.zoneGeom.centerAllocW)
+            clip: width < implicitWidth
+            x: panel.zoneGeom.centerX
+            anchors.verticalCenter: parent.verticalCenter
         }
 
         BarZoneCluster {
@@ -161,11 +189,11 @@ PanelWindow {
             panelWindow: root
             launcherController: root.launcherController
             zoneId: "right"
-            moduleIds: BarPreferenceState.layout.right
+            islands: BarPreferenceState.layout.right
+            width: Math.min(implicitWidth, panel.zoneGeom.rightAllocW)
+            clip: width < implicitWidth
             anchors.right: parent.right
-            anchors.rightMargin: barTheme.barStyleSpec.usesIslands
-                ? Math.max(0, barTheme.spacingTokens.md - barTheme.barIslandPadding)
-                : barTheme.spacingTokens.md
+            anchors.rightMargin: panel.edgeMargin
             anchors.verticalCenter: parent.verticalCenter
         }
 
