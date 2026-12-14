@@ -3,7 +3,7 @@ pub mod core;
 pub mod transport;
 pub mod types;
 
-pub use bluez_dbus::LibdbusTransport;
+pub use bluez_dbus::ZbusTransport;
 pub use core::BluetoothCore;
 pub use transport::{AgentMethodReply, BluezTransport, BusEvent, DbusArg, DbusVal, TransportError};
 pub use types::{

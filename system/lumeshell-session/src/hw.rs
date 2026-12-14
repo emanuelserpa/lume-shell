@@ -3,18 +3,12 @@ use std::collections::BTreeSet;
 use std::env;
 use std::ffi::CString;
 use std::fs;
-use std::os::raw::{c_char, c_int};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const VERSION: u32 = 1;
 
-const W_OK: c_int = 2;
-
-extern "C" {
-    fn access(pathname: *const c_char, mode: c_int) -> c_int;
-    fn getuid() -> u32;
-}
+use libc::{access, getuid, W_OK};
 
 pub(crate) fn is_writable(path: &Path) -> bool {
     let Ok(cpath) = CString::new(path.to_string_lossy().as_bytes()) else {

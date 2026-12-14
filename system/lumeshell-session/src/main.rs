@@ -27,8 +27,6 @@ use std::thread;
 use std::time::Duration;
 use sysfs::{LinuxSysfs, SystemState};
 
-const PR_SET_PDEATHSIG: i32 = 1;
-const SIGTERM: usize = 15;
 
 fn print_usage() {
     eprintln!(
@@ -82,10 +80,15 @@ USAGE:
 fn run_daemon(sys: Arc<LinuxSysfs>, actions: Arc<CompositorClient>) -> io::Result<()> {
     // Exit automatically if the parent lume-shell process terminates or restarts.
     unsafe {
-        prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
+        libc::prctl(
+            libc::PR_SET_PDEATHSIG,
+            libc::SIGTERM as libc::c_ulong,
+            0usize,
+            0usize,
+            0usize,
+        );
     }
 
-    dbus::init_threads();
     let stdout_lock = Arc::new(Mutex::new(io::stdout()));
     let emit: dbus::EventEmitter = Arc::new(move |line: &str| {
         if let Ok(mut out) = stdout_lock.lock() {
@@ -349,6 +352,3 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-extern "C" {
-    fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
-}

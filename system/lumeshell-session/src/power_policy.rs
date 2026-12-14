@@ -715,7 +715,7 @@ pub fn run_charge_limit_cli(args: &[String]) -> ExitCode {
             eprintln!("usage: lumeshell-battery-charge-limit set-policy <0|1> <0|1> <0|1>");
             return ExitCode::from(2);
         };
-        let euid = unsafe { geteuid() };
+        let euid = unsafe { libc::geteuid() };
         if euid != 0 {
             eprintln!("set-policy requires root privileges");
             return ExitCode::FAILURE;
@@ -741,7 +741,7 @@ pub fn run_charge_limit_cli(args: &[String]) -> ExitCode {
             eprintln!("usage: lumeshell-battery-charge-limit reset-policy");
             return ExitCode::from(2);
         }
-        let euid = unsafe { geteuid() };
+        let euid = unsafe { libc::geteuid() };
         if euid != 0 {
             eprintln!("reset-policy requires root privileges");
             return ExitCode::FAILURE;
@@ -760,7 +760,7 @@ pub fn run_charge_limit_cli(args: &[String]) -> ExitCode {
 
     match args[0].as_str() {
         "watch" => {
-            let euid = unsafe { geteuid() };
+            let euid = unsafe { libc::geteuid() };
             if euid != 0 || env::var_os("PKEXEC_UID").is_some() {
                 eprintln!("watch mode is restricted to the system service");
                 return ExitCode::FAILURE;
@@ -997,7 +997,7 @@ pub fn set_system_policy_via_helper(args: &[String]) -> (String, i32) {
     let c80_s = if c80 { "1" } else { "0" };
     let deep_s = if deep { "1" } else { "0" };
 
-    let outcome = if unsafe { geteuid() } == 0 {
+    let outcome = if unsafe { libc::geteuid() } == 0 {
         run_bounded_status(
             CHARGE_LIMIT_BIN,
             &["set-policy", ac_s, c80_s, deep_s],
@@ -1133,9 +1133,6 @@ pub fn idle_config_set(args: &[String]) -> (String, i32) {
     )
 }
 
-extern "C" {
-    fn geteuid() -> u32;
-}
 
 #[cfg(test)]
 mod tests {

@@ -48,12 +48,12 @@ PopupCard {
 
 ### Bluetooth core and native window
 
-- Rust API: `lume_bluetooth_core::{BluetoothCore, LibdbusTransport,
+- Rust API: `lume_bluetooth_core::{BluetoothCore, ZbusTransport,
   CoreSnapshot}`. Keep BlueZ work off the UI thread; pass typed commands and
   snapshots across the worker channel. A snapshot can be adapted to the
   existing popup contract with `snapshot.to_legacy_popup_value()`.
 - Minimal backend setup: `let mut core = BluetoothCore::new(
-  LibdbusTransport::connect()?, AgentConfig::default());` then
+  ZbusTransport::connect()?, AgentConfig::default());` then
   `core.register_client("client-id")` and `core.init(now_ms)`.
 - Discovery: `core.start_discovery(client_id, adapter_path, now_ms,
   Some(30_000))`; renew the lease while the UI is active and call

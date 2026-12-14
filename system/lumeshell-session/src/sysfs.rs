@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 const POWER_SUPPLY_DIR: &str = "/sys/class/power_supply";
 const DRM_DIR: &str = "/sys/class/drm";
 const ACPI_LID_DIR: &str = "/proc/acpi/button/lid";
-const LOCK_EX: i32 = 2;
-const LOCK_NB: i32 = 4;
 
 pub trait SystemState: Send + Sync {
     fn is_on_ac(&self) -> bool;
@@ -79,7 +77,7 @@ pub fn runtime_dir() -> PathBuf {
             return PathBuf::from(xdg);
         }
     }
-    let uid = unsafe { getuid() };
+    let uid = unsafe { libc::getuid() };
     PathBuf::from(format!("/run/user/{uid}"))
 }
 
@@ -104,7 +102,7 @@ pub fn is_lume_lock_held() -> bool {
     let Ok(file) = fs::File::open(lock_path) else {
         return false;
     };
-    let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     if rc == 0 {
         // Lock was free (unlocked cleanly when `file` drops).
         false
@@ -140,10 +138,6 @@ pub fn parse_drm_card_connector(dir_name: &str) -> Option<&str> {
     }
 }
 
-extern "C" {
-    fn getuid() -> u32;
-    fn flock(fd: i32, operation: i32) -> i32;
-}
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,6 @@
 use lume_bluetooth_core::{
-    AgentConfig, BluetoothCore, BluezTransport, CoreError, ErrorCode, LibdbusTransport,
-    OperationPhase, PendingOperation,
+    AgentConfig, BluetoothCore, BluezTransport, CoreError, ErrorCode, OperationPhase,
+    PendingOperation, ZbusTransport,
 };
 use serde_json::json;
 use std::process::ExitCode;
@@ -18,8 +18,8 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-fn new_core() -> Result<BluetoothCore<LibdbusTransport>, String> {
-    let transport = LibdbusTransport::connect().map_err(|err| err.message)?;
+fn new_core() -> Result<BluetoothCore<ZbusTransport>, String> {
+    let transport = ZbusTransport::connect().map_err(|err| err.message)?;
     let mut core = BluetoothCore::new(transport, AgentConfig::default());
     core.register_client(CLIENT_ID);
     let _ = core.init(now_ms());
@@ -316,7 +316,7 @@ pub fn execute_action_with_transport<T: BluezTransport>(
 pub fn run_action(args: &[String]) -> ExitCode {
     let (ok, action, error) = match parse_action(args) {
         Err((action, msg)) => (false, action, Some(msg.to_string())),
-        Ok(_) => match LibdbusTransport::connect() {
+        Ok(_) => match ZbusTransport::connect() {
             Ok(transport) => execute_action_with_transport(transport, args, None),
             Err(_) => {
                 let action = args.first().map(String::as_str).unwrap_or("").trim();
