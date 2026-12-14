@@ -4,6 +4,8 @@
 @define-color theme_text_color __QS_FG__;
 @define-color theme_selected_bg_color __QS_ACC__;
 @define-color theme_selected_fg_color __QS_BG__;
+@define-color selected_bg_color __QS_ACC__;
+@define-color selected_fg_color __QS_BG__;
 @define-color theme_tooltip_bg_color __QS_HOVER__;
 @define-color theme_tooltip_fg_color __QS_FG__;
 @define-color borders __QS_HOVER__;
@@ -105,9 +107,41 @@ treeview, textview, iconview {
     color: __QS_FG__;
 }
 
-treeview:selected, iconview:selected {
+treeview:selected,
+treeview:selected:backdrop,
+treeview.view:selected,
+treeview.view:selected:backdrop,
+iconview:selected,
+iconview:selected:backdrop,
+iconview.view:selected,
+iconview.view:selected:backdrop,
+.view:selected,
+.view:selected:backdrop,
+.view row:selected,
+.view row:selected:backdrop,
+.nemo-canvas-item:selected,
+.nemo-canvas-item:selected:backdrop,
+.nemo-window .nemo-canvas-item:selected,
+.nemo-window .nemo-canvas-item:selected:backdrop {
     background-color: __QS_ACC__;
     color: __QS_BG__;
+}
+
+.nemo-canvas-item:selected,
+.nemo-canvas-item:selected:backdrop {
+    border-radius: 6px;
+}
+
+.rubberband,
+rubberband,
+.nemo-window .rubberband,
+.content-view rubberband,
+.content-view .rubberband,
+treeview.view rubberband,
+iconview.view rubberband,
+flowbox rubberband {
+    border: 1px solid __QS_ACC__;
+    background-color: alpha(__QS_ACC__, 0.25);
 }
 
 menu, menubar, context-menu, popover {
@@ -190,7 +224,10 @@ list row:hover, .view row:hover {
     background-color: __QS_HOVER__;
 }
 
-list row:selected, .view row:selected {
+list row:selected,
+list row:selected:backdrop,
+.view row:selected,
+.view row:selected:backdrop {
     background-color: __QS_ACC__;
     color: __QS_BG__;
 }

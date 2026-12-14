@@ -790,6 +790,14 @@ class TestThemeManager(unittest.TestCase):
             # Cores da paleta presentes e chaves balanceadas
             for hx in ["#1e1e2e", "#cdd6f4", "#89b4fa"]:
                 self.assertIn(hx, css)
+            # Nemo/list selections remain visible when focused or unfocused.
+            self.assertIn("@define-color selected_bg_color #89b4fa;", css)
+            self.assertIn("treeview.view:selected:backdrop", css)
+            self.assertIn("iconview.view:selected:backdrop", css)
+            self.assertIn(".view row:selected:backdrop", css)
+            self.assertIn(".nemo-canvas-item:selected", css)
+            self.assertIn(".nemo-canvas-item:selected:backdrop", css)
+            self.assertIn(".rubberband", css)
             self.assertEqual(css.count("{"), css.count("}"))
             self.assertNotIn("__QS_", css)
 
@@ -963,6 +971,29 @@ class TestThemeManager(unittest.TestCase):
             # Accent aplicado no lugar do rosa do template
             self.assertNotIn("#f5c2e7", css.replace("#89b4fa", ""))
             self.assertIn("#89b4fa", css)
+
+    def test_gtk_theme_dir_uses_canonical_xdg_path_for_legacy_symlink(self):
+        import tempfile
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir) / "home"
+            canonical = home / ".local" / "share" / "themes"
+            canonical.mkdir(parents=True)
+            (home / ".themes").symlink_to(canonical)
+            with _patch.object(tm.Path, "home", return_value=home), \
+                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(home / ".local" / "share")}):
+                self.assertEqual(tm._resolve_gtk_themes_dir(), canonical)
+
+    def test_gtk_theme_dir_respects_custom_xdg_data_home_without_legacy_dir(self):
+        import tempfile
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir) / "home"
+            xdg_themes = Path(tmpdir) / "custom-data" / "themes"
+            with _patch.object(tm.Path, "home", return_value=home), \
+                 _patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(xdg_themes.parent)}):
+                self.assertFalse((home / ".themes").exists())
+                self.assertEqual(tm._resolve_gtk_themes_dir(), xdg_themes)
 
     def test_generate_gtk_per_theme_and_svg_recolor(self):
         import tempfile
