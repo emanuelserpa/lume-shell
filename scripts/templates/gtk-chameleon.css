@@ -144,14 +144,64 @@ flowbox rubberband {
     background-color: alpha(__QS_ACC__, 0.25);
 }
 
-menu, menubar, context-menu, popover {
+menubar, .menubar {
+    background-color: __QS_MANTLE__;
+    color: __QS_FG__;
+    border-bottom: 1px solid __QS_HOVER__;
+}
+
+menubar > menuitem, .menubar > menuitem {
+    padding: 4px 8px;
+    color: __QS_FG__;
+}
+
+menubar > menuitem:hover, .menubar > menuitem:hover {
+    background-color: __QS_HOVER__;
+    color: __QS_FG__;
+}
+
+menu, .menu, .context-menu, popover {
     background-color: __QS_SURF__;
     color: __QS_FG__;
     border: 1px solid __QS_HOVER__;
 }
 
+menu, .menu, .context-menu {
+    padding: 4px 0;
+}
+
+menu menuitem, .menu menuitem, .context-menu menuitem {
+    min-height: 16px;
+    min-width: 40px;
+    padding: 5px 10px;
+    color: __QS_FG__;
+}
+
 menuitem:hover, modelbutton:hover {
     background-color: __QS_HOVER__;
+}
+
+menuitem:disabled {
+    color: __QS_GREY__;
+}
+
+menuitem check, menuitem radio {
+    min-height: 16px;
+    min-width: 16px;
+    margin-right: 7px;
+}
+
+menu menuitem arrow {
+    min-height: 16px;
+    min-width: 16px;
+    margin-left: 10px;
+    -gtk-icon-source: -gtk-icontheme("pan-end-symbolic");
+}
+
+menu separator, .menu separator, .context-menu separator {
+    background-color: __QS_HOVER__;
+    min-height: 1px;
+    margin: 4px 0;
 }
 
 notebook {
@@ -180,15 +230,55 @@ scrollbar slider:hover {
     background-color: __QS_GREY__;
 }
 
+checkbutton.text-button label:not(:only-child):first-child,
+radiobutton.text-button label:not(:only-child):first-child {
+    margin-left: 4px;
+}
+
+checkbutton.text-button label:not(:only-child):last-child,
+radiobutton.text-button label:not(:only-child):last-child {
+    margin-right: 4px;
+}
+
 check, radio {
+    min-width: 14px;
+    min-height: 14px;
+    margin: 0 4px;
     background-color: __QS_SURF__;
     border: 1px solid __QS_GREY__;
+}
+
+check {
+    border-radius: 3px;
+}
+
+radio {
+    border-radius: 50%;
 }
 
 check:checked, radio:checked {
     background-color: __QS_ACC__;
     border-color: __QS_ACC__;
     color: __QS_BG__;
+}
+
+check:checked {
+    -gtk-icon-source: image(-gtk-recolor(url("resource:///org/gtk/libgtk/theme/Adwaita/assets/check-symbolic.svg")), -gtk-recolor(url("resource:///org/gtk/libgtk/theme/Adwaita/assets/check-symbolic.symbolic.png")));
+}
+
+radio:checked {
+    -gtk-icon-source: image(-gtk-recolor(url("resource:///org/gtk/libgtk/theme/Adwaita/assets/bullet-symbolic.svg")), -gtk-recolor(url("resource:///org/gtk/libgtk/theme/Adwaita/assets/bullet-symbolic.symbolic.png")));
+}
+
+menu menuitem check,
+menu menuitem check:checked,
+menu menuitem check:hover,
+menu menuitem radio,
+menu menuitem radio:checked,
+menu menuitem radio:hover {
+    background-color: transparent;
+    border-color: currentColor;
+    color: inherit;
 }
 
 switch {

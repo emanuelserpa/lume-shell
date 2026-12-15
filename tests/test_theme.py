@@ -790,8 +790,11 @@ class TestThemeManager(unittest.TestCase):
             # Cores da paleta presentes e chaves balanceadas
             for hx in ["#1e1e2e", "#cdd6f4", "#89b4fa"]:
                 self.assertIn(hx, css)
-            # Nemo/list selections remain visible when focused or unfocused.
+            # Nemo/list selections and menu/checkbox controls remain styled.
             self.assertIn("@define-color selected_bg_color #89b4fa;", css)
+            self.assertIn("menubar > menuitem", css)
+            self.assertIn("menu menuitem", css)
+            self.assertIn("check-symbolic.svg", css)
             self.assertIn("treeview.view:selected:backdrop", css)
             self.assertIn("iconview.view:selected:backdrop", css)
             self.assertIn(".view row:selected:backdrop", css)
