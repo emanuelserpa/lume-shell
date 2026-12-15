@@ -9,6 +9,7 @@ import sys
 
 from theme_colors import (
     brighten_hex,
+    darken_hex,
     generate_harmonized_semantics,
     rgb_to_oklch,
 )
@@ -115,7 +116,7 @@ def get_chameleon_fallback(variant: str = "chameleon", *, vendor_dir: str | None
     source = "#6750a4"
     light = target == "chameleon-light"
     roles = material_tonal_spot_roles(source, is_dark=not light, vendor_dir=vendor_dir)
-    semantics = generate_harmonized_semantics(280.0, 0.9 if light else 1.1)
+    semantics = generate_harmonized_semantics(280.0, 0.95 if light else 1.1, is_light=light)
     return material_chameleon_variant(target, source, roles, "", 0, 0.85, semantics)
 
 
@@ -185,6 +186,18 @@ def resolve_ansi_palette(palette: dict | None) -> dict:
     explicit = ansi_cfg.get("palette") if isinstance(ansi_cfg, dict) else None
     if isinstance(explicit, list) and len(explicit) == 16:
         slots = [str(item) for item in explicit]
+    elif str(info.get("category", "")).lower() == "light":
+        slots = [
+            surface, red, green, yellow, blue, pink, cyan, off_white,
+            darken_hex(grey, 0.08),
+            darken_hex(red, 0.06),
+            darken_hex(green, 0.06),
+            darken_hex(yellow, 0.06),
+            darken_hex(blue, 0.06),
+            darken_hex(pink, 0.06),
+            darken_hex(cyan, 0.06),
+            fg,
+        ]
     else:
         slots = [
             surface, red, green, yellow, blue, pink, cyan, off_white,

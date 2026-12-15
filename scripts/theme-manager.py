@@ -266,7 +266,7 @@ def extract_chameleon_palette(wallpaper_path=None, target_variant="chameleon", s
             dom_h = 220.0  # Fallback: azul ardósia
 
         sem_tonal = generate_harmonized_semantics(dom_h, 1.1)
-        sem_light = generate_harmonized_semantics(dom_h, 0.9)
+        sem_light = generate_harmonized_semantics(dom_h, 0.95, is_light=True)
         selected_color = source_color or _wallpaper_color_preference(path)
         source_hex = selected_color.lower() if selected_color else (
             "#{:02x}{:02x}{:02x}".format(*(chromatic_candidates[0][5] if chromatic_candidates else (90, 130, 170))))
@@ -2539,6 +2539,24 @@ def pick_gtk_theme(category: str) -> str:
     return "Adwaita"
 
 
+def _breeze_icon_variant_for_mode(current_icon: str | None, dark: bool) -> str | None:
+    """Return paired Breeze icon variant only when current icon theme is already Breeze."""
+    clean = str(current_icon or "").strip().strip("'\"").lower()
+    if clean not in ("breeze", "breeze-dark"):
+        return None
+    target = "breeze-dark" if dark else "breeze"
+    home = Path.home()
+    xdg_data = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
+    icon_dirs = (
+        home / ".icons",
+        xdg_data / "icons",
+        Path("/usr/share/icons"),
+    )
+    if any((base / target / "index.theme").is_file() or (base / target).is_dir() for base in icon_dirs):
+        return target
+    return None
+
+
 def _write_gtk_version_settings_ini(version: str, gtk_theme: str, dark: bool,
                                     config_home: Path | None = None) -> bool:
     base = config_home if config_home is not None else Path(
@@ -2555,16 +2573,42 @@ def _write_gtk_version_settings_ini(version: str, gtk_theme: str, dark: bool,
             # Reject syntactically broken INI files honestly instead of appending over corruption.
             parser = configparser.ConfigParser()
             parser.read_string(existing)
+        prev_rec = get_ownership_record(STATE_DIR, aid, ini)
+        prev_orig = (prev_rec or {}).get("originalValues") or {}
+        prev_applied = (prev_rec or {}).get("appliedValues") or {}
         prev_theme = _read_ini_key_raw(existing, "Settings", "gtk-theme-name")
         prev_dark = _read_ini_key_raw(existing, "Settings", "gtk-application-prefer-dark-theme")
+        prev_icon = _read_ini_key_raw(existing, "Settings", "gtk-icon-theme-name")
         dark_val = "1" if dark else "0"
+        updates = {
+            "gtk-theme-name": gtk_theme,
+            "gtk-application-prefer-dark-theme": dark_val,
+        }
+        orig_values = {
+            "gtk-theme-name": prev_theme,
+            "gtk-application-prefer-dark-theme": prev_dark,
+        }
+        applied_values = dict(updates)
+        managed_keys = ["gtk-theme-name", "gtk-application-prefer-dark-theme"]
+
+        next_icon = _breeze_icon_variant_for_mode(prev_icon, dark)
+        if next_icon is not None:
+            updates["gtk-icon-theme-name"] = next_icon
+            if (
+                "gtk-icon-theme-name" in prev_orig
+                and prev_icon is not None
+                and prev_icon.strip() == str(prev_applied.get("gtk-icon-theme-name", "")).strip()
+            ):
+                orig_values["gtk-icon-theme-name"] = prev_orig["gtk-icon-theme-name"]
+            else:
+                orig_values["gtk-icon-theme-name"] = prev_icon
+            applied_values["gtk-icon-theme-name"] = next_icon
+            managed_keys.append("gtk-icon-theme-name")
+
         updated = update_ini_section_keys_preserving(
             existing,
             "Settings",
-            {
-                "gtk-theme-name": gtk_theme,
-                "gtk-application-prefer-dark-theme": dark_val,
-            },
+            updates,
         )
         atomic_write_text(ini, updated, reject_symlink=True)
         save_ownership_record(
@@ -2573,15 +2617,9 @@ def _write_gtk_version_settings_ini(version: str, gtk_theme: str, dark: bool,
             ini,
             operation="modify_keys",
             original_existed=orig_existed,
-            original_values={
-                "gtk-theme-name": prev_theme,
-                "gtk-application-prefer-dark-theme": prev_dark,
-            },
-            applied_values={
-                "gtk-theme-name": gtk_theme,
-                "gtk-application-prefer-dark-theme": dark_val,
-            },
-            managed_keys=["gtk-theme-name", "gtk-application-prefer-dark-theme"],
+            original_values=orig_values,
+            applied_values=applied_values,
+            managed_keys=managed_keys,
         )
         return True
     except Exception:
@@ -2878,13 +2916,18 @@ def restore_gtk_managed_config(
                     gtk_themes_to_check.add(applied_theme)
                 if matches_lume:
                     orig = (rec or {}).get("originalValues") or {}
+                    restore_map = {
+                        "gtk-theme-name": orig.get("gtk-theme-name"),
+                        "gtk-application-prefer-dark-theme": orig.get("gtk-application-prefer-dark-theme"),
+                    }
+                    if "gtk-icon-theme-name" in applied:
+                        cur_icon = (_read_ini_key_raw(content, "Settings", "gtk-icon-theme-name") or "").strip()
+                        if cur_icon == str(applied.get("gtk-icon-theme-name", "")).strip():
+                            restore_map["gtk-icon-theme-name"] = orig.get("gtk-icon-theme-name")
                     updated = update_ini_section_keys_preserving(
                         content,
                         "Settings",
-                        {
-                            "gtk-theme-name": orig.get("gtk-theme-name"),
-                            "gtk-application-prefer-dark-theme": orig.get("gtk-application-prefer-dark-theme"),
-                        },
+                        restore_map,
                     )
                     atomic_write_text(ini, updated, reject_symlink=True)
                     restored_ini.append(sub)
@@ -3271,6 +3314,19 @@ def _inspect_gsettings_interface() -> dict:
         return {"binary": True, "schema": False, "keys": set(), "mock_empty": False}
 
 
+def _get_gsetting_key(key: str) -> str | None:
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", key],
+            capture_output=True, text=True, timeout=5,
+        )
+        if res.returncode == 0:
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
 def _set_gsetting_key(key: str, value: str) -> bool:
     try:
         res = subprocess.run(
@@ -3364,6 +3420,10 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
                     warnings.append("Falha ao aplicar org.gnome.desktop.interface gtk-theme.")
             else:
                 warnings.append("Chave gtk-theme indisponível no schema org.gnome.desktop.interface.")
+            if not assume_all and "icon-theme" in available_keys:
+                next_gs_icon = _breeze_icon_variant_for_mode(_get_gsetting_key("icon-theme"), dark)
+                if next_gs_icon is not None:
+                    _set_gsetting_key("icon-theme", f"'{next_gs_icon}'")
 
         if "libadwaita" in targets:
             if assume_all or "accent-color" in available_keys:

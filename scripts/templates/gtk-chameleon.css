@@ -19,7 +19,12 @@
     outline-style: none;
 }
 
-window, dialog, assistant, printdialog {
+window, dialog, assistant, printdialog, .background {
+    background-color: __QS_BG__;
+    color: __QS_FG__;
+}
+
+toolbar, .toolbar, .primary-toolbar, combobox, combobox box, frame, scrolledwindow {
     background-color: __QS_BG__;
     color: __QS_FG__;
 }
@@ -85,12 +90,17 @@ button.destructive-action {
     border-color: __QS_RED__;
 }
 
-entry, spinbutton, searchbar {
+entry, entry text, entry > text, spinbutton, searchbar, combobox entry {
     background-color: __QS_SURF__;
     color: __QS_FG__;
     border: 1px solid __QS_HOVER__;
     border-radius: 6px;
     padding: 4px 8px;
+}
+
+entry text, entry > text {
+    border: none;
+    padding: 0;
 }
 
 entry:focus {
@@ -217,6 +227,10 @@ notebook tab {
 notebook tab:checked {
     background-color: __QS_HOVER__;
     color: __QS_FG__;
+}
+
+scrollbar, scrollbar trough {
+    background-color: __QS_BG__;
 }
 
 scrollbar slider {
