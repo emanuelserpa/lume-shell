@@ -1,5 +1,6 @@
 //! Native XDG path migration (`shell.qml` boot) and lightweight bar/workspace/glass settings.
 
+use crate::compositor::CompositorClient;
 use crate::paths;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Map, Value};
@@ -775,36 +776,97 @@ pub fn workspace_settings_cli(args: &[String]) -> (String, i32) {
 const GLASS_DEFAULT_ALPHA: f64 = 0.68;
 const GLASS_MIN_ALPHA: f64 = 0.35;
 const GLASS_MAX_ALPHA: f64 = 0.90;
+const GLASS_DEFAULT_BLUR: bool = true;
 
-fn read_glass_alpha(file: &Path) -> f64 {
-    paths::migrate_file(file);
-    let Ok(raw) = fs::read_to_string(file) else {
-        return GLASS_DEFAULT_ALPHA;
-    };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-        return GLASS_DEFAULT_ALPHA;
-    };
-    let Some(num) = val.get("alpha").and_then(Value::as_f64) else {
-        return GLASS_DEFAULT_ALPHA;
-    };
-    if !num.is_finite() {
-        return GLASS_DEFAULT_ALPHA;
-    }
-    num.clamp(GLASS_MIN_ALPHA, GLASS_MAX_ALPHA)
+#[derive(Clone, Copy, Debug)]
+struct GlassSettings {
+    alpha: f64,
+    blur: bool,
 }
 
-pub fn glass_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+impl Default for GlassSettings {
+    fn default() -> Self {
+        Self {
+            alpha: GLASS_DEFAULT_ALPHA,
+            blur: GLASS_DEFAULT_BLUR,
+        }
+    }
+}
+
+fn read_glass_settings(file: &Path) -> GlassSettings {
+    paths::migrate_file(file);
+    let Ok(raw) = fs::read_to_string(file) else {
+        return GlassSettings::default();
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return GlassSettings::default();
+    };
+    let alpha = val
+        .get("alpha")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .map(|n| n.clamp(GLASS_MIN_ALPHA, GLASS_MAX_ALPHA))
+        .unwrap_or(GLASS_DEFAULT_ALPHA);
+    let blur = val
+        .get("blur")
+        .and_then(Value::as_bool)
+        .unwrap_or(GLASS_DEFAULT_BLUR);
+    GlassSettings { alpha, blur }
+}
+
+fn write_glass_settings(file: &Path, cfg: GlassSettings) -> std::io::Result<()> {
+    let text = json!({
+        "version": VERSION,
+        "alpha": cfg.alpha,
+        "blur": cfg.blur,
+    })
+    .to_string()
+        + "\n";
+    paths::write_atomic_private(file, text.as_bytes())
+}
+
+fn parse_bool_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "on" | "yes" => Some(true),
+        "0" | "false" | "off" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+pub fn glass_settings_with(
+    file: &Path,
+    args: &[String],
+    apply_blur: &mut dyn FnMut(bool),
+) -> (String, i32) {
     let action = args.first().map(String::as_str).unwrap_or("get");
     match action {
-        "get" => (
-            json!({
-                "ok": true,
-                "version": VERSION,
-                "alpha": read_glass_alpha(file),
-            })
-            .to_string(),
-            0,
-        ),
+        "get" => {
+            let cfg = read_glass_settings(file);
+            (
+                json!({
+                    "ok": true,
+                    "version": VERSION,
+                    "alpha": cfg.alpha,
+                    "blur": cfg.blur,
+                })
+                .to_string(),
+                0,
+            )
+        }
+        "sync" if args.len() == 1 => {
+            let cfg = read_glass_settings(file);
+            apply_blur(cfg.blur);
+            (
+                json!({
+                    "ok": true,
+                    "version": VERSION,
+                    "alpha": cfg.alpha,
+                    "blur": cfg.blur,
+                })
+                .to_string(),
+                0,
+            )
+        }
         "set" if args.len() == 2 => {
             let parsed = args[1].trim().parse::<f64>();
             let Ok(num) = parsed else {
@@ -823,10 +885,17 @@ pub fn glass_settings_at(file: &Path, args: &[String]) -> (String, i32) {
             }
             let clamped = num.clamp(GLASS_MIN_ALPHA, GLASS_MAX_ALPHA);
             let alpha = (clamped * 100.0).round() / 100.0;
-            let text = format!("{{\"version\":{VERSION},\"alpha\":{alpha}}}\n");
-            match paths::write_atomic_private(file, text.as_bytes()) {
+            let mut cfg = read_glass_settings(file);
+            cfg.alpha = alpha;
+            match write_glass_settings(file, cfg) {
                 Ok(()) => (
-                    json!({"ok": true, "version": VERSION, "alpha": alpha}).to_string(),
+                    json!({
+                        "ok": true,
+                        "version": VERSION,
+                        "alpha": cfg.alpha,
+                        "blur": cfg.blur,
+                    })
+                    .to_string(),
                     0,
                 ),
                 Err(e) => (
@@ -835,17 +904,51 @@ pub fn glass_settings_at(file: &Path, args: &[String]) -> (String, i32) {
                 ),
             }
         }
+        "set-blur" if args.len() == 2 => {
+            let Some(blur) = parse_bool_flag(&args[1]) else {
+                return (
+                    json!({"ok": false, "version": VERSION, "error": "Valor de blur inválido"})
+                        .to_string(),
+                    2,
+                );
+            };
+            let mut cfg = read_glass_settings(file);
+            cfg.blur = blur;
+            match write_glass_settings(file, cfg) {
+                Ok(()) => {
+                    apply_blur(cfg.blur);
+                    (
+                        json!({
+                            "ok": true,
+                            "version": VERSION,
+                            "alpha": cfg.alpha,
+                            "blur": cfg.blur,
+                        })
+                        .to_string(),
+                        0,
+                    )
+                }
+                Err(e) => (
+                    json!({"ok": false, "version": VERSION, "error": e.to_string()}).to_string(),
+                    1,
+                ),
+            }
+        }
         _ => (
-            json!({"ok": false, "version": VERSION, "error": "Uso: glass-settings [get|set <alpha>]"})
+            json!({"ok": false, "version": VERSION, "error": "Uso: glass-settings [get|sync|set <alpha>|set-blur <0|1>]"})
                 .to_string(),
             2,
         ),
     }
 }
 
+pub fn glass_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+    glass_settings_with(file, args, &mut |_| {})
+}
+
 pub fn glass_settings_cli(args: &[String]) -> (String, i32) {
     let target = paths::state_dir().join("glass.json");
-    glass_settings_at(&target, args)
+    glass_settings_with(&target, args, &mut CompositorClient::set_shell_layer_blur)
 }
 
 #[cfg(test)]
@@ -964,9 +1067,34 @@ mod tests {
         assert_eq!(v["occupiedOnly"], false);
 
         let glass_file = root.join("glass.json");
+        let mut blur_calls = Vec::new();
+        let (g_def, gd_rc) = glass_settings_with(&glass_file, &["get".to_string()], &mut |b| blur_calls.push(b));
+        assert_eq!(gd_rc, 0);
+        assert_eq!(serde_json::from_str::<Value>(&g_def).unwrap()["blur"], true);
         let (g_set, g_rc) = glass_settings_at(&glass_file, &["set".to_string(), "0.99".to_string()]);
         assert_eq!(g_rc, 0);
-        assert_eq!(serde_json::from_str::<Value>(&g_set).unwrap()["alpha"], 0.9);
+        let g_set_v: Value = serde_json::from_str(&g_set).unwrap();
+        assert_eq!(g_set_v["alpha"], 0.9);
+        assert_eq!(g_set_v["blur"], true);
+        let (g_blur, gb_rc) = glass_settings_with(
+            &glass_file,
+            &["set-blur".to_string(), "0".to_string()],
+            &mut |b| blur_calls.push(b),
+        );
+        assert_eq!(gb_rc, 0);
+        let g_blur_v: Value = serde_json::from_str(&g_blur).unwrap();
+        assert_eq!(g_blur_v["blur"], false);
+        assert_eq!(g_blur_v["alpha"], 0.9);
+        let (g_sync, gs_rc) = glass_settings_with(
+            &glass_file,
+            &["sync".to_string()],
+            &mut |b| blur_calls.push(b),
+        );
+        assert_eq!(gs_rc, 0);
+        assert_eq!(serde_json::from_str::<Value>(&g_sync).unwrap()["blur"], false);
+        assert_eq!(blur_calls, vec![false, false]);
+        let (_, g_bad_blur_rc) = glass_settings_at(&glass_file, &["set-blur".to_string(), "nope".to_string()]);
+        assert_eq!(g_bad_blur_rc, 2);
         let (g_nan, g_nan_rc) = glass_settings_at(&glass_file, &["set".to_string(), "NaN".to_string()]);
         assert_eq!(g_nan_rc, 1);
         assert_eq!(serde_json::from_str::<Value>(&g_nan).unwrap()["ok"], false);

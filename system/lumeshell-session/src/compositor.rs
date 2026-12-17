@@ -1,4 +1,5 @@
 use crate::sysfs::{is_lume_lock_held, is_lume_lock_ready, runtime_dir};
+use serde_json::Value;
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
@@ -43,6 +44,14 @@ pub fn detect_desktop(desktop_env: &str, labwc_pid: &str) -> DesktopKind {
     } else {
         DesktopKind::Other
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EcoVisuals {
+    pub blur_enabled: Option<bool>,
+    pub blur_passes: Option<i64>,
+    pub blur_size: Option<i64>,
+    pub animations: Option<bool>,
 }
 
 pub struct CompositorClient;
@@ -111,6 +120,131 @@ impl CompositorClient {
             .status();
     }
 
+    fn hypr_config_bool_cmd(lua_expr: &str, keyword_cmd: &str) {
+        if Self::hypr_socket_path().is_none() {
+            return;
+        }
+        if let Ok(resp) = Self::send_hypr(lua_expr) {
+            if resp.trim() == "ok" {
+                return;
+            }
+        }
+        if let Err(err) = Self::send_hypr(keyword_cmd) {
+            eprintln!("lumeshell-session: failed '{keyword_cmd}': {err}");
+        }
+    }
+
+    pub fn hypr_option_bool(option: &str) -> Option<bool> {
+        if Self::hypr_socket_path().is_none() {
+            return None;
+        }
+        let resp = Self::send_hypr(&format!("j/getoption {option}")).ok()?;
+        let val: Value = serde_json::from_str(&resp).ok()?;
+        if let Some(b) = val.get("bool").and_then(Value::as_bool) {
+            return Some(b);
+        }
+        val.get("int").and_then(Value::as_i64).map(|n| n != 0)
+    }
+
+    pub fn hypr_option_int(option: &str) -> Option<i64> {
+        if Self::hypr_socket_path().is_none() {
+            return None;
+        }
+        let resp = Self::send_hypr(&format!("j/getoption {option}")).ok()?;
+        let val: Value = serde_json::from_str(&resp).ok()?;
+        val.get("int").and_then(Value::as_i64)
+    }
+
+    pub fn set_blur(enabled: bool) {
+        let val = if enabled { "true" } else { "false" };
+        Self::hypr_config_bool_cmd(
+            &format!("eval hl.config({{decoration={{blur={{enabled={val}}}}}}})"),
+            &format!("keyword decoration:blur:enabled {val}"),
+        );
+    }
+
+    pub fn set_blur_quality(passes: Option<i64>, size: Option<i64>) {
+        if Self::hypr_socket_path().is_none() {
+            return;
+        }
+        match (passes, size) {
+            (Some(p), Some(s)) => {
+                let lua = format!("eval hl.config({{decoration={{blur={{passes={p},size={s}}}}}}})");
+                if let Ok(resp) = Self::send_hypr(&lua) {
+                    if resp.trim() == "ok" {
+                        return;
+                    }
+                }
+                let _ = Self::send_hypr(&format!("keyword decoration:blur:passes {p}"));
+                let _ = Self::send_hypr(&format!("keyword decoration:blur:size {s}"));
+            }
+            (Some(p), None) => {
+                Self::hypr_config_bool_cmd(
+                    &format!("eval hl.config({{decoration={{blur={{passes={p}}}}}}})"),
+                    &format!("keyword decoration:blur:passes {p}"),
+                );
+            }
+            (None, Some(s)) => {
+                Self::hypr_config_bool_cmd(
+                    &format!("eval hl.config({{decoration={{blur={{size={s}}}}}}})"),
+                    &format!("keyword decoration:blur:size {s}"),
+                );
+            }
+            (None, None) => {}
+        }
+    }
+
+    pub fn set_animations_enabled(enabled: bool) {
+        let val = if enabled { "true" } else { "false" };
+        Self::hypr_config_bool_cmd(
+            &format!("eval hl.config({{animations={{enabled={val}}}}})"),
+            &format!("keyword animations:enabled {val}"),
+        );
+    }
+
+    pub fn query_eco_visuals() -> EcoVisuals {
+        EcoVisuals {
+            blur_enabled: None,
+            blur_passes: Self::hypr_option_int("decoration:blur:passes"),
+            blur_size: Self::hypr_option_int("decoration:blur:size"),
+            animations: Self::hypr_option_bool("animations:enabled"),
+        }
+    }
+
+    pub fn apply_eco_visuals(visuals: EcoVisuals) {
+        if let Some(b) = visuals.blur_enabled {
+            Self::set_blur(b);
+        }
+        Self::set_blur_quality(visuals.blur_passes, visuals.blur_size);
+        if let Some(a) = visuals.animations {
+            Self::set_animations_enabled(a);
+        }
+    }
+
+    pub fn set_shell_layer_blur(enabled: bool) {
+        if Self::desktop_kind() != DesktopKind::Hyprland || Self::hypr_socket_path().is_none() {
+            return;
+        }
+        let (lua_cmds, modern_cmds, legacy_cmds) = hypr_layer_blur_commands(enabled);
+        let lua_ok = lua_cmds.iter().all(|cmd| {
+            Self::send_hypr(cmd).is_ok_and(|resp| resp.trim() == "ok")
+        });
+        if lua_ok {
+            return;
+        }
+        let modern_ok = modern_cmds.iter().all(|cmd| {
+            Self::send_hypr(cmd).is_ok_and(|resp| resp.trim() == "ok")
+        });
+        if modern_ok {
+            return;
+        }
+        for cmd in legacy_cmds {
+            if let Err(err) = Self::send_hypr(&cmd) {
+                eprintln!("lumeshell-session: failed '{cmd}': {err}");
+            }
+        }
+    }
+
     fn lume_shell_bin() -> PathBuf {
         if let Ok(custom) = env::var("LUME_SHELL_BIN") {
             if !custom.is_empty() {
@@ -135,14 +269,7 @@ impl Actions for CompositorClient {
     }
 
     fn set_animations(&self, enabled: bool) {
-        if Self::hypr_socket_path().is_none() {
-            return;
-        }
-        let val = if enabled { "true" } else { "false" };
-        let cmd = format!("eval hl.config({{animations={{enabled={val}}}}})");
-        if let Err(err) = Self::send_hypr(&cmd) {
-            eprintln!("lumeshell-session: failed animations={val}: {err}");
-        }
+        Self::set_animations_enabled(enabled);
     }
 
     fn set_monitor_disabled(&self, output: &str, disabled: bool) {
@@ -529,6 +656,38 @@ pub fn run_session_action(action: Option<&str>) -> Result<(), String> {
     }
 }
 
+pub fn hypr_layer_blur_commands(enabled: bool) -> (Vec<String>, Vec<String>, Vec<String>) {
+    if enabled {
+        let lua = vec![
+            r#"eval hl.layer_rule({name="lume-shell-blur",match={namespace="^(quickshell.*)$"},blur=true,blur_popups=true,ignore_alpha=0.2})"#.to_string(),
+            r#"eval hl.layer_rule({name="lume-shell-transparent-bar-blur",match={namespace="^(lume-shell-transparent-bar)$"},blur=false,blur_popups=true,ignore_alpha=0.2})"#.to_string(),
+        ];
+        let modern = vec![
+            "keyword layerrule match:namespace ^(quickshell.*)$, blur on, blur_popups on, ignore_alpha 0.2".to_string(),
+            "keyword layerrule match:namespace ^(lume-shell-transparent-bar)$, blur off, blur_popups on, ignore_alpha 0.2".to_string(),
+        ];
+        let legacy = vec![
+            "keyword layerrule blur, ^(quickshell.*)$".to_string(),
+            "keyword layerrule ignorealpha 0.2, ^(quickshell.*)$".to_string(),
+        ];
+        (lua, modern, legacy)
+    } else {
+        let lua = vec![
+            r#"eval hl.layer_rule({name="lume-shell-blur",match={namespace="^(quickshell.*)$"},blur=false,blur_popups=false})"#.to_string(),
+            r#"eval hl.layer_rule({name="lume-shell-transparent-bar-blur",match={namespace="^(lume-shell-transparent-bar)$"},blur=false,blur_popups=false})"#.to_string(),
+        ];
+        let modern = vec![
+            "keyword layerrule match:namespace ^(quickshell.*)$, blur off, blur_popups off".to_string(),
+            "keyword layerrule match:namespace ^(lume-shell-transparent-bar)$, blur off, blur_popups off".to_string(),
+        ];
+        let legacy = vec![
+            "keyword layerrule unset, ^(quickshell.*)$".to_string(),
+            "keyword layerrule unset, ^(lume-shell-transparent-bar)$".to_string(),
+        ];
+        (lua, modern, legacy)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,5 +726,21 @@ Monitor DP-1 (ID 1):
         assert!(is_valid_hypr_address("0x55a12bc"));
         assert!(is_valid_hypr_address("55a12bc"));
         assert!(!is_valid_hypr_address("bad-addr!"));
+    }
+
+    #[test]
+    fn builds_hypr_layer_blur_ipc_commands_for_lua_and_conf() {
+        let (lua_on, mod_on, leg_on) = hypr_layer_blur_commands(true);
+        assert_eq!(lua_on.len(), 2);
+        assert!(lua_on[0].contains("lume-shell-blur"));
+        assert!(lua_on[0].contains("blur=true"));
+        assert!(lua_on[1].contains("lume-shell-transparent-bar"));
+        assert!(mod_on[0].contains("blur on"));
+        assert!(leg_on[0].contains("blur, ^(quickshell.*)$"));
+
+        let (lua_off, mod_off, leg_off) = hypr_layer_blur_commands(false);
+        assert!(lua_off[0].contains("blur=false"));
+        assert!(mod_off[0].contains("blur off"));
+        assert!(leg_off[0].contains("unset, ^(quickshell.*)$"));
     }
 }

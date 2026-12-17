@@ -1794,6 +1794,7 @@ Item {
                 colorApplyBusy: colorApplyProc.running
                 glassExpanded: root.glassExpanded
                 glassAlpha: GlassState.alpha
+                glassBlurEnabled: GlassState.blurEnabled
                 labwcSession: root.themeColors.labwcSession
                 glassError: GlassState.error
                 onVariantRequested: function(index, themeId) {
@@ -1812,6 +1813,7 @@ Item {
                 onGlassDisclosureRequested: root.glassExpanded = !root.glassExpanded
                 onAlphaRequested: function(alpha) { GlassState.setAlpha(alpha) }
                 onResetAlphaRequested: GlassState.setAlpha(0.68)
+                onBlurToggleRequested: function(enabled) { GlassState.setBlurEnabled(enabled) }
             }
 
             // =================================================================

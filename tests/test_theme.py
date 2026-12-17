@@ -776,6 +776,35 @@ class TestThemeManager(unittest.TestCase):
         self.assertTrue(ok_light)
         self.assertIn("prefer-light", " ".join(" ".join(c) for c in calls))
 
+    def test_sync_gtk_theme_bounces_same_theme_name_for_reload(self):
+        import subprocess as _sp
+        from unittest.mock import patch as _patch
+        base = Path(self._tmpdir.name) / "home"
+        cfg_home = base / ".config"
+        set_calls = []
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["gsettings", "list-keys", "org.gnome.desktop.interface"]:
+                return _sp.CompletedProcess(
+                    args=cmd, returncode=0,
+                    stdout="color-scheme\ngtk-theme\naccent-color\n", stderr="",
+                )
+            if cmd[:4] == ["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"]:
+                return _sp.CompletedProcess(args=cmd, returncode=0, stdout="'chameleon'\n", stderr="")
+            if cmd[:3] == ["gsettings", "set", "org.gnome.desktop.interface"]:
+                set_calls.append((cmd[3], cmd[4]))
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+        with _patch.object(tm.shutil, "which", return_value="/usr/bin/gsettings"), \
+             _patch.object(tm.subprocess, "run", side_effect=fake_run):
+            ok = tm.sync_gtk_theme(
+                "chameleon", tm.THEMES["catppuccin-mocha"],
+                config_home=cfg_home,
+                themes_dir=base / ".themes")
+        self.assertTrue(ok)
+        theme_sets = [val for key, val in set_calls if key == "gtk-theme"]
+        self.assertEqual(theme_sets, ["Adwaita", "chameleon"])
+
     def test_generate_gtk_chameleon_theme(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -21,6 +21,7 @@ Item {
     property bool colorApplyBusy: false
     property bool glassExpanded: false
     property real glassAlpha: 0.68
+    property bool glassBlurEnabled: true
     property bool labwcSession: false
     property string glassError: ""
     readonly property color cForeground: root.themeColors.foreground
@@ -34,6 +35,7 @@ Item {
     signal glassDisclosureRequested()
     signal alphaRequested(real alpha)
     signal resetAlphaRequested()
+    signal blurToggleRequested(bool enabled)
     implicitHeight: panelColumn.implicitHeight
     Column {
         id: panelColumn
@@ -327,6 +329,62 @@ Item {
 
                         HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.resetAlphaRequested() }
+                    }
+                }
+
+                RowLayout {
+                    visible: (root.glassExpanded || root.kbZone === "glass") && !root.labwcSession
+                    width: parent.width
+                    spacing: root.themeColors.spacingTokens.md
+
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: "Desfoque do shell (Hyprland)"
+                            color: root.cForeground
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.caption
+                            font.weight: Font.DemiBold
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "Aplica blur nas janelas e popups do shell via IPC"
+                            color: root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        id: blurTogglePill
+                        objectName: "glass-blur-toggle"
+                        width: blurToggleLabel.implicitWidth + 20
+                        height: 26
+                        radius: 13
+                        color: root.glassBlurEnabled
+                               ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                               : (blurHov.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
+                        border.width: 1
+                        border.color: root.glassBlurEnabled ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                        Text {
+                            id: blurToggleLabel
+                            anchors.centerIn: parent
+                            text: root.glassBlurEnabled ? "Ativado" : "Desativado"
+                            color: root.glassBlurEnabled ? root.cAccent : root.cSecondary
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                            font.weight: Font.DemiBold
+                        }
+
+                        HoverHandler { id: blurHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: root.blurToggleRequested(!root.glassBlurEnabled)
+                        }
                     }
                 }
             }

@@ -51,7 +51,9 @@ PopupWindow {
     implicitWidth: root.theme.popupWidths.medium
     implicitHeight: mainColumn.implicitHeight + root.theme.popupInsets.large * 2
     color: "transparent"
+    // qmllint disable unqualified
     surfaceFormat.opaque: false
+    // qmllint enable unqualified
     visible: false
     grabFocus: true
 
@@ -74,7 +76,7 @@ PopupWindow {
         : (root.isExtraLowPower && root.percentage > 15 ? root.theme.green : root.levelColor)
 
     onVisibleChanged: {
-        if (visible)
+        if (root.visible)
             card.forceActiveFocus()
     }
 
@@ -382,7 +384,7 @@ PopupWindow {
                         Text {
                             visible: root.isExtraLowPower
                             width: parent.width
-                            text: "Teto 1,6 GHz · Turbo desligado · Volta a Equilibrado na tomada"
+                            text: "Teto 1,6 GHz · Turbo/GPU, blur leve e brilho 40% · Volta na tomada"
                             color: root.theme.surfaceVariantForeground
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.caption

@@ -798,7 +798,7 @@ Item {
                             tablerIcon: "leaf"
                             iconColor: PowerProfileState.autoUltraEcoEnabled ? root.cGreen : root.cSecondary
                             title: "Ultra Eco automático aos 15%"
-                            description: "Limita CPU a 1,6 GHz e desativa turbo quando a bateria estiver crítica"
+                            description: "Limita CPU/GPU, reduz blur/animações e ajusta brilho para 40% em bateria crítica"
                             checked: PowerProfileState.autoUltraEcoEnabled
                             onToggleRequested: function(enabled) {
                                 PowerProfileState.setUserAutomation(

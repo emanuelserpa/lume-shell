@@ -3271,6 +3271,19 @@ def _inspect_gsettings_interface() -> dict:
         return {"binary": True, "schema": False, "keys": set(), "mock_empty": False}
 
 
+def _get_gsetting_key(key: str) -> str | None:
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", key],
+            capture_output=True, text=True, timeout=5,
+        )
+        if res.returncode == 0:
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
 def _set_gsetting_key(key: str, value: str) -> bool:
     try:
         res = subprocess.run(
@@ -3359,6 +3372,11 @@ def sync_gtk_theme(theme_id: str, theme_dict: dict | None = None,
 
         if ("gtk3" in targets or "gtk4" in targets):
             if assume_all or "gtk-theme" in available_keys:
+                current_gs_theme = (_get_gsetting_key("gtk-theme") or "").strip().strip("'\"")
+                if current_gs_theme == gtk_theme and gtk_theme != "Adwaita":
+                    # Bounce through Adwaita so running GTK 3 processes (like xdg-desktop-portal-gtk)
+                    # reload updated CSS when switching chameleon <-> chameleon-light or wallpaper.
+                    _set_gsetting_key("gtk-theme", "Adwaita")
                 gtk_theme_gs_ok = _set_gsetting_key("gtk-theme", gtk_theme)
                 if not gtk_theme_gs_ok:
                     warnings.append("Falha ao aplicar org.gnome.desktop.interface gtk-theme.")
