@@ -1,7 +1,11 @@
 //! Native power-profile, CPU boost, battery charge-limit controls, and multi-call privileged writers.
 
 use crate::bounded::run_command_bounded;
-use crate::hw::{battery_charge_limit_status_json, cpu_boost_status_json, is_writable, power_supply_on_ac, read_u64_file};
+use crate::compositor::{CompositorClient, EcoVisuals};
+use crate::hw::{
+    battery_charge_limit_status_json, brightness_action, brightness_status_json,
+    cpu_boost_status_json, is_writable, power_supply_on_ac, read_u64_file,
+};
 use crate::paths;
 use crate::power_policy::{load_user_automations, run_bounded_status, user_automations_path};
 use serde::{Deserialize, Serialize};
@@ -15,6 +19,9 @@ use std::time::Duration;
 const VERSION: u32 = 1;
 const EXTRA_LOW_POWER_ID: &str = "extra-low-power";
 const EXTRA_LOW_POWER_CAP_KHZ: u64 = 1_600_000;
+const EXTRA_LOW_POWER_BRIGHTNESS_PCT: u64 = 40;
+const EXTRA_LOW_POWER_BLUR_PASSES: i64 = 1;
+const EXTRA_LOW_POWER_BLUR_SIZE: i64 = 6;
 
 const SYS_ROOT: &str = "/sys";
 const SYS_POWER_SUPPLY: &str = "/sys/class/power_supply";
@@ -30,6 +37,11 @@ struct SavedPowerProfileState {
     auto: bool,
     previous_profile: Option<String>,
     previous_boost: Option<bool>,
+    previous_blur: Option<bool>,
+    previous_blur_passes: Option<i64>,
+    previous_blur_size: Option<i64>,
+    previous_animations: Option<bool>,
+    previous_brightness: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -143,6 +155,37 @@ impl SysfsUndo {
         Ok(())
     }
 
+    fn record_and_write_optional(
+        &mut self,
+        path: &Path,
+        prev_val: String,
+        new_val: &str,
+        writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+    ) -> Result<(), String> {
+        if prev_val.trim() == new_val.trim() {
+            return Ok(());
+        }
+        match writer(path, new_val) {
+            Ok(()) => {
+                self.entries.push((path.to_path_buf(), prev_val));
+                Ok(())
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::Unsupported
+                        | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                // Some kernels/firmwares (e.g. lockdown=integrity or BIOS-locked ASPM)
+                // expose writable-looking sysfs nodes that return EPERM/EINVAL at runtime.
+                Ok(())
+            }
+            Err(e) => Err(format!("failed to write {}: {e}", path.display())),
+        }
+    }
+
     fn rollback_with(self, writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>) -> Vec<String> {
         let mut errors = Vec::new();
         for (path, prev) in self.entries.into_iter().rev() {
@@ -210,12 +253,22 @@ fn apply_cpufreq_cap_at(
         let avail_gov = policy.join("scaling_available_governors");
         let cur_gov = policy.join("scaling_governor");
 
+        let epp_avail_path = policy.join("energy_performance_available_preferences");
+        let epp_cur_path = policy.join("energy_performance_preference");
+
         match cap_mode {
             "cap-1600000" => {
                 if avail_gov.is_file() && cur_gov.is_file() {
                     if let Ok(avail) = fs::read_to_string(&avail_gov) {
                         if avail.split_whitespace().any(|g| g == "schedutil") {
                             undo.record_and_write(&cur_gov, "schedutil", writer)?;
+                        }
+                    }
+                }
+                if epp_avail_path.is_file() && epp_cur_path.is_file() {
+                    if let Ok(avail) = fs::read_to_string(&epp_avail_path) {
+                        if avail.split_whitespace().any(|p| p == "power") {
+                            undo.record_and_write(&epp_cur_path, "power", writer)?;
                         }
                     }
                 }
@@ -234,6 +287,21 @@ fn apply_cpufreq_cap_at(
                         undo.record_and_write(&cur_max_path, &max_f.to_string(), writer)?;
                     }
                 }
+                if epp_avail_path.is_file() && epp_cur_path.is_file() {
+                    if let (Ok(cur), Ok(avail)) = (
+                        fs::read_to_string(&epp_cur_path),
+                        fs::read_to_string(&epp_avail_path),
+                    ) {
+                        if cur.trim() == "power" {
+                            let target_epp = ["balance_performance", "default", "balance_power"]
+                                .into_iter()
+                                .find(|cand| avail.split_whitespace().any(|a| a == *cand));
+                            if let Some(epp) = target_epp {
+                                undo.record_and_write(&epp_cur_path, epp, writer)?;
+                            }
+                        }
+                    }
+                }
                 if avail_gov.is_file() && cur_gov.is_file() {
                     if let (Ok(cur), Ok(avail)) =
                         (fs::read_to_string(&cur_gov), fs::read_to_string(&avail_gov))
@@ -249,6 +317,129 @@ fn apply_cpufreq_cap_at(
             _ => {}
         }
     }
+    Ok(())
+}
+
+fn resolve_platform_profile_paths(sys_root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let legacy = sys_root.join("firmware/acpi/platform_profile");
+    if legacy.is_file() {
+        return Some((legacy, sys_root.join("firmware/acpi/platform_profile_choices")));
+    }
+    let class_dir = sys_root.join("class/platform-profile");
+    let entries = fs::read_dir(&class_dir).ok()?;
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("platform-profile-"))
+        })
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        let prof = dir.join("profile");
+        if prof.is_file() {
+            return Some((prof, dir.join("choices")));
+        }
+    }
+    None
+}
+
+fn parse_active_bracketed_token(raw: &str) -> Option<String> {
+    raw.split_whitespace().find_map(|tok| {
+        tok.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    })
+}
+
+fn has_policy_choice(raw: &str, choice: &str) -> bool {
+    raw.split_whitespace()
+        .any(|tok| tok.trim_matches(|c| c == '[' || c == ']') == choice)
+}
+
+fn apply_gpu_and_aspm_at(
+    sys_root: &Path,
+    cap_mode: &str,
+    undo: &mut SysfsUndo,
+    writer: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+) -> Result<(), String> {
+    let drm_dir = sys_root.join("class/drm");
+    if let Ok(entries) = fs::read_dir(&drm_dir) {
+        let mut cards: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("card") && !n.contains('-'))
+            })
+            .collect();
+        cards.sort();
+
+        for card in cards {
+            let dpm = card.join("device/power_dpm_force_performance_level");
+            if !dpm.is_file() {
+                continue;
+            }
+            match cap_mode {
+                "cap-1600000" => {
+                    if let Ok(cur) = fs::read_to_string(&dpm) {
+                        undo.record_and_write_optional(
+                            &dpm,
+                            cur.trim().to_string(),
+                            "low",
+                            writer,
+                        )?;
+                    }
+                }
+                "max" => {
+                    if let Ok(cur) = fs::read_to_string(&dpm) {
+                        if cur.trim() == "low" {
+                            undo.record_and_write_optional(
+                                &dpm,
+                                "low".to_string(),
+                                "auto",
+                                writer,
+                            )?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let aspm = sys_root.join("module/pcie_aspm/parameters/policy");
+    if aspm.is_file() {
+        if let Ok(raw) = fs::read_to_string(&aspm) {
+            let active = parse_active_bracketed_token(&raw);
+            match cap_mode {
+                "cap-1600000" => {
+                    if has_policy_choice(&raw, "powersave") {
+                        if let Some(prev) = active.filter(|p| p != "powersave") {
+                            undo.record_and_write_optional(&aspm, prev, "powersave", writer)?;
+                        }
+                    }
+                }
+                "max" => {
+                    if active.as_deref() == Some("powersave") && has_policy_choice(&raw, "default") {
+                        undo.record_and_write_optional(
+                            &aspm,
+                            "powersave".to_string(),
+                            "default",
+                            writer,
+                        )?;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -284,14 +475,14 @@ fn run_power_profile_privileged_inner(
     let mut undo = SysfsUndo::default();
     let apply_res: Result<(), String> = (|| {
         if platform_value != "skip" {
-            let p = sys_root.join("firmware/acpi/platform_profile");
-            if p.is_file() {
+            if let Some((p, _)) = resolve_platform_profile_paths(sys_root) {
                 undo.record_and_write(&p, platform_value, writer)?;
             }
         }
 
         if cap_mode != "keep" {
             apply_cpufreq_cap_at(sys_root, cap_mode, &mut undo, writer)?;
+            apply_gpu_and_aspm_at(sys_root, cap_mode, &mut undo, writer)?;
         }
 
         match boost_mode {
@@ -499,13 +690,9 @@ fn ppd_state() -> Option<RawProfileBackend> {
 }
 
 fn platform_state_at(sys_root: &Path) -> Option<RawProfileBackend> {
-    let prof_path = sys_root.join("firmware/acpi/platform_profile");
-    if !prof_path.is_file() {
-        return None;
-    }
+    let (prof_path, choices_path) = resolve_platform_profile_paths(sys_root)?;
     let active_raw = fs::read_to_string(&prof_path).ok()?.trim().to_string();
     let active = platform_to_canon(&active_raw).to_string();
-    let choices_path = sys_root.join("firmware/acpi/platform_profile_choices");
     let choices: Vec<String> = fs::read_to_string(&choices_path)
         .map(|s| s.split_whitespace().map(str::to_string).collect())
         .unwrap_or_else(|_| {
@@ -543,12 +730,13 @@ fn platform_state_at(sys_root: &Path) -> Option<RawProfileBackend> {
     })
 }
 
-fn build_energy_status_json(
+fn build_energy_status_json_inner(
     raw_backend: Option<RawProfileBackend>,
     sys_root: &Path,
     state_path: &Path,
     override_ok: Option<bool>,
     override_err: Option<&str>,
+    clear_stale: bool,
 ) -> Value {
     let Some(raw) = raw_backend else {
         return json!({
@@ -578,7 +766,9 @@ fn build_energy_status_json(
     let mut extra_active = false;
     if saved.extra_low_power {
         if has_cap_hw && !capped {
-            let _ = write_saved_energy_state(&SavedPowerProfileState::default(), state_path);
+            if clear_stale {
+                let _ = write_saved_energy_state(&SavedPowerProfileState::default(), state_path);
+            }
         } else if raw.active == "power-saver" {
             extra_active = true;
         }
@@ -637,6 +827,52 @@ fn build_energy_status_json(
     out
 }
 
+fn build_energy_status_json(
+    raw_backend: Option<RawProfileBackend>,
+    sys_root: &Path,
+    state_path: &Path,
+    override_ok: Option<bool>,
+    override_err: Option<&str>,
+) -> Value {
+    build_energy_status_json_inner(raw_backend, sys_root, state_path, override_ok, override_err, true)
+}
+
+fn restore_eco_session_overrides(ops: &dyn PowerBackendOps, saved: &SavedPowerProfileState) {
+    ops.set_compositor_visuals(EcoVisuals {
+        blur_enabled: saved.previous_blur,
+        blur_passes: saved.previous_blur_passes,
+        blur_size: saved.previous_blur_size,
+        animations: saved.previous_animations,
+    });
+    if let Some(prev_b) = saved.previous_brightness {
+        if ops
+            .query_brightness_pct()
+            .is_none_or(|cur| cur <= EXTRA_LOW_POWER_BRIGHTNESS_PCT + 5)
+        {
+            ops.set_brightness_pct(prev_b);
+        }
+    }
+}
+
+fn reconcile_energy_status_with(
+    ops: &dyn PowerBackendOps,
+    raw_backend: Option<RawProfileBackend>,
+    sys_root: &Path,
+    state_path: &Path,
+) -> Value {
+    let saved_before = read_saved_energy_state(state_path);
+    let val = build_energy_status_json(raw_backend, sys_root, state_path, None, None);
+    let still_extra = val
+        .get("extra_low_power")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if saved_before.extra_low_power && !still_extra {
+        let _ = write_saved_energy_state(&SavedPowerProfileState::default(), state_path);
+        restore_eco_session_overrides(ops, &saved_before);
+    }
+    val
+}
+
 trait PowerBackendOps {
     fn ppd_state(&self) -> Option<RawProfileBackend>;
     fn set_ppd(&self, profile: &str) -> Result<(), String>;
@@ -648,6 +884,14 @@ trait PowerBackendOps {
     ) -> Result<(), String>;
     fn run_privileged_cpu_boost(&self, enabled: bool) -> Result<(), String>;
     fn run_privileged_charge_limit(&self, limit: &str) -> Result<(), String>;
+    fn query_compositor_visuals(&self) -> EcoVisuals {
+        EcoVisuals::default()
+    }
+    fn set_compositor_visuals(&self, _visuals: EcoVisuals) {}
+    fn query_brightness_pct(&self) -> Option<u64> {
+        None
+    }
+    fn set_brightness_pct(&self, _pct: u64) {}
 }
 
 struct RealPowerOps;
@@ -726,6 +970,27 @@ impl PowerBackendOps for RealPowerOps {
             &[limit],
         )
     }
+
+    fn query_compositor_visuals(&self) -> EcoVisuals {
+        CompositorClient::query_eco_visuals()
+    }
+
+    fn set_compositor_visuals(&self, visuals: EcoVisuals) {
+        CompositorClient::apply_eco_visuals(visuals);
+    }
+
+    fn query_brightness_pct(&self) -> Option<u64> {
+        let raw = brightness_status_json(Path::new("/sys/class/backlight"));
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        if v.get("ok").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        v.get("brightness").and_then(Value::as_u64)
+    }
+
+    fn set_brightness_pct(&self, pct: u64) {
+        let _ = brightness_action(&["set".to_string(), pct.clamp(1, 100).to_string()]);
+    }
 }
 
 fn write_or_privileged_boost(
@@ -790,7 +1055,14 @@ fn apply_energy_profile_with(
     let Some(raw) = raw_backend.clone() else {
         return Err("Nenhum backend de perfil de energia disponível.".to_string());
     };
-    let status_val = build_energy_status_json(Some(raw.clone()), sys_root, state_path, None, None);
+    let status_val = build_energy_status_json_inner(
+        Some(raw.clone()),
+        sys_root,
+        state_path,
+        None,
+        None,
+        false,
+    );
     let was_extra = status_val
         .get("extra_low_power")
         .and_then(Value::as_bool)
@@ -798,7 +1070,7 @@ fn apply_energy_profile_with(
     let saved = read_saved_energy_state(state_path);
 
     if profile == EXTRA_LOW_POWER_ID {
-        let (prev_profile, prev_boost) = if was_extra {
+        let (prev_profile, prev_boost, prev_blur_passes, prev_blur_size, prev_anim, prev_brightness) = if was_extra {
             (
                 saved
                     .previous_profile
@@ -806,6 +1078,10 @@ fn apply_energy_profile_with(
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "balanced".to_string()),
                 saved.previous_boost,
+                saved.previous_blur_passes,
+                saved.previous_blur_size,
+                saved.previous_animations,
+                saved.previous_brightness,
             )
         } else {
             let cur = status_val
@@ -819,7 +1095,18 @@ fn apply_energy_profile_with(
             };
             let prev_b = read_boost_preference_at(boost_pref_path)
                 .or_else(|| read_hardware_boost(sys_root));
-            (prev_p, prev_b)
+            let vis = ops.query_compositor_visuals();
+            let prev_bright = ops
+                .query_brightness_pct()
+                .filter(|&b| b > EXTRA_LOW_POWER_BRIGHTNESS_PCT);
+            (
+                prev_p,
+                prev_b,
+                vis.blur_passes.filter(|&p| p > EXTRA_LOW_POWER_BLUR_PASSES),
+                vis.blur_size.filter(|&s| s > EXTRA_LOW_POWER_BLUR_SIZE),
+                vis.animations,
+                prev_bright,
+            )
         };
 
         if raw.backend == "power-profiles-daemon" {
@@ -847,6 +1134,11 @@ fn apply_energy_profile_with(
                 auto,
                 previous_profile: Some(prev_profile.clone()),
                 previous_boost: prev_boost,
+                previous_blur: None,
+                previous_blur_passes: prev_blur_passes,
+                previous_blur_size: prev_blur_size,
+                previous_animations: prev_anim,
+                previous_brightness: prev_brightness,
             },
             state_path,
         ) {
@@ -877,11 +1169,21 @@ fn apply_energy_profile_with(
                 "Perfil alterado, mas não foi possível salvar o estado: {e}"
             ));
         }
+        ops.set_compositor_visuals(EcoVisuals {
+            blur_enabled: None,
+            blur_passes: prev_blur_passes.map(|_| EXTRA_LOW_POWER_BLUR_PASSES),
+            blur_size: prev_blur_size.map(|_| EXTRA_LOW_POWER_BLUR_SIZE),
+            animations: prev_anim.map(|_| false),
+        });
+        if prev_brightness.is_some() {
+            ops.set_brightness_pct(EXTRA_LOW_POWER_BRIGHTNESS_PCT);
+        }
         return Ok(());
     }
 
-    let cap_mode = if was_extra { "max" } else { "keep" };
-    let boost_mode = if was_extra {
+    let exiting_extra = was_extra || saved.extra_low_power;
+    let cap_mode = if exiting_extra { "max" } else { "keep" };
+    let boost_mode = if exiting_extra {
         let restore_boost =
             read_boost_preference_at(boost_pref_path).or(saved.previous_boost);
         match restore_boost {
@@ -895,7 +1197,7 @@ fn apply_energy_profile_with(
 
     if raw.backend == "power-profiles-daemon" {
         ops.set_ppd(profile)?;
-        if was_extra {
+        if exiting_extra {
             if let Err(err) = ops.run_privileged_power_apply("skip", cap_mode, boost_mode) {
                 if let Err(rb_err) = ops.set_ppd("power-saver") {
                     return Err(format!("{err} (falha ao reverter perfil PPD: {rb_err})"));
@@ -910,20 +1212,21 @@ fn apply_energy_profile_with(
             .copied()
             .ok_or_else(|| "Este perfil não é suportado pelo firmware.".to_string())?;
         if cap_mode == "keep" && boost_mode == "keep" {
-            let p = sys_root.join("firmware/acpi/platform_profile");
-            match fs::write(&p, target) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    ops.run_privileged_power_apply(target, "keep", "keep")?;
+            if let Some((p, _)) = resolve_platform_profile_paths(sys_root) {
+                match fs::write(&p, target) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                        ops.run_privileged_power_apply(target, "keep", "keep")?;
+                    }
+                    Err(e) => return Err(e.to_string()),
                 }
-                Err(e) => return Err(e.to_string()),
             }
         } else {
             ops.run_privileged_power_apply(target, cap_mode, boost_mode)?;
         }
     }
 
-    if was_extra {
+    if exiting_extra {
         if let Err(e) = write_saved_energy_state(&SavedPowerProfileState::default(), state_path) {
             let rb_errs = rollback_power_apply_and_ppd(
                 ops,
@@ -942,6 +1245,7 @@ fn apply_energy_profile_with(
                 rb_errs.join("; ")
             ));
         }
+        restore_eco_session_overrides(ops, &saved);
     }
     Ok(())
 }
@@ -955,7 +1259,7 @@ pub fn energy_profile_cli(args: &[String]) -> (String, i32) {
     match sub {
         "status" => {
             let raw = ppd_state().or_else(|| platform_state_at(sys_root));
-            let val = build_energy_status_json(raw, sys_root, &state_path, None, None);
+            let val = reconcile_energy_status_with(&RealPowerOps, raw, sys_root, &state_path);
             (val.to_string(), 0)
         }
         "set" => {
@@ -1243,6 +1547,10 @@ mod tests {
         boost_sys_path_to_update: Option<PathBuf>,
         charge_calls: RefCell<Vec<String>>,
         charge_result: Result<(), String>,
+        visuals_initial: EcoVisuals,
+        visual_calls: RefCell<Vec<EcoVisuals>>,
+        brightness_cur: RefCell<Option<u64>>,
+        brightness_calls: RefCell<Vec<u64>>,
     }
 
     impl FakePowerOps {
@@ -1257,6 +1565,10 @@ mod tests {
                 boost_sys_path_to_update: None,
                 charge_calls: RefCell::new(Vec::new()),
                 charge_result: Ok(()),
+                visuals_initial: EcoVisuals::default(),
+                visual_calls: RefCell::new(Vec::new()),
+                brightness_cur: RefCell::new(None),
+                brightness_calls: RefCell::new(Vec::new()),
             }
         }
     }
@@ -1299,6 +1611,23 @@ mod tests {
         fn run_privileged_charge_limit(&self, limit: &str) -> Result<(), String> {
             self.charge_calls.borrow_mut().push(limit.to_string());
             self.charge_result.clone()
+        }
+
+        fn query_compositor_visuals(&self) -> EcoVisuals {
+            self.visuals_initial
+        }
+
+        fn set_compositor_visuals(&self, visuals: EcoVisuals) {
+            self.visual_calls.borrow_mut().push(visuals);
+        }
+
+        fn query_brightness_pct(&self) -> Option<u64> {
+            *self.brightness_cur.borrow()
+        }
+
+        fn set_brightness_pct(&self, pct: u64) {
+            *self.brightness_cur.borrow_mut() = Some(pct);
+            self.brightness_calls.borrow_mut().push(pct);
         }
     }
 
@@ -1610,6 +1939,7 @@ mod tests {
                 auto: true,
                 previous_profile: Some("balanced".to_string()),
                 previous_boost: Some(true),
+                ..Default::default()
             },
             &state_file,
         )
@@ -1828,6 +2158,296 @@ mod tests {
             .unwrap_err();
         assert!(err_boost.contains("hardware revertida"), "{err_boost}");
         assert_eq!(read_hardware_boost(&sys), Some(true));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ultra_eco_manages_gpu_dpm_aspm_epp_class_profile_and_compositor_visuals() {
+        let root = temp_dir("eco_hw_visuals");
+        let sys = root.join("sys");
+        build_fake_sys(&sys, 4_000_000, "1");
+
+        // Modern Linux 6.13+ class/platform-profile path + EPP
+        let pclass = sys.join("class/platform-profile/platform-profile-0");
+        fs::create_dir_all(&pclass).unwrap();
+        fs::write(pclass.join("profile"), "balanced\n").unwrap();
+        fs::write(pclass.join("choices"), "low-power balanced performance\n").unwrap();
+
+        let pol0 = sys.join("devices/system/cpu/cpufreq/policy0");
+        fs::write(
+            pol0.join("energy_performance_available_preferences"),
+            "default performance balance_performance balance_power power\n",
+        )
+        .unwrap();
+        fs::write(pol0.join("energy_performance_preference"), "balance_performance\n").unwrap();
+
+        // AMD GPU DPM + connector dir (connector dir has no device/power_dpm_force_performance_level)
+        let card = sys.join("class/drm/card1/device");
+        fs::create_dir_all(&card).unwrap();
+        fs::write(card.join("power_dpm_force_performance_level"), "auto\n").unwrap();
+        fs::create_dir_all(sys.join("class/drm/card1-eDP-1")).unwrap();
+
+        // PCIe ASPM policy
+        let aspm = sys.join("module/pcie_aspm/parameters/policy");
+        fs::create_dir_all(aspm.parent().unwrap()).unwrap();
+        fs::write(&aspm, "[default] performance powersave powersupersave\n").unwrap();
+
+        // Privileged apply cap-1600000 updates platform, EPP, GPU DPM, ASPM
+        let (rc_on, err_on) = run_power_profile_privileged_at(
+            &sys,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+        );
+        assert_eq!(rc_on, 0, "{err_on}");
+        assert_eq!(fs::read_to_string(pclass.join("profile")).unwrap().trim(), "low-power");
+        assert_eq!(
+            fs::read_to_string(pol0.join("energy_performance_preference")).unwrap().trim(),
+            "power"
+        );
+        assert_eq!(
+            fs::read_to_string(card.join("power_dpm_force_performance_level"))
+                .unwrap()
+                .trim(),
+            "low"
+        );
+        assert_eq!(fs::read_to_string(&aspm).unwrap().trim(), "powersave");
+
+        // Rollback when ASPM is bracketed: verify plain token "default" is restored on failure
+        fs::write(&aspm, "[default] performance powersave powersupersave\n").unwrap();
+        fs::write(card.join("power_dpm_force_performance_level"), "auto\n").unwrap();
+        fs::write(pol0.join("energy_performance_preference"), "balance_performance\n").unwrap();
+        fs::write(pclass.join("profile"), "balanced\n").unwrap();
+        fs::write(sys.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"), "4000000\n").unwrap();
+        fs::write(sys.join("devices/system/cpu/cpufreq/boost"), "1\n").unwrap();
+        let boost_path = sys.join("devices/system/cpu/cpufreq/boost");
+        let (rc_rb, _) = run_power_profile_privileged_inner(
+            &sys,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+            &mut |p, v| {
+                if p == boost_path {
+                    return Err(io::Error::new(io::ErrorKind::Other, "injected boost fail"));
+                }
+                fs::write(p, v)
+            },
+        );
+        assert_eq!(rc_rb, 1);
+        assert_eq!(fs::read_to_string(&aspm).unwrap().trim(), "default");
+        assert_eq!(
+            fs::read_to_string(card.join("power_dpm_force_performance_level"))
+                .unwrap()
+                .trim(),
+            "auto"
+        );
+
+        // Exiting via max restores EPP, GPU DPM, ASPM
+        fs::write(&aspm, "default performance [powersave] powersupersave\n").unwrap();
+        fs::write(card.join("power_dpm_force_performance_level"), "low\n").unwrap();
+        fs::write(pol0.join("energy_performance_preference"), "power\n").unwrap();
+        let (rc_off, err_off) = run_power_profile_privileged_at(
+            &sys,
+            &[
+                "apply".to_string(),
+                "balanced".to_string(),
+                "max".to_string(),
+                "boost-on".to_string(),
+            ],
+        );
+        assert_eq!(rc_off, 0, "{err_off}");
+        assert_eq!(fs::read_to_string(pclass.join("profile")).unwrap().trim(), "balanced");
+        assert_eq!(
+            fs::read_to_string(pol0.join("energy_performance_preference")).unwrap().trim(),
+            "balance_performance"
+        );
+        assert_eq!(
+            fs::read_to_string(card.join("power_dpm_force_performance_level"))
+                .unwrap()
+                .trim(),
+            "auto"
+        );
+        assert_eq!(fs::read_to_string(&aspm).unwrap().trim(), "default");
+
+        // If kernel/BIOS locks pcie_aspm with EPERM (PermissionDenied), Ultra Eco must still succeed.
+        fs::write(&aspm, "[default] performance powersave powersupersave\n").unwrap();
+        fs::write(card.join("power_dpm_force_performance_level"), "auto\n").unwrap();
+        fs::write(sys.join("devices/system/cpu/cpufreq/policy0/scaling_max_freq"), "4000000\n").unwrap();
+        fs::write(sys.join("devices/system/cpu/cpufreq/boost"), "1\n").unwrap();
+        let (rc_eperm, err_eperm) = run_power_profile_privileged_inner(
+            &sys,
+            &[
+                "apply".to_string(),
+                "low-power".to_string(),
+                "cap-1600000".to_string(),
+                "boost-off".to_string(),
+            ],
+            &mut |p, v| {
+                if p == aspm {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Operation not permitted"));
+                }
+                fs::write(p, v)
+            },
+        );
+        assert_eq!(rc_eperm, 0, "{err_eperm}");
+        assert_eq!(
+            fs::read_to_string(card.join("power_dpm_force_performance_level"))
+                .unwrap()
+                .trim(),
+            "low"
+        );
+        assert!(cpufreq_is_capped(&sys, EXTRA_LOW_POWER_CAP_KHZ));
+
+        // Compositor blur quality (passes/size) & animations are saved on enter and restored on exit
+        fs::write(pol0.join("scaling_max_freq"), "4000000\n").unwrap();
+        fs::write(pclass.join("profile"), "balanced\n").unwrap();
+        fs::write(sys.join("devices/system/cpu/cpufreq/boost"), "1\n").unwrap();
+        let state_file = root.join("power-profile.json");
+        let boost_pref = root.join("cpu-boost.json");
+        let mut ops = FakePowerOps::new();
+        ops.visuals_initial = EcoVisuals {
+            blur_enabled: None,
+            blur_passes: Some(3),
+            blur_size: Some(14),
+            animations: Some(true),
+        };
+        apply_energy_profile_with(&ops, EXTRA_LOW_POWER_ID, false, &sys, &state_file, &boost_pref)
+            .unwrap();
+        assert_eq!(
+            ops.visual_calls.borrow().as_slice(),
+            &[EcoVisuals {
+                blur_enabled: None,
+                blur_passes: Some(1),
+                blur_size: Some(6),
+                animations: Some(false),
+            }]
+        );
+        let saved = read_saved_energy_state(&state_file);
+        assert_eq!(saved.previous_blur, None);
+        assert_eq!(saved.previous_blur_passes, Some(3));
+        assert_eq!(saved.previous_blur_size, Some(14));
+        assert_eq!(saved.previous_animations, Some(true));
+
+        fs::write(pol0.join("scaling_max_freq"), "1600000\n").unwrap();
+        fs::write(pclass.join("profile"), "low-power\n").unwrap();
+        ops.visual_calls.borrow_mut().clear();
+        apply_energy_profile_with(&ops, "balanced", false, &sys, &state_file, &boost_pref).unwrap();
+        assert_eq!(
+            ops.visual_calls.borrow().as_slice(),
+            &[EcoVisuals {
+                blur_enabled: None,
+                blur_passes: Some(3),
+                blur_size: Some(14),
+                animations: Some(true),
+            }]
+        );
+
+        // Brightness > 40% is lowered to 40% and restored even if AC policy already uncapped CPU/PPD.
+        fs::write(pol0.join("scaling_max_freq"), "4000000\n").unwrap();
+        fs::write(pclass.join("profile"), "balanced\n").unwrap();
+        let mut ops_ac = FakePowerOps::new();
+        ops_ac.ppd = Some(RawProfileBackend {
+            backend: "power-profiles-daemon".to_string(),
+            backend_label: "Power Profiles".to_string(),
+            active: "power-saver".to_string(),
+            profiles: vec![
+                ("power-saver".to_string(), "Economia".to_string()),
+                ("balanced".to_string(), "Equilibrado".to_string()),
+            ],
+            requires_auth: false,
+            choices_raw: Vec::new(),
+        });
+        ops_ac.visuals_initial = EcoVisuals {
+            blur_enabled: None,
+            blur_passes: Some(3),
+            blur_size: Some(14),
+            animations: Some(true),
+        };
+        *ops_ac.brightness_cur.borrow_mut() = Some(80);
+        apply_energy_profile_with(&ops_ac, EXTRA_LOW_POWER_ID, false, &sys, &state_file, &boost_pref)
+            .unwrap();
+        assert_eq!(ops_ac.brightness_calls.borrow().as_slice(), &[40]);
+        assert_eq!(read_saved_energy_state(&state_file).previous_brightness, Some(80));
+
+        // Simulate AC daemon already switching PPD to balanced and uncapping CPU before session exit runs.
+        ops_ac.ppd.as_mut().unwrap().active = "balanced".to_string();
+        ops_ac.visual_calls.borrow_mut().clear();
+        ops_ac.brightness_calls.borrow_mut().clear();
+        apply_energy_profile_with(&ops_ac, "balanced", false, &sys, &state_file, &boost_pref).unwrap();
+        assert_eq!(
+            ops_ac.visual_calls.borrow().as_slice(),
+            &[EcoVisuals {
+                blur_enabled: None,
+                blur_passes: Some(3),
+                blur_size: Some(14),
+                animations: Some(true),
+            }]
+        );
+        assert_eq!(ops_ac.brightness_calls.borrow().as_slice(), &[80]);
+        assert!(!read_saved_energy_state(&state_file).extra_low_power);
+
+        // Also test reconcile_energy_status_with when status runs after AC daemon cleared CPU cap.
+        *ops_ac.brightness_cur.borrow_mut() = Some(40);
+        ops_ac.visual_calls.borrow_mut().clear();
+        ops_ac.brightness_calls.borrow_mut().clear();
+        write_saved_energy_state(
+            &SavedPowerProfileState {
+                extra_low_power: true,
+                auto: true,
+                previous_profile: Some("balanced".to_string()),
+                previous_boost: Some(true),
+                previous_blur: Some(true),
+                previous_blur_passes: Some(3),
+                previous_blur_size: Some(14),
+                previous_animations: Some(true),
+                previous_brightness: Some(75),
+            },
+            &state_file,
+        )
+        .unwrap();
+        let st = reconcile_energy_status_with(&ops_ac, ops_ac.ppd.clone(), &sys, &state_file);
+        assert_eq!(st["extra_low_power"], false);
+        assert_eq!(
+            ops_ac.visual_calls.borrow().as_slice(),
+            &[EcoVisuals {
+                blur_enabled: Some(true),
+                blur_passes: Some(3),
+                blur_size: Some(14),
+                animations: Some(true),
+            }]
+        );
+        assert_eq!(ops_ac.brightness_calls.borrow().as_slice(), &[75]);
+
+        // Manual brightness raise above cap during Ultra Eco is preserved on exit; <=40% isn't touched.
+        *ops_ac.brightness_cur.borrow_mut() = Some(30);
+        ops_ac.brightness_calls.borrow_mut().clear();
+        ops_ac.ppd.as_mut().unwrap().active = "power-saver".to_string();
+        apply_energy_profile_with(&ops_ac, EXTRA_LOW_POWER_ID, false, &sys, &state_file, &boost_pref)
+            .unwrap();
+        assert!(ops_ac.brightness_calls.borrow().is_empty());
+        assert_eq!(read_saved_energy_state(&state_file).previous_brightness, None);
+
+        *ops_ac.brightness_cur.borrow_mut() = Some(85);
+        ops_ac.ppd.as_mut().unwrap().active = "balanced".to_string();
+        apply_energy_profile_with(&ops_ac, "balanced", false, &sys, &state_file, &boost_pref).unwrap();
+        // Now simulate manual raise while Ultra Eco had saved 80 -> 40 -> user set 75
+        *ops_ac.brightness_cur.borrow_mut() = Some(80);
+        ops_ac.ppd.as_mut().unwrap().active = "power-saver".to_string();
+        ops_ac.brightness_calls.borrow_mut().clear();
+        apply_energy_profile_with(&ops_ac, EXTRA_LOW_POWER_ID, false, &sys, &state_file, &boost_pref)
+            .unwrap();
+        *ops_ac.brightness_cur.borrow_mut() = Some(75);
+        ops_ac.brightness_calls.borrow_mut().clear();
+        ops_ac.ppd.as_mut().unwrap().active = "balanced".to_string();
+        apply_energy_profile_with(&ops_ac, "balanced", false, &sys, &state_file, &boost_pref).unwrap();
+        assert!(ops_ac.brightness_calls.borrow().is_empty());
 
         let _ = fs::remove_dir_all(root);
     }

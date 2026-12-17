@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.bar
 import qs.osd
@@ -10,10 +11,25 @@ import qs.notifications
 import qs.services
 
 ShellRoot {
+    readonly property bool hyprlandActive: (Quickshell.env("XDG_CURRENT_DESKTOP") ?? "")
+                                             .toLowerCase().includes("hyprland")
+
     Component.onCompleted: {
         BatteryAlertState.start()
         IdlePowerState.start()
         NightLightState.syncSession()
+        GlassState.syncCompositor()
+    }
+
+    Connections {
+        // qmllint disable unqualified
+        target: hyprlandActive ? Hyprland : null
+        // qmllint enable unqualified
+
+        function onRawEvent(event) {
+            if (event.name === "configreloaded")
+                GlassState.syncCompositor()
+        }
     }
 
     Process {
@@ -38,7 +54,9 @@ ShellRoot {
         delegate: Bar {
             required property var modelData
             screen: modelData
+            // qmllint disable unqualified
             launcherController: spotlight
+            // qmllint enable unqualified
         }
     }
 
@@ -50,7 +68,9 @@ ShellRoot {
         delegate: Bar {
             required property var modelData
             screen: modelData
+            // qmllint disable unqualified
             launcherController: spotlight
+            // qmllint enable unqualified
         }
     }
 

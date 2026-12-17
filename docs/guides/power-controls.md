@@ -152,10 +152,15 @@ enabled AC/battery automation sees a power source change.
 
 `lumeshell-session energy-profile` and `services/PowerProfileState.qml` add a fourth
 `Ultra Eco` (`extra-low-power`) profile below `Economia`. Selecting it sets the
-underlying `low-power` / `power-saver` profile, disables CPU boost, and caps
-`scaling_max_freq` at `1600000` kHz (`schedutil` when available) through the
-root-owned `/usr/lib/lumeshell/lumeshell-power-profile` helper and its Polkit
-rule. While discharging at or below `15%`, `PowerProfileState` automatically
+underlying `low-power` / `power-saver` profile, disables CPU boost, caps
+`scaling_max_freq` at `1600000` kHz (`schedutil` when available, with `power` EPP
+when supported), switches `amdgpu` DPM (`power_dpm_force_performance_level`) to
+`low` and PCIe ASPM to `powersave` through the root-owned
+`/usr/lib/lumeshell/lumeshell-power-profile` helper and its Polkit rule, lowers
+screen brightness to `40%` when above `40%` (restoring the previous level on
+exit unless raised manually), simplifies Hyprland blur (`passes = 1`, `size = 6`)
+and disables animations until exiting Ultra Eco. While discharging at
+or below `15%`, `PowerProfileState` automatically
 switches to `extra-low-power` (remembering the boost preference) and switches
 to `balanced` while restoring CPU ceiling/boost when external power is
 connected (aligned with `lumeshell-power-source-policy.service`, which also

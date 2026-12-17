@@ -15,6 +15,7 @@ TestCase {
     property real requestedAlpha: -1
     property int disclosureRequests: 0
     property int resetAlphaRequests: 0
+    property var blurToggleRequests: []
 
     readonly property var testTheme: ({
         accent: "#89b4fa",
@@ -84,6 +85,7 @@ TestCase {
             onGlassDisclosureRequested: testCase.disclosureRequests++
             onAlphaRequested: function(alpha) { testCase.requestedAlpha = alpha }
             onResetAlphaRequested: testCase.resetAlphaRequests++
+            onBlurToggleRequested: function(enabled) { testCase.blurToggleRequests.push(enabled) }
         }
     }
 
@@ -122,5 +124,10 @@ TestCase {
         verify(reset !== null)
         mouseClick(reset, reset.width / 2, reset.height / 2)
         compare(resetAlphaRequests, 1)
+
+        const blurToggle = findChild(panel, "glass-blur-toggle")
+        verify(blurToggle !== null)
+        mouseClick(blurToggle, blurToggle.width / 2, blurToggle.height / 2)
+        compare(blurToggleRequests, [false])
     }
 }
