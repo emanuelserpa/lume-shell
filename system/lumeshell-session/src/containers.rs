@@ -105,14 +105,57 @@ const KNOWN_DISTROS: &[DistroMetadata] = &[
 
 const RECOMMENDED_DISTROS: &[(&str, &str, &str)] = &[
     ("Arch Linux", "arch", "quay.io/toolbx/arch-toolbox:latest"),
-    ("Ubuntu 24.04", "ubuntu", "quay.io/toolbx/ubuntu-toolbox:24.04"),
-    ("Fedora 41", "fedora", "quay.io/fedora/fedora-toolbox:41"),
-    ("Debian 12", "debian", "quay.io/toolbx-images/debian-toolbox:12"),
-    ("Alpine 3.21", "alpine", "quay.io/toolbx-images/alpine-toolbox:3.21"),
+    ("Ubuntu", "ubuntu", "quay.io/toolbx/ubuntu-toolbox:latest"),
+    ("Fedora", "fedora", "quay.io/fedora/fedora-toolbox:latest"),
+    ("Debian", "debian", "quay.io/toolbx-images/debian-toolbox:latest"),
+    ("Alpine", "alpine", "quay.io/toolbx-images/alpine-toolbox:latest"),
     ("openSUSE Tumbleweed", "opensuse", "registry.opensuse.org/opensuse/distrobox:latest"),
-    ("Kali Linux", "kali", "docker.io/kalilinux/kali-rolling"),
-    ("Rocky Linux 9", "rocky", "quay.io/toolbx-images/rockylinux-toolbox:9"),
+    ("Kali Linux", "kali", "docker.io/kalilinux/kali-rolling:latest"),
+    ("Rocky Linux", "rocky", "quay.io/toolbx-images/rockylinux-toolbox:latest"),
+    ("AlmaLinux", "alma", "quay.io/toolbx-images/almalinux-toolbox:latest"),
+    ("Void Linux", "void", "ghcr.io/void-linux/void-glibc-full:latest"),
 ];
+
+pub fn parse_compatibility_images(raw: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.contains(' ')
+            || !trimmed.contains('/')
+        {
+            continue;
+        }
+        if seen.insert(trimmed.to_string()) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+fn read_cached_compatibility_images() -> Vec<String> {
+    let dir = paths::cache_home().join("distrobox");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut latest: Option<PathBuf> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if path.is_file() && name_str.starts_with("distrobox-compatibility-") {
+            latest = Some(path);
+        }
+    }
+    let Some(file_path) = latest else {
+        return Vec::new();
+    };
+    fs::read_to_string(file_path)
+        .map(|s| parse_compatibility_images(&s))
+        .unwrap_or_default()
+}
 
 pub fn known_distro_by_image(image: &str) -> Option<&'static DistroMetadata> {
     let lower = image.to_ascii_lowercase();
@@ -691,6 +734,8 @@ pub fn status_json() -> Value {
         })
         .collect();
 
+    let compatible_images = read_cached_compatibility_images();
+
     let Some((runtime, runtime_version)) = detect_runtime() else {
         return json!({
             "ok": true,
@@ -705,6 +750,7 @@ pub fn status_json() -> Value {
             "containers": [],
             "downloadedImages": [],
             "recommendedDistros": recommended,
+            "compatibleImages": compatible_images,
         });
     };
 
@@ -729,6 +775,7 @@ pub fn status_json() -> Value {
                 "containers": [],
                 "downloadedImages": [],
                 "recommendedDistros": recommended,
+                "compatibleImages": compatible_images,
             });
         }
     };
@@ -788,6 +835,7 @@ pub fn status_json() -> Value {
         "containers": containers,
         "downloadedImages": downloaded_images,
         "recommendedDistros": recommended,
+        "compatibleImages": compatible_images,
     })
 }
 
@@ -1357,6 +1405,30 @@ pub fn install_bundled_distrobox() -> (Value, i32) {
     }
 }
 
+pub fn compatibility_action() -> (Value, i32) {
+    let dbx = resolve_distrobox();
+    let Some(dbx_bin) = dbx.path else {
+        return err_response("Distrobox não disponível.");
+    };
+    let dbx_str = dbx_bin.to_string_lossy().to_string();
+    match run_bounded_cmd(&dbx_str, &["create", "--compatibility"], Duration::from_secs(20)) {
+        Ok(raw) => {
+            let images = parse_compatibility_images(&raw);
+            (
+                json!({
+                    "ok": true,
+                    "version": 1,
+                    "error": Value::Null,
+                    "message": format!("{} imagens compatíveis carregadas.", images.len()),
+                    "images": images,
+                }),
+                0,
+            )
+        }
+        Err(err) => err_response(format!("Falha ao consultar lista do Distrobox: {err}")),
+    }
+}
+
 pub fn run_cli(args: &[String]) -> ExitCode {
     let action = args.first().map(String::as_str).unwrap_or("status");
     let arg1 = args.get(1).map(String::as_str).unwrap_or("");
@@ -1364,6 +1436,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
 
     let (value, code) = match action {
         "status" => (status_json(), 0),
+        "compatibility" => compatibility_action(),
         "start" | "stop" | "restart" | "remove" => lifecycle_action(action, arg1),
         "exports" => list_exports_json(arg1),
         "export-app" | "unexport-app" | "export-bin" | "unexport-bin" => {
@@ -1533,5 +1606,18 @@ mod tests {
         assert!(install_bundled_distrobox_from_tarball(&tarball, &dest_dir, Some("deadbeef")).is_err());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parses_compatibility_images_filtering_duplicates_and_noise() {
+        let raw = "\n# comment\nquay.io/fedora/fedora-toolbox:latest\nquay.io/fedora/fedora-toolbox:latest\ninvalid line\nquay.io/toolbx/arch-toolbox:latest\n";
+        let parsed = parse_compatibility_images(raw);
+        assert_eq!(
+            parsed,
+            vec![
+                "quay.io/fedora/fedora-toolbox:latest".to_string(),
+                "quay.io/toolbx/arch-toolbox:latest".to_string(),
+            ]
+        );
     }
 }

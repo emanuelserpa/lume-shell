@@ -24,6 +24,11 @@ class TestContainers(unittest.TestCase):
         self.assertIsInstance(payload["downloadedImages"], list)
         self.assertIn("recommendedDistros", payload)
         self.assertGreater(len(payload["recommendedDistros"]), 0)
+        self.assertIn("compatibleImages", payload)
+        self.assertIsInstance(payload["compatibleImages"], list)
+        images = [item["image"] for item in payload["recommendedDistros"]]
+        self.assertIn("quay.io/fedora/fedora-toolbox:latest", images)
+        self.assertIn("quay.io/toolbx/ubuntu-toolbox:latest", images)
         dbx = payload["distrobox"]
         self.assertIn("available", dbx)
         self.assertIn("source", dbx)

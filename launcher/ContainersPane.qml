@@ -49,6 +49,24 @@ Item {
     readonly property var allContainers: Array.isArray(statusData.containers) ? statusData.containers : []
     readonly property var downloadedImages: Array.isArray(statusData.downloadedImages) ? statusData.downloadedImages : []
     readonly property var recommendedDistros: Array.isArray(statusData.recommendedDistros) ? statusData.recommendedDistros : []
+    readonly property var compatibleImages: Array.isArray(statusData.compatibleImages) ? statusData.compatibleImages : []
+
+    readonly property var matchingCompatImages: {
+        const list = root.compatibleImages
+        if (list.length === 0)
+            return []
+        const raw = root.createImage.trim().toLowerCase()
+        const repoToken = raw.includes(":") ? raw.split(":")[0] : raw
+        const lastSegment = repoToken.includes("/") ? repoToken.split("/").pop() : repoToken
+        const baseKey = String(lastSegment ?? "").replace(/-toolbox$/, "")
+        const matches = list.filter(function(item) {
+            const lower = String(item ?? "").toLowerCase()
+            if (raw.length === 0)
+                return true
+            return lower.includes(raw) || (baseKey.length > 0 && lower.includes(baseKey))
+        })
+        return matches.slice(0, 8)
+    }
 
     readonly property string searchFilter: {
         const raw = String(root.filterText ?? "").trim()
@@ -91,6 +109,7 @@ Item {
         if (lifecycleAction.error.length > 0) return lifecycleAction.error
         if (exportAction.error.length > 0) return exportAction.error
         if (bundleAction.error.length > 0) return bundleAction.error
+        if (compatAction.error.length > 0) return compatAction.error
         if (statusQuery.result && statusQuery.result.ok === false && String(statusQuery.result.error ?? "").length > 0)
             return String(statusQuery.result.error)
         if (root.studioView === "exports" && exportsQuery.result && exportsQuery.result.ok === false && String(exportsQuery.result.error ?? "").length > 0)
@@ -98,7 +117,7 @@ Item {
         return ""
     }
 
-    readonly property bool anyBusy: lifecycleAction.busy || exportAction.busy || bundleAction.busy
+    readonly property bool anyBusy: lifecycleAction.busy || exportAction.busy || bundleAction.busy || compatAction.busy
         || (root.studioView === "exports" && exportsQuery.running)
 
     readonly property string primaryHint: {
@@ -312,6 +331,14 @@ Item {
         baseCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "containers"]
         timeoutMs: 70000
         fallbackError: "Falha ao instalar Distrobox na pasta do usuário."
+        refreshTarget: statusQuery
+    }
+
+    CommandAction {
+        id: compatAction
+        baseCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "containers"]
+        timeoutMs: 25000
+        fallbackError: "Falha ao carregar catálogo de imagens do Distrobox."
         refreshTarget: statusQuery
     }
 
@@ -1759,12 +1786,45 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 4
 
-                                Text {
-                                    text: "Imagem OCI"
-                                    color: root.cSecondary
-                                    font.family: root.themeColors.fontFamily
-                                    font.pixelSize: root.themeColors.typeTokens.meta
-                                    font.weight: Font.DemiBold
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Imagem OCI"
+                                        color: root.cSecondary
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.typeTokens.meta
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Rectangle {
+                                        visible: root.distroboxAvailable
+                                        Layout.preferredWidth: catBtnLbl.implicitWidth + 14
+                                        Layout.preferredHeight: 22
+                                        radius: 11
+                                        color: catHover.hovered ? root.cCardHover : root.cCard
+                                        border.width: 1
+                                        border.color: root.cBorder
+
+                                        Text {
+                                            id: catBtnLbl
+                                            anchors.centerIn: parent
+                                            text: compatAction.busy
+                                                  ? "Buscando catálogo…"
+                                                  : (root.compatibleImages.length > 0 ? "Atualizar catálogo" : "Carregar catálogo Distrobox")
+                                            color: root.cAccent
+                                            font.family: root.themeColors.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: Font.DemiBold
+                                        }
+                                        HoverHandler { id: catHover; enabled: !compatAction.busy; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler {
+                                            enabled: !compatAction.busy
+                                            onTapped: compatAction.run(["compatibility"])
+                                        }
+                                    }
                                 }
 
                                 Rectangle {
@@ -1787,6 +1847,44 @@ Item {
                                         verticalAlignment: TextInput.AlignVCenter
                                         clip: true
                                         Keys.onEscapePressed: root.searchFocusRequested()
+                                    }
+                                }
+
+                                Flow {
+                                    visible: root.matchingCompatImages.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Repeater {
+                                        model: root.matchingCompatImages
+                                        delegate: Rectangle {
+                                            id: tagChip
+                                            required property var modelData
+                                            readonly property string tagImg: String(tagChip.modelData ?? "")
+                                            readonly property bool isChosen: root.createImage === tagChip.tagImg
+
+                                            width: tagLbl.implicitWidth + 14
+                                            height: 22
+                                            radius: 11
+                                            color: tagChip.isChosen
+                                                   ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                                                   : (tagHover.hovered ? root.cCardHover : root.cCard)
+                                            border.width: 1
+                                            border.color: tagChip.isChosen ? root.cAccent : root.cBorder
+
+                                            Text {
+                                                id: tagLbl
+                                                anchors.centerIn: parent
+                                                text: tagChip.tagImg + (root.isImageDownloaded(tagChip.tagImg) ? " ✓" : "")
+                                                color: tagChip.isChosen ? root.cAccent : root.cSecondary
+                                                font.family: root.themeColors.fontFamily
+                                                font.pixelSize: 10
+                                            }
+                                            HoverHandler { id: tagHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler {
+                                                onTapped: root.createImage = tagChip.tagImg
+                                            }
+                                        }
                                     }
                                 }
                             }
