@@ -130,6 +130,8 @@ PanelWindow {
     readonly property string actionBarPrimary: {
         if (root.displayEnergyMode)
             return displayEnergyPane.studioSection === "display" ? "Alternar aba · Tela & Conforto" : "Alternar aba · Energia"
+        if (root.containersMode)
+            return containersPane.primaryHint
         if (root.themeMode) {
             return themePane.kbZone === "studioTab" ? "Alternar aba"
                 : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
@@ -212,7 +214,8 @@ PanelWindow {
     readonly property bool actionMode: queryMode === "actions" || root.studioMode
     readonly property bool themeMode: queryMode === "themes"
     readonly property bool displayEnergyMode: queryMode === "display-energy"
-    readonly property bool studioMode: root.themeMode || root.displayEnergyMode
+    readonly property bool containersMode: queryMode === "containers"
+    readonly property bool studioMode: root.themeMode || root.displayEnergyMode || root.containersMode
     readonly property bool emojiMode: queryMode === "emoji"
     readonly property bool killMode: queryMode === "kill"
     readonly property bool windowMode: queryMode === "windows"
@@ -763,6 +766,9 @@ PanelWindow {
         } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.displayEnergyMode) {
             displayEnergyPane.cycleSection()
             event.accepted = true
+        } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.containersMode) {
+            containersPane.cycleView()
+            event.accepted = true
         } else if (event.key === Qt.Key_K
                    && (event.modifiers & Qt.ControlModifier)
                    && root.resultHasActionPanel
@@ -892,6 +898,8 @@ PanelWindow {
                     themePane.catMove(0, 1)
                 else
                     themePane.wpMoveGrid(0, 1)
+            } else if (root.containersMode) {
+                containersPane.moveSelection(1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -928,6 +936,8 @@ PanelWindow {
                     themePane.catMove(0, -1)
                 else
                     themePane.wpMoveGrid(0, -1)
+            } else if (root.containersMode) {
+                containersPane.moveSelection(-1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -998,6 +1008,9 @@ PanelWindow {
                 event.accepted = true
             } else if (root.displayEnergyMode) {
                 displayEnergyPane.cycleSection()
+                event.accepted = true
+            } else if (root.containersMode) {
+                containersPane.activatePrimary()
                 event.accepted = true
             } else {
                 root.activate(root.selectedIndex)
@@ -1267,6 +1280,7 @@ PanelWindow {
                     ? (117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
                     : root.themeMode ? Math.min(730, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.displayEnergyMode ? Math.min(730, Math.max(440, displayEnergyPane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.containersMode ? Math.min(730, Math.max(540, containersPane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
@@ -1306,6 +1320,9 @@ PanelWindow {
                 } else if (root.displayEnergyMode) {
                     displayEnergyPane.cycleSection()
                     event.accepted = true
+                } else if (root.containersMode) {
+                    containersPane.cycleView()
+                    event.accepted = true
                 }
             }
 
@@ -1315,6 +1332,9 @@ PanelWindow {
                     event.accepted = true
                 } else if (root.displayEnergyMode) {
                     displayEnergyPane.cycleSection()
+                    event.accepted = true
+                } else if (root.containersMode) {
+                    containersPane.cycleView()
                     event.accepted = true
                 }
             }
@@ -1354,6 +1374,7 @@ PanelWindow {
                                 if (root.appBrowserMode) return "layout-grid"
                                 if (root.themeMode) return "palette"
                                 if (root.displayEnergyMode) return "bolt"
+                                if (root.containersMode) return "package"
                                 if (root.commandMode) return "bar-terminal"
                                 if (root.calcMode) return "calculator"
                                 if (root.fileMode) return "bar-file"
@@ -1445,6 +1466,9 @@ PanelWindow {
                                 } else if (root.displayEnergyMode) {
                                     displayEnergyPane.cycleSection()
                                     event.accepted = true
+                                } else if (root.containersMode) {
+                                    containersPane.cycleView()
+                                    event.accepted = true
                                 }
                             }
 
@@ -1454,6 +1478,9 @@ PanelWindow {
                                     event.accepted = true
                                 } else if (root.displayEnergyMode) {
                                     displayEnergyPane.cycleSection()
+                                    event.accepted = true
+                                } else if (root.containersMode) {
+                                    containersPane.cycleView()
                                     event.accepted = true
                                 }
                             }
@@ -1999,6 +2026,28 @@ PanelWindow {
                         filterText: root.query
                     }
 
+                    // RIGHT PANE: Distrobox & Container Manager Studio
+                    ContainersPane {
+                        id: containersPane
+                        visible: root.containersMode
+                        anchors.left: clipboardDivider.right
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: palette.spacingTokens.xl
+                        anchors.rightMargin: palette.spacingTokens.xl
+                        anchors.topMargin: palette.spacingTokens.sm
+                        anchors.bottomMargin: palette.spacingTokens.sm
+                        themeColors: palette
+                        active: root.containersMode && root.visible
+                        filterText: root.query
+                        onTerminalLaunchRequested: root.closeLauncher()
+                        onSearchFocusRequested: {
+                            searchInput.forceActiveFocus()
+                            searchInput.cursorPosition = searchInput.text.length
+                        }
+                    }
+
                     // RIGHT PANE: Detalhes & Ações Contextuais (Raycast Detail & Actions, Ctrl+K)
                     SpotlightActionPanel {
                         id: actionPanel
@@ -2051,6 +2100,8 @@ PanelWindow {
                                 ? ("Luz noturna " + NightLightState.currentTemp + "K · F6/Tab troca aba")
                                 : "Tela & Energia · Automações opcionais (Tab troca aba)"
                         }
+                        if (root.containersMode)
+                            return containersPane.contextSummary
                         if (root.themeMode) {
                             const name = palette.palette?.name ?? palette.currentTheme
                             return "󰔎 " + name + " · " + WallpaperState.wpItems.length + " papéis de parede"
@@ -2091,6 +2142,10 @@ PanelWindow {
                     onPrimaryClicked: {
                         if (root.displayEnergyMode) {
                             displayEnergyPane.cycleSection()
+                            return
+                        }
+                        if (root.containersMode) {
+                            containersPane.activatePrimary()
                             return
                         }
                         if (root.themeMode) {

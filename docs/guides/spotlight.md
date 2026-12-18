@@ -22,7 +22,7 @@ lume-shell spotlight kill
 | `@` | Arquivos | Busca sob a pasta pessoal usando `fd` (com fallback em Python) e abre via `xdg-open` |
 | `~` | Janelas | Lista janelas abertas e foca a selecionada pelo adaptador do compositor |
 | `#` | Clipboard | Visão em duas colunas com pré-visualização, miniaturas e histórico persistido ([detalhes](clipboard.md)) |
-| `:` | Ações e rotas | Sub-rotas `:tema` (`:theme`, `:config`), `:tela`, `:luz`, `:energia`, `:captura`, `:conexoes`, `:sistema`, `:sessao` |
+| `:` | Ações e rotas | Sub-rotas `:tema` (`:theme`, `:config`), `:tela`, `:luz`, `:energia`, `:captura`, `:conexoes`, `:sistema`, `:sessao`, `:containers` (`:box`, `:distrobox`) |
 | `>` | Comando | Abre um terminal visível e executa o comando digitado |
 | `=` | Calculadora | Avalia expressões aritméticas; `Enter` e `Ctrl+C` copiam o resultado via `wl-copy` |
 | `;` | Emoji | Catálogo Unicode CLDR PT-BR com busca por gírias/aliases, `Theme.emojiFontFamily` e ranking de uso |

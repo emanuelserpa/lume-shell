@@ -53,6 +53,10 @@ pub fn data_dir() -> PathBuf {
     env_dir("XDG_DATA_HOME", ".local/share").join(APP_NAME)
 }
 
+pub fn env_or_xdg_data_applications() -> PathBuf {
+    env_dir("XDG_DATA_HOME", ".local/share").join("applications")
+}
+
 pub fn cache_dir() -> PathBuf {
     env_dir("XDG_CACHE_HOME", ".cache").join(APP_NAME)
 }

@@ -204,6 +204,14 @@ TestCase {
         compare(ModeLogic.modeForQuery(":luz "), "display-energy")
     }
 
+    function test_containerAliasesUseContainersStudioMode() {
+        compare(ModeLogic.modeForQuery(":containers "), "containers")
+        compare(ModeLogic.modeForQuery(":box arch"), "containers")
+        compare(ModeLogic.modeForQuery(":distrobox "), "containers")
+        compare(routerInstance.getActionModeTitle(":containers arch"), "Containers & Distrobox")
+        compare(ModeLogic.parentActionPrefix(":containers arch", false), ": ")
+    }
+
     function test_universalSearchKeepsSubtitleMatchesFromActions() {
         const results = searchControllerInstance.searchUniversal("audio", [], {}, [])
 

@@ -92,6 +92,15 @@ QtObject {
                 icon: "󰒓",
                 tablerIcon: "bar-settings",
                 color: root.cOrange
+            },
+            {
+                kind: "config_category",
+                prefix: ":containers ",
+                title: "Containers e Distrobox",
+                subtitle: "Gerenciar Podman, Docker, distros e apps exportados",
+                icon: "󰆦",
+                tablerIcon: "package",
+                color: root.cCyan
             }
         ]
     }
@@ -419,6 +428,21 @@ QtObject {
         ]
     }
 
+    function containerShortcutActions() {
+        return [
+            {
+                kind: "spotlight_route",
+                prefix: ":containers ",
+                title: "Gerenciar containers (Distrobox / Podman)",
+                subtitle: "Abrir painel :containers para criar, iniciar, entrar e exportar apps",
+                aliases: ["container", "containers", "distrobox", "podman", "docker", "distroshelf", "box"],
+                icon: "󰆦",
+                tablerIcon: "package",
+                color: root.cCyan
+            }
+        ]
+    }
+
     function allSettingsActions() {
         return [].concat(
             themeActions(),
@@ -427,7 +451,8 @@ QtObject {
             connectionActions(),
             captureActions(),
             systemActionsList(),
-            sessionActions()
+            sessionActions(),
+            containerShortcutActions()
         )
     }
 }
