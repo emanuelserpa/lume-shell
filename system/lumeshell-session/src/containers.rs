@@ -831,6 +831,28 @@ fn is_distrobox_container(runtime: RuntimeKind, name: &str) -> bool {
         || labels.keys().any(|k| k.starts_with("distrobox."))
 }
 
+fn is_distrobox_setup_pending(name: &str) -> bool {
+    let Some((runtime, _)) = detect_runtime() else {
+        return false;
+    };
+    let Ok(running) = run_bounded_cmd(
+        runtime.binary(),
+        &["inspect", "--format", "{{.State.Running}}", name],
+        Duration::from_secs(2),
+    ) else {
+        return false;
+    };
+    if running.trim() != "true" {
+        return false;
+    }
+    run_bounded_cmd(
+        runtime.binary(),
+        &["exec", name, "test", "-e", "/.containersetupdone"],
+        Duration::from_secs(2),
+    )
+    .is_err()
+}
+
 pub fn lifecycle_action(action: &str, name: &str) -> (Value, i32) {
     if !is_valid_container_name(name) {
         return err_response("Nome de container inválido.");
@@ -1053,6 +1075,11 @@ pub fn list_exports_json(name: &str) -> (Value, i32) {
     if !is_valid_container_name(name) {
         return err_response("Nome de container inválido.");
     }
+    if is_distrobox_setup_pending(name) {
+        return err_response(format!(
+            "Container {name} ainda está concluindo a instalação inicial (distrobox-init). Acompanhe em 'Entrar no Terminal' e tente novamente em instantes."
+        ));
+    }
     let dbx = resolve_distrobox();
     let Some(dbx_bin) = dbx.path else {
         return err_response("Distrobox não disponível.");
@@ -1152,6 +1179,11 @@ pub fn export_action(action: &str, container: &str, target: &str) -> (Value, i32
     }
     if !is_safe_arg(target) {
         return err_response("Caminho ou binário inválido.");
+    }
+    if is_distrobox_setup_pending(container) {
+        return err_response(format!(
+            "Container {container} ainda está concluindo a instalação inicial (distrobox-init). Aguarde o término antes de exportar."
+        ));
     }
     let dbx = resolve_distrobox();
     let Some(dbx_bin) = dbx.path else {
