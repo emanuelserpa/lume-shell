@@ -115,6 +115,17 @@ class TestActionCatalog(unittest.TestCase):
         self.assertTrue(groups <= {"Principal", "Copiar", "Ações", "Gerenciar"},
                         f"grupos inválidos: {groups}")
 
+    def test_config_categories_consolidated_without_duplicate_bar_entry(self):
+        text = ACTION_SOURCE.read_text(encoding="utf-8")
+        block = re.search(r"function configCategories\(\)\s*\{(.*?)\n    \}", text, re.DOTALL)
+        self.assertIsNotNone(block)
+        prefixes = re.findall(r'prefix:\s*"([^"]+)"', block.group(1))
+        self.assertEqual(
+            prefixes,
+            [":tema ", ":tela ", ":containers ", ":captura ", ":conexoes ", ":sistema "],
+        )
+        self.assertIn("withSection(", text)
+
 
 if __name__ == "__main__":
     unittest.main()
