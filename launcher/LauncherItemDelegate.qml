@@ -152,6 +152,7 @@ Item {
         Column {
             id: textCol
             width: parent.width - leadingPreview.width - resultRow.themeColors.spacingTokens.mdPlus
+                   - (shortcutBadge.visible ? shortcutBadge.width + resultRow.themeColors.spacingTokens.sm : 0)
                    - (enterHint.visible ? enterHint.width + resultRow.themeColors.spacingTokens.mdPlus : 0)
             anchors.verticalCenter: parent.verticalCenter
             spacing: resultRow.themeColors.spacingTokens.tiny
@@ -177,8 +178,8 @@ Item {
             Text {
                 width: parent.width
                 text: {
-                    const section = resultRow.showProvider
-                            ? String(resultRow.rowData.section ?? "") : ""
+                    const showSection = resultRow.showProvider && resultRow.rowData.kind !== "config_category"
+                    const section = showSection ? String(resultRow.rowData.section ?? "") : ""
                     const subtitle = String(resultRow.rowData.subtitle ?? "")
                     return section.length > 0 && subtitle.length > 0
                             ? section + " · " + subtitle
@@ -195,6 +196,35 @@ Item {
                 wrapMode: resultRow.expanded ? Text.Wrap : Text.NoWrap
                 maximumLineCount: resultRow.expanded ? 3 : 1
                 elide: Text.ElideRight
+            }
+        }
+
+        Rectangle {
+            id: shortcutBadge
+            readonly property string prefixText: resultRow.rowData.kind === "config_category"
+                ? String(resultRow.resultPayload.prefix ?? "").trim()
+                : ""
+            visible: prefixText.length > 0
+            width: visible ? badgeLabel.implicitWidth + 12 : 0
+            height: 20
+            anchors.verticalCenter: parent.verticalCenter
+            radius: 6
+            color: resultRow.currentIndex === resultRow.index
+                   ? resultRow.themeColors.withAlpha(resultRow.themeColors.primaryContainerForeground, 0.16)
+                   : resultRow.themeColors.glassCardSurface
+            border.width: 1
+            border.color: resultRow.themeColors.borderSubtle
+
+            Text {
+                id: badgeLabel
+                anchors.centerIn: parent
+                text: shortcutBadge.prefixText
+                color: resultRow.currentIndex === resultRow.index
+                       ? resultRow.themeColors.primaryContainerForeground
+                       : resultRow.launcherSecondary
+                font.family: resultRow.themeColors.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
             }
         }
 

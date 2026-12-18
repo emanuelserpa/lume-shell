@@ -1286,7 +1286,7 @@ PanelWindow {
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
                     : (94
                        + (root.results.length > 0
-                          ? Math.min(root.results.length, 6) * 49 + 7
+                          ? Math.min(root.results.length, root.actionMode ? 8 : 6) * 49 + 7
                           : 70))
 
             Behavior on height {
@@ -1847,10 +1847,10 @@ PanelWindow {
                                 resultsSource: root.results
                                 clipboardThumbs: clipboard.thumbs
                                 showProvider: !root.fileMode && !root.clipboardMode
-                                              && !root.actionMode && !root.commandMode
+                                              && !root.commandMode
                                               && !root.calcMode && !root.emojiMode
                                               && !root.killMode && !root.windowMode
-                                              && root.query.trim().length > 0
+                                              && (root.actionMode || root.query.trim().length > 0)
                                 currentIndex: resultList.currentIndex
                                 launcherForeground: root.launcherForeground
                                 launcherSecondary: root.launcherSecondary

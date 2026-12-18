@@ -42,8 +42,10 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":tema ",
-                title: "Aparência e temas",
-                subtitle: "Tema atual: " + themeName + " · Enter para ver temas",
+                section: "Estúdio",
+                title: "Aparência, Barra e Workspaces",
+                subtitle: "Tema atual: " + themeName + " · barra, transparência e workspaces",
+                aliases: ["tema", "barra", "workspaces", "cores", "wallpaper"],
                 icon: "󰔎",
                 tablerIcon: "palette",
                 color: root.cPink
@@ -51,56 +53,57 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":tela ",
-                title: "Tela e energia",
+                section: "Estúdio",
+                title: "Tela e Energia",
                 subtitle: "Luz noturna: " + nlStatus + " · " + pLabel + " · " + idleStatus,
+                aliases: ["tela", "luz", "energia", "bateria", "brilho", "eco"],
                 icon: "󰛨",
                 tablerIcon: "bar-sun",
                 color: root.cYellow
             },
             {
                 kind: "config_category",
-                prefix: ":conexoes ",
-                title: "Conexões e áudio",
-                subtitle: "Wi-Fi, Bluetooth e mixer de áudio · Enter para opções",
-                icon: "󰤨",
-                tablerIcon: "bar-wifi",
+                prefix: ":containers ",
+                section: "Estúdio",
+                title: "Containers e Distrobox",
+                subtitle: "Podman, Docker, distros Linux e apps exportados",
+                aliases: ["containers", "container", "distrobox", "podman", "docker", "box"],
+                icon: "󰆦",
+                tablerIcon: "package",
                 color: root.cCyan
             },
             {
                 kind: "config_category",
                 prefix: ":captura ",
-                title: "Captura e compartilhamento",
-                subtitle: "Captura de tela, gravação e leitura de QR code",
+                section: "Utilitários",
+                title: "Captura e Gravação",
+                subtitle: "Screenshot, Swappy, gravador de tela e QR code",
+                aliases: ["captura", "screenshot", "print", "gravar", "qr"],
                 icon: "󰄡",
                 tablerIcon: "crop",
                 color: root.cCyan
             },
             {
                 kind: "config_category",
-                prefix: ":barra ",
-                title: "Barra e workspaces",
-                subtitle: "Estilo da barra, transparência, ícones e posição dos workspaces",
-                icon: "󱂬",
-                tablerIcon: "bar-settings",
+                prefix: ":conexoes ",
+                section: "Utilitários",
+                title: "Conexões e Áudio",
+                subtitle: "Bluetooth e mixer de áudio",
+                aliases: ["conexoes", "bluetooth", "audio", "som", "mixer"],
+                icon: "󰤨",
+                tablerIcon: "bar-wifi",
                 color: root.cCyan
             },
             {
                 kind: "config_category",
                 prefix: ":sistema ",
-                title: "Sistema e sessão",
-                subtitle: "Informações e monitoramento do sistema, bloqueio e opções de energia",
+                section: "Sistema",
+                title: "Sistema e Sessão",
+                subtitle: "Hardware, Quickshell, bloquear, suspender e desligar",
+                aliases: ["sistema", "sessao", "bloquear", "suspender", "desligar", "reiniciar"],
                 icon: "󰒓",
                 tablerIcon: "bar-settings",
                 color: root.cOrange
-            },
-            {
-                kind: "config_category",
-                prefix: ":containers ",
-                title: "Containers e Distrobox",
-                subtitle: "Gerenciar Podman, Docker, distros e apps exportados",
-                icon: "󰆦",
-                tablerIcon: "package",
-                color: root.cCyan
             }
         ]
     }
@@ -443,16 +446,22 @@ QtObject {
         ]
     }
 
+    function withSection(items, sectionName) {
+        return (items ?? []).map(function(item) {
+            return Object.assign({ section: sectionName }, item)
+        })
+    }
+
     function allSettingsActions() {
         return [].concat(
-            themeActions(),
-            nightlightActions(),
-            energyActions(),
-            connectionActions(),
-            captureActions(),
-            systemActionsList(),
-            sessionActions(),
-            containerShortcutActions()
+            withSection(themeActions(), "Aparência"),
+            withSection(nightlightActions(), "Luz noturna"),
+            withSection(energyActions(), "Energia"),
+            withSection(connectionActions(), "Conexões"),
+            withSection(captureActions(), "Captura"),
+            withSection(systemActionsList(), "Sistema"),
+            withSection(sessionActions(), "Sessão"),
+            withSection(containerShortcutActions(), "Containers")
         )
     }
 }
