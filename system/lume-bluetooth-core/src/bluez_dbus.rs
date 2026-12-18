@@ -282,6 +282,11 @@ impl EventQueue {
         self.notify_read.notify_one();
     }
 
+    #[cfg(test)]
+    fn has_resync_pending(&self) -> bool {
+        self.state.lock().unwrap().resync_needed
+    }
+
     fn close(&self) {
         let mut guard = self.state.lock().unwrap();
         guard.closed = true;
@@ -1614,17 +1619,15 @@ mod authorization_tests {
                     .await;
             }
         });
-        let mut saw_resync = false;
+        // Wait for the burst to reach the bounded queue before poll_events drains signals.
         let resync_deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < resync_deadline && !saw_resync {
-            if transport
-                .poll_events(25)
-                .unwrap()
-                .contains(&BusEvent::ResyncRequired)
-            {
-                saw_resync = true;
-            }
+        while Instant::now() < resync_deadline && !transport.queue.has_resync_pending() {
+            thread::sleep(Duration::from_millis(5));
         }
+        let saw_resync = transport
+            .poll_events(25)
+            .unwrap()
+            .contains(&BusEvent::ResyncRequired);
         assert!(saw_resync, "dropped property signals must emit BusEvent::ResyncRequired");
 
         // Drop while another slow Pair is inflight: must UnregisterAgent and cancel cleanly.
