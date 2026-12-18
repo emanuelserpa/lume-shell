@@ -188,7 +188,7 @@ def resolve_ansi_palette(palette: dict | None) -> dict:
         slots = [str(item) for item in explicit]
     elif str(info.get("category", "")).lower() == "light":
         slots = [
-            surface, red, green, yellow, blue, pink, cyan, off_white,
+            fg, red, green, yellow, blue, pink, cyan, off_white,
             darken_hex(grey, 0.08),
             darken_hex(red, 0.06),
             darken_hex(green, 0.06),
@@ -196,7 +196,7 @@ def resolve_ansi_palette(palette: dict | None) -> dict:
             darken_hex(blue, 0.06),
             darken_hex(pink, 0.06),
             darken_hex(cyan, 0.06),
-            fg,
+            darken_hex(fg, 0.04),
         ]
     else:
         slots = [

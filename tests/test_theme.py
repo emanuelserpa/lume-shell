@@ -507,6 +507,13 @@ class TestThemeManager(unittest.TestCase):
             r_l, g_l, b_l = tm.hex_to_rgb(sem_light[name])
             self.assertLess(tm.rgb_to_oklch(r_l, g_l, b_l)[0], tm.rgb_to_oklch(r_d, g_d, b_d)[0])
 
+        light_pal = tm.get_chameleon_fallback("chameleon-light")
+        light_ansi = tm.resolve_ansi_palette(light_pal)["palette"]
+        # Light ANSI color0 (black) must stay dark and readable like GNOME Light / Lume Original Light.
+        self.assertEqual(light_ansi[0].lower(), light_pal["colors"]["foreground"].lower())
+        self.assertNotEqual(light_ansi[0].lower(), light_ansi[8].lower())
+        self.assertNotEqual(light_ansi[0].lower(), light_ansi[15].lower())
+
     def test_chameleon_variants_palette_extraction(self):
         import tempfile
         from PIL import Image

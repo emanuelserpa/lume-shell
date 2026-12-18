@@ -1916,6 +1916,17 @@ def sync_kitty_theme(theme_id: str, config_path: Path | None = None,
                     capture_output=True, text=True, timeout=3,
                 ) for socket in sockets]
                 updated_live_windows = bool(results) and all(result.returncode == 0 for result in results)
+                if updated_live_windows and re.search(r"^\s*dynamic_background_opacity\s+(?:yes|true|1)\s*$", new_config, re.MULTILINE):
+                    m_op = re.search(r"^\s*background_opacity\s+([0-9]+(?:\.[0-9]+)?)\s*$", new_config, re.MULTILINE)
+                    user_opacity = float(m_op.group(1)) if m_op else 1.0
+                    is_light = str(active_palette.get("category", "")).lower() == "light"
+                    target_opacity = "0.94" if (is_light and user_opacity < 0.94) else "default"
+                    for socket in sockets:
+                        subprocess.run(
+                            [executable, "@", "--to", f"unix:{socket}", "set-background-opacity",
+                             "--all", target_opacity],
+                            capture_output=True, text=True, timeout=3,
+                        )
 
         # The SIGUSR1 fallback also works in already-open Kitty processes that
         # predate the remote-control socket setting.
