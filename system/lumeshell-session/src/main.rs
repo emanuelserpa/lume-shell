@@ -3,6 +3,7 @@ mod bluetooth_discovery;
 mod clipboard_daemon;
 mod clipboard_store;
 mod compositor;
+mod containers;
 mod dbus;
 mod hw;
 mod launcher;
@@ -71,6 +72,7 @@ USAGE:
   lumeshell-session clipboard-capture             Capture one clipboard selection (used by wl-paste --watch)
   lumeshell-session clipboard-status              Print recent clipboard history summary JSON
   lumeshell-session launcher <action> [args...]   Serve Spotlight data queries and clipboard actions
+  lumeshell-session containers <action> [args..]  Inspect and manage Podman/Docker and Distrobox containers
   lumeshell-session notification-store            Run line-delimited JSON notification SQLite worker
   lumeshell-session dispatch <action> [args...]   Dispatch workspace/window/submap/dpms natively
   lumeshell-session session <action>              Run lock/suspend/logout/reboot/poweroff"
@@ -323,6 +325,7 @@ fn main() -> ExitCode {
             println!("{}", clipboard_daemon::status_json(&cfg));
         }
         "launcher" => return launcher::run_cli(&args[2..]),
+        "containers" => return containers::run_cli(&args[2..]),
         "notification-store" => {
             let cfg = notification_store::NotificationPaths::default_xdg();
             return notification_store::serve(&cfg);

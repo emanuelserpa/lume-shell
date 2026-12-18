@@ -220,7 +220,7 @@ Item {
             Quickshell.execDetached(command)
             return
         }
-        if (item.kind === "config_category" && data.prefix) {
+        if ((item.kind === "config_category" || item.kind === "spotlight_route") && data.prefix) {
             navigateRequested(String(data.prefix))
             return
         }

@@ -8,7 +8,8 @@ var actionRoutes = [
     {id: "capture", prefixes: [":captura", ":capture", ":qr"], title: "Captura e compartilhamento", sources: ["captureActions"]},
     {id: "connections", prefixes: [":conexoes", ":conex", ":rede", ":net"], title: "Conexões", sources: ["connectionActions"]},
     {id: "system", prefixes: [":sistema", ":system"], title: "Sistema & Sessão", sources: ["systemActionsList", "sessionActions"]},
-    {id: "session", prefixes: [":sessao", ":session"], title: "Sessão", sources: ["sessionActions"]}
+    {id: "session", prefixes: [":sessao", ":session"], title: "Sessão", sources: ["sessionActions"]},
+    {id: "containers", prefixes: [":containers", ":container", ":box", ":distrobox"], title: "Containers & Distrobox", sources: []}
 ]
 
 function actionRoute(query) {
@@ -47,6 +48,8 @@ function modeForQuery(query) {
             return "themes"
         if (routeId === "display-energy" || routeId === "nightlight" || routeId === "energy")
             return "display-energy"
+        if (routeId === "containers")
+            return "containers"
         return "actions"
     }
     return "universal"
