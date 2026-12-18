@@ -26,6 +26,37 @@ validate_distrobox_bin() {
     [[ -n "$bin" && "$bin" != "-" && -x "$bin" ]]
 }
 
+wait_distrobox_init_ready() {
+    local runtime="$1"
+    local name="$2"
+    local running
+    running="$("$runtime" inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true)"
+    [[ "$running" == "true" ]] || return 0
+    if "$runtime" exec "$name" test -e /.containersetupdone >/dev/null 2>&1; then
+        return 0
+    fi
+    printf 'Container %s está concluindo a configuração inicial (distrobox-init).\n' "$name"
+    printf 'Acompanhe o progresso abaixo; o terminal abrirá automaticamente ao finalizar:\n\n'
+    "$runtime" logs --tail 25 -f "$name" 2>&1 &
+    local logs_pid=$!
+    while true; do
+        running="$("$runtime" inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true)"
+        if [[ "$running" != "true" ]]; then
+            kill "$logs_pid" >/dev/null 2>&1 || true
+            wait "$logs_pid" >/dev/null 2>&1 || true
+            printf '\nO container %s encerrou durante a inicialização.\n' "$name" >&2
+            return 1
+        fi
+        if "$runtime" exec "$name" test -e /.containersetupdone >/dev/null 2>&1; then
+            kill "$logs_pid" >/dev/null 2>&1 || true
+            wait "$logs_pid" >/dev/null 2>&1 || true
+            printf '\nConfiguração inicial concluída!\n\n'
+            return 0
+        fi
+        sleep 1
+    done
+}
+
 ACTION="${1:-}"
 shift || true
 
@@ -37,6 +68,7 @@ case "$ACTION" in
         validate_runtime "$RUNTIME" || { printf 'Runtime inválido.\n' >&2; pause_before_exit 2; }
         validate_name "$NAME" || { printf 'Nome de container inválido.\n' >&2; pause_before_exit 2; }
         if validate_distrobox_bin "$DBX_BIN"; then
+            wait_distrobox_init_ready "$RUNTIME" "$NAME" || pause_before_exit 1
             "$DBX_BIN" enter "$NAME" --no-workdir
             rc=$?
             [[ "$rc" -eq 0 ]] && exit 0
@@ -62,6 +94,12 @@ case "$ACTION" in
         NAME="${2:-}"
         validate_distrobox_bin "$DBX_BIN" || { printf 'Distrobox indisponível.\n' >&2; pause_before_exit 2; }
         validate_name "$NAME" || { printf 'Nome de container inválido.\n' >&2; pause_before_exit 2; }
+        for rt in podman docker; do
+            if command -v "$rt" >/dev/null 2>&1 && "$rt" inspect "$NAME" >/dev/null 2>&1; then
+                wait_distrobox_init_ready "$rt" "$NAME" || pause_before_exit 1
+                break
+            fi
+        done
         "$DBX_BIN" upgrade "$NAME"
         pause_before_exit "$?"
         ;;
