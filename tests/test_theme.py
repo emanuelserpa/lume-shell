@@ -495,9 +495,24 @@ class TestThemeManager(unittest.TestCase):
     def test_harmonized_semantics(self):
         dom_h = 236.0  # Blue hue
         sem = tm.generate_harmonized_semantics(dom_h)
+        sem_light = tm.generate_harmonized_semantics(dom_h, is_light=True)
         for name in ["red", "orange", "yellow", "green", "cyan", "blue", "pink"]:
             self.assertIn(name, sem)
             self.assertTrue(sem[name].startswith("#"))
+            self.assertIn(name, sem_light)
+            self.assertTrue(sem_light[name].startswith("#"))
+        # Light semantics must remain darker/higher-contrast than dark semantics.
+        for name in ["red", "orange", "yellow", "green", "cyan", "blue", "pink"]:
+            r_d, g_d, b_d = tm.hex_to_rgb(sem[name])
+            r_l, g_l, b_l = tm.hex_to_rgb(sem_light[name])
+            self.assertLess(tm.rgb_to_oklch(r_l, g_l, b_l)[0], tm.rgb_to_oklch(r_d, g_d, b_d)[0])
+
+        light_pal = tm.get_chameleon_fallback("chameleon-light")
+        light_ansi = tm.resolve_ansi_palette(light_pal)["palette"]
+        # Light ANSI color0 (black) must stay dark and readable like GNOME Light / Lume Original Light.
+        self.assertEqual(light_ansi[0].lower(), light_pal["colors"]["foreground"].lower())
+        self.assertNotEqual(light_ansi[0].lower(), light_ansi[8].lower())
+        self.assertNotEqual(light_ansi[0].lower(), light_ansi[15].lower())
 
     def test_chameleon_variants_palette_extraction(self):
         import tempfile
@@ -819,8 +834,11 @@ class TestThemeManager(unittest.TestCase):
             # Cores da paleta presentes e chaves balanceadas
             for hx in ["#1e1e2e", "#cdd6f4", "#89b4fa"]:
                 self.assertIn(hx, css)
-            # Nemo/list selections remain visible when focused or unfocused.
+            # Nemo/list selections and menu/checkbox controls remain styled.
             self.assertIn("@define-color selected_bg_color #89b4fa;", css)
+            self.assertIn("menubar > menuitem", css)
+            self.assertIn("menu menuitem", css)
+            self.assertIn("check-symbolic.svg", css)
             self.assertIn("treeview.view:selected:backdrop", css)
             self.assertIn("iconview.view:selected:backdrop", css)
             self.assertIn(".view row:selected:backdrop", css)
@@ -1386,6 +1404,49 @@ class TestThemeManager(unittest.TestCase):
         restored_ini = gtk3_ini.read_text(encoding="utf-8")
         self.assertRegex(restored_ini, r"gtk-font-name\s*=\s*Adwaita Sans 11")
         self.assertNotIn("lume-shell-lume-original", restored_ini)
+
+    def test_gtk_paired_breeze_icon_theme_adapts_and_restores(self):
+        import subprocess as _sp
+        home = Path(self._tmpdir.name) / "home"
+        cfg = home / ".config"
+        tdir = home / ".local" / "share" / "themes"
+        icons_dir = home / ".local" / "share" / "icons"
+        for variant in ("breeze", "breeze-dark"):
+            (icons_dir / variant).mkdir(parents=True, exist_ok=True)
+            (icons_dir / variant / "index.theme").write_text(f"[Icon Theme]\nName={variant}\n", encoding="utf-8")
+
+        gtk3_ini = cfg / "gtk-3.0" / "settings.ini"
+        gtk3_ini.parent.mkdir(parents=True, exist_ok=True)
+        gtk3_ini.write_text("[Settings]\ngtk-icon-theme-name = breeze-dark\n", encoding="utf-8")
+
+        gsettings_state = {"icon-theme": "'breeze-dark'"}
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["gsettings", "list-keys", "org.gnome.desktop.interface"]:
+                return _sp.CompletedProcess(cmd, 0, stdout="color-scheme\ngtk-theme\nicon-theme\n", stderr="")
+            if cmd[:4] == ["gsettings", "get", "org.gnome.desktop.interface", "icon-theme"]:
+                return _sp.CompletedProcess(cmd, 0, stdout=gsettings_state["icon-theme"] + "\n", stderr="")
+            if cmd[:4] == ["gsettings", "set", "org.gnome.desktop.interface", "icon-theme"]:
+                gsettings_state["icon-theme"] = cmd[4]
+                return _sp.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return _sp.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with patch.object(tm.Path, "home", return_value=home), \
+             patch.dict(tm.os.environ, {"XDG_DATA_HOME": str(home / ".local" / "share")}), \
+             patch.object(tm.shutil, "which", return_value="/usr/bin/gsettings"), \
+             patch.object(tm.subprocess, "run", side_effect=fake_run):
+            ok = tm.sync_gtk_theme(
+                "lume-original-light",
+                tm.THEMES["lume-original-light"],
+                config_home=cfg,
+                themes_dir=tdir,
+            )
+            self.assertTrue(ok)
+            self.assertRegex(gtk3_ini.read_text(encoding="utf-8"), r"(?m)^gtk-icon-theme-name\s*=\s*breeze$")
+            self.assertEqual(gsettings_state["icon-theme"], "'breeze'")
+
+            restored = tm.restore_gtk_managed_config(config_home=cfg, themes_dir=tdir)
+            self.assertTrue(restored["ok"])
+            self.assertRegex(gtk3_ini.read_text(encoding="utf-8"), r"(?m)^gtk-icon-theme-name\s*=\s*breeze-dark$")
 
     def test_batch_c_deterministic_gtk_template_exclusion(self):
         # Never rely on personal developer themes or re-recolor generated templates.

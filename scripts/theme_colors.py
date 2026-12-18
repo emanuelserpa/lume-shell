@@ -97,16 +97,29 @@ def oklch_to_rgb(L: float, C: float, h_deg: float) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def generate_harmonized_semantics(dom_h: float, sat_factor: float = 1.0) -> dict[str, str]:
-    base_semantics = {
-        "red": (0.68, 0.16 * sat_factor, 27.0),
-        "orange": (0.75, 0.14 * sat_factor, 55.0),
-        "yellow": (0.84, 0.13 * sat_factor, 90.0),
-        "green": (0.75, 0.14 * sat_factor, 145.0),
-        "cyan": (0.78, 0.11 * sat_factor, 200.0),
-        "blue": (0.70, 0.14 * sat_factor, 245.0),
-        "pink": (0.75, 0.14 * sat_factor, 330.0),
-    }
+def generate_harmonized_semantics(
+    dom_h: float, sat_factor: float = 1.0, is_light: bool = False
+) -> dict[str, str]:
+    if is_light:
+        base_semantics = {
+            "red": (0.48, 0.17 * sat_factor, 27.0),
+            "orange": (0.52, 0.15 * sat_factor, 55.0),
+            "yellow": (0.52, 0.14 * sat_factor, 85.0),
+            "green": (0.48, 0.15 * sat_factor, 145.0),
+            "cyan": (0.49, 0.12 * sat_factor, 200.0),
+            "blue": (0.47, 0.16 * sat_factor, 245.0),
+            "pink": (0.50, 0.16 * sat_factor, 330.0),
+        }
+    else:
+        base_semantics = {
+            "red": (0.68, 0.16 * sat_factor, 27.0),
+            "orange": (0.75, 0.14 * sat_factor, 55.0),
+            "yellow": (0.84, 0.13 * sat_factor, 90.0),
+            "green": (0.75, 0.14 * sat_factor, 145.0),
+            "cyan": (0.78, 0.11 * sat_factor, 200.0),
+            "blue": (0.70, 0.14 * sat_factor, 245.0),
+            "pink": (0.75, 0.14 * sat_factor, 330.0),
+        }
     res = {}
     for name, (l, c, base_h) in base_semantics.items():
         diff = ((dom_h - base_h + 180.0) % 360.0) - 180.0
