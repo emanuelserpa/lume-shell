@@ -69,6 +69,7 @@ pub fn migrate_all_xdg() -> Value {
         ("clipboard-capture.json", false),
         ("current_palette.json", true),
         ("display-projection.json", false),
+        ("fonts.json", false),
         ("glass.json", false),
         ("kitty-theme.conf", true),
         ("launcher-emoji-recent.json", false),
@@ -951,6 +952,224 @@ pub fn glass_settings_cli(args: &[String]) -> (String, i32) {
     glass_settings_with(&target, args, &mut CompositorClient::set_shell_layer_blur)
 }
 
+// -----------------------------------------------------------------------------
+// Font settings
+// -----------------------------------------------------------------------------
+
+const FONT_DEFAULT_UI: &str = "Adwaita Sans";
+const FONT_DEFAULT_MONO: &str = "JetBrainsMono Nerd Font";
+const FONT_DEFAULT_SCALE: f64 = 1.0;
+const FONT_MIN_SCALE: f64 = 0.85;
+const FONT_MAX_SCALE: f64 = 1.30;
+const FONT_MAX_NAME_LEN: usize = 128;
+
+#[derive(Clone, Debug, PartialEq)]
+struct FontSettings {
+    ui_font: String,
+    mono_font: String,
+    scale: f64,
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self {
+            ui_font: FONT_DEFAULT_UI.to_string(),
+            mono_font: FONT_DEFAULT_MONO.to_string(),
+            scale: FONT_DEFAULT_SCALE,
+        }
+    }
+}
+
+fn sanitize_font_name(raw: Option<&str>, fallback: &str) -> String {
+    let trimmed = raw.unwrap_or("").trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return fallback.to_string();
+    }
+    trimmed.chars().take(FONT_MAX_NAME_LEN).collect()
+}
+
+fn sanitize_font_scale(raw: Option<f64>) -> f64 {
+    let valid = raw.filter(|n| n.is_finite()).unwrap_or(FONT_DEFAULT_SCALE);
+    let clamped = valid.clamp(FONT_MIN_SCALE, FONT_MAX_SCALE);
+    (clamped * 100.0).round() / 100.0
+}
+
+fn font_settings_payload(cfg: &FontSettings) -> Value {
+    json!({
+        "ok": true,
+        "version": VERSION,
+        "uiFont": cfg.ui_font,
+        "monoFont": cfg.mono_font,
+        "scale": cfg.scale,
+    })
+}
+
+fn read_font_settings(file: &Path) -> FontSettings {
+    paths::migrate_file(file);
+    let Ok(raw) = fs::read_to_string(file) else {
+        return FontSettings::default();
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return FontSettings::default();
+    };
+    FontSettings {
+        ui_font: sanitize_font_name(val.get("uiFont").and_then(Value::as_str), FONT_DEFAULT_UI),
+        mono_font: sanitize_font_name(
+            val.get("monoFont").and_then(Value::as_str),
+            FONT_DEFAULT_MONO,
+        ),
+        scale: sanitize_font_scale(val.get("scale").and_then(Value::as_f64)),
+    }
+}
+
+fn write_font_settings(file: &Path, cfg: &FontSettings) -> std::io::Result<()> {
+    let text = json!({
+        "version": VERSION,
+        "uiFont": cfg.ui_font,
+        "monoFont": cfg.mono_font,
+        "scale": cfg.scale,
+    })
+    .to_string()
+        + "\n";
+    paths::write_atomic_private(file, text.as_bytes())
+}
+
+fn parse_fc_list_output(raw: &str) -> (Vec<String>, Vec<String>) {
+    let mut ui_set: BTreeMap<String, String> = BTreeMap::new();
+    let mut mono_set: BTreeMap<String, String> = BTreeMap::new();
+    for line in raw.lines() {
+        let mut parts = line.splitn(2, '\t');
+        let family = parts.next().unwrap_or("").trim();
+        let spacing = parts.next().unwrap_or("").trim();
+        if family.is_empty() || family.chars().any(char::is_control) {
+            continue;
+        }
+        let lower = family.to_ascii_lowercase();
+        if lower == "noto color emoji" {
+            continue;
+        }
+        let clean = family.chars().take(FONT_MAX_NAME_LEN).collect::<String>();
+        if spacing == "100" {
+            mono_set.entry(lower).or_insert(clean);
+        } else {
+            ui_set.entry(lower).or_insert(clean);
+        }
+    }
+    (
+        ui_set.into_values().collect(),
+        mono_set.into_values().collect(),
+    )
+}
+
+fn list_installed_fonts() -> (String, i32) {
+    match std::process::Command::new("fc-list")
+        .args([":", "--format=%{family[0]}\\t%{spacing}\\n"])
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let (ui_fonts, mono_fonts) = parse_fc_list_output(&stdout);
+            (
+                json!({
+                    "ok": true,
+                    "version": VERSION,
+                    "uiFonts": ui_fonts,
+                    "monoFonts": mono_fonts,
+                })
+                .to_string(),
+                0,
+            )
+        }
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let err = if stderr.is_empty() {
+                "Falha ao listar fontes do sistema".to_string()
+            } else {
+                stderr
+            };
+            (
+                json!({"ok": false, "version": VERSION, "error": err}).to_string(),
+                1,
+            )
+        }
+        Err(e) => (
+            json!({"ok": false, "version": VERSION, "error": e.to_string()}).to_string(),
+            1,
+        ),
+    }
+}
+
+pub fn font_settings_at(file: &Path, args: &[String]) -> (String, i32) {
+    let action = args.first().map(String::as_str).unwrap_or("get");
+    match action {
+        "get" => {
+            let cfg = read_font_settings(file);
+            (font_settings_payload(&cfg).to_string(), 0)
+        }
+        "list-fonts" if args.len() == 1 => list_installed_fonts(),
+        "set" if args.len() == 2 => {
+            let Ok(payload) = serde_json::from_str::<Value>(&args[1]) else {
+                return (
+                    json!({"ok": false, "version": VERSION, "error": "JSON inválido de tipografia"})
+                        .to_string(),
+                    1,
+                );
+            };
+            let Some(obj) = payload.as_object() else {
+                return (
+                    json!({"ok": false, "version": VERSION, "error": "JSON inválido de tipografia"})
+                        .to_string(),
+                    1,
+                );
+            };
+            let mut cfg = read_font_settings(file);
+            if let Some(ui_val) = obj.get("uiFont") {
+                cfg.ui_font = sanitize_font_name(ui_val.as_str(), FONT_DEFAULT_UI);
+            }
+            if let Some(mono_val) = obj.get("monoFont") {
+                cfg.mono_font = sanitize_font_name(mono_val.as_str(), FONT_DEFAULT_MONO);
+            }
+            if let Some(scale_val) = obj.get("scale") {
+                let Some(num) = scale_val.as_f64().filter(|n| n.is_finite()) else {
+                    return (
+                        json!({"ok": false, "version": VERSION, "error": "Escala de fonte inválida"})
+                            .to_string(),
+                        1,
+                    );
+                };
+                cfg.scale = sanitize_font_scale(Some(num));
+            }
+            match write_font_settings(file, &cfg) {
+                Ok(()) => (font_settings_payload(&cfg).to_string(), 0),
+                Err(e) => (
+                    json!({"ok": false, "version": VERSION, "error": e.to_string()}).to_string(),
+                    1,
+                ),
+            }
+        }
+        "reset" if args.len() == 1 => {
+            let cfg = FontSettings::default();
+            match write_font_settings(file, &cfg) {
+                Ok(()) => (font_settings_payload(&cfg).to_string(), 0),
+                Err(e) => (
+                    json!({"ok": false, "version": VERSION, "error": e.to_string()}).to_string(),
+                    1,
+                ),
+            }
+        }
+        _ => (
+            json!({"ok": false, "version": VERSION, "error": "Uso: font-settings [get|list-fonts|set <json>|reset]"})
+                .to_string(),
+            2,
+        ),
+    }
+}
+
+pub fn font_settings_cli(args: &[String]) -> (String, i32) {
+    let target = paths::state_dir().join("fonts.json");
+    font_settings_at(&target, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1143,6 +1362,62 @@ mod tests {
         assert!(compat_new.is_file());
         assert_eq!(sym, Some(compat_old.clone()));
         assert!(paths::is_symlink(&compat_old));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn font_settings_roundtrip_clamp_and_fc_list_parse() {
+        let root = temp_dir("fonts");
+        let file = root.join("fonts.json");
+
+        let (def_out, def_rc) = font_settings_at(&file, &["get".to_string()]);
+        assert_eq!(def_rc, 0);
+        let def_v: Value = serde_json::from_str(&def_out).unwrap();
+        assert_eq!(def_v["uiFont"], "Adwaita Sans");
+        assert_eq!(def_v["monoFont"], "JetBrainsMono Nerd Font");
+        assert_eq!(def_v["scale"], 1.0);
+
+        let (set_out, set_rc) = font_settings_at(
+            &file,
+            &[
+                "set".to_string(),
+                r#"{"uiFont":" Aptos ","monoFont":"Adwaita Mono","scale":2.5}"#.to_string(),
+            ],
+        );
+        assert_eq!(set_rc, 0);
+        let set_v: Value = serde_json::from_str(&set_out).unwrap();
+        assert_eq!(set_v["uiFont"], "Aptos");
+        assert_eq!(set_v["monoFont"], "Adwaita Mono");
+        assert_eq!(set_v["scale"], 1.3);
+
+        let (low_out, low_rc) = font_settings_at(
+            &file,
+            &["set".to_string(), r#"{"scale":0.12}"#.to_string()],
+        );
+        assert_eq!(low_rc, 0);
+        let low_v: Value = serde_json::from_str(&low_out).unwrap();
+        assert_eq!(low_v["uiFont"], "Aptos");
+        assert_eq!(low_v["scale"], 0.85);
+
+        let (_, bad_rc) = font_settings_at(
+            &file,
+            &["set".to_string(), r#"{"scale":"nope"}"#.to_string()],
+        );
+        assert_eq!(bad_rc, 1);
+
+        let (rst_out, rst_rc) = font_settings_at(&file, &["reset".to_string()]);
+        assert_eq!(rst_rc, 0);
+        let rst_v: Value = serde_json::from_str(&rst_out).unwrap();
+        assert_eq!(rst_v["uiFont"], "Adwaita Sans");
+        assert_eq!(rst_v["monoFont"], "JetBrainsMono Nerd Font");
+        assert_eq!(rst_v["scale"], 1.0);
+
+        let (ui_fonts, mono_fonts) = parse_fc_list_output(
+            "Adwaita Sans\t\naptos\t\nAptos\t\nAdwaita Mono\t100\nNoto Color Emoji\t100\n",
+        );
+        assert_eq!(ui_fonts, vec!["Adwaita Sans", "aptos"]);
+        assert_eq!(mono_fonts, vec!["Adwaita Mono"]);
 
         let _ = fs::remove_dir_all(root);
     }

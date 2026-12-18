@@ -203,13 +203,13 @@ QtObject {
         : Qt.rgba(1.0, 1.0, 1.0, 0.08)
 
     // Design Tokens - Pills & Chips (harmonized with Media pill)
-    readonly property int pillHeight: 22
+    readonly property int pillHeight: Math.round(22 + Math.max(0, (fontScale - 1.0) * 16))
     readonly property int pillRadius: 6
 
     // Top-bar geometry and surface style driven by BarPreferenceState so the
     // bar, exclusive zone, pills, and notification toasts react together.
     readonly property var barStyleSpec: BarPreferenceState.styleSpec
-    readonly property int barHeight: barStyleSpec.barHeight
+    readonly property int barHeight: Math.round(barStyleSpec.barHeight + Math.max(0, (fontScale - 1.0) * 20))
     readonly property int barPanelInset: barStyleSpec.panelInset
     readonly property int barContentHeight: barIslandHeight - 2
     readonly property int barIslandHeight: barHeight - (barPanelInset * 2)
@@ -254,11 +254,16 @@ QtObject {
         : Qt.rgba(grey.r, grey.g, grey.b, 0.55)
 
     // Mixed text + icons: keep proportional spacing across bar and popups.
-    readonly property string fontFamily: "Adwaita Sans"
+    readonly property real fontScale: FontPreferenceState.scale
+    function scaledFontSize(basePx) {
+        return Math.max(8, Math.round(basePx * root.fontScale))
+    }
+
+    readonly property string fontFamily: FontPreferenceState.uiFont
     readonly property string nerdFontFamily: "Noto Sans Nerd Font"
     // Pure icon labels resolve cleanly via the bundled Nerd Font family.
     readonly property string iconFontFamily: "Noto Sans Nerd Font"
-    readonly property string monoFontFamily: "JetBrainsMono Nerd Font"
+    readonly property string monoFontFamily: FontPreferenceState.monoFont
     readonly property string emojiFontFamily: "Noto Color Emoji"
 
     // Shared popup spacing scale. Values preserve the current compact layout.
@@ -317,27 +322,27 @@ QtObject {
         "hero": 20
     })
     readonly property var typeTokens: ({
-        "caption": 9,
-        "meta": 10,
-        "body": 11,
-        "subtitle": 12,
-        "bodyEmphasis": 13,
-        "title": 14,
-        "titleMedium": 14,
-        "titleLarge": 15,
-        "heading": 16,
-        "display": 18,
-        "metricLarge": 17,
-        "metric": 20
+        "caption": scaledFontSize(9),
+        "meta": scaledFontSize(10),
+        "body": scaledFontSize(11),
+        "subtitle": scaledFontSize(12),
+        "bodyEmphasis": scaledFontSize(13),
+        "title": scaledFontSize(14),
+        "titleMedium": scaledFontSize(14),
+        "titleLarge": scaledFontSize(15),
+        "heading": scaledFontSize(16),
+        "display": scaledFontSize(18),
+        "metricLarge": scaledFontSize(17),
+        "metric": scaledFontSize(20)
     })
 
     // Spotlight type scale: query, title, body, label and compact keycap.
-    readonly property int spotlightQueryFontSize: 18
-    readonly property int spotlightTitleFontSize: 14
-    readonly property int spotlightBodyFontSize: 12
-    readonly property int spotlightLabelFontSize: 11
-    readonly property int spotlightKeycapFontSize: 10
-    readonly property int spotlightHintFontSize: 15
+    readonly property int spotlightQueryFontSize: scaledFontSize(18)
+    readonly property int spotlightTitleFontSize: scaledFontSize(14)
+    readonly property int spotlightBodyFontSize: scaledFontSize(12)
+    readonly property int spotlightLabelFontSize: scaledFontSize(11)
+    readonly property int spotlightKeycapFontSize: scaledFontSize(10)
+    readonly property int spotlightHintFontSize: scaledFontSize(15)
 
     // Spotlight icon hierarchy shared by search modes, results, and details.
     // Emoji keeps a larger, purpose-specific size because it is the result.
@@ -350,14 +355,14 @@ QtObject {
     })
 
     // Shared scale for the weather, calendar, and controls dashboard cards.
-    readonly property int dashboardHeadingFontSize: 15
-    readonly property int dashboardTitleFontSize: 13
-    readonly property int dashboardBodyFontSize: 12
-    readonly property int dashboardLabelFontSize: 11
-    readonly property int dashboardMetaFontSize: 11
-    readonly property int dashboardHeroFontSize: 30
-    readonly property int dashboardMetricFontSize: 16
-    readonly property int dashboardCompactMetricFontSize: 13
+    readonly property int dashboardHeadingFontSize: scaledFontSize(15)
+    readonly property int dashboardTitleFontSize: scaledFontSize(13)
+    readonly property int dashboardBodyFontSize: scaledFontSize(12)
+    readonly property int dashboardLabelFontSize: scaledFontSize(11)
+    readonly property int dashboardMetaFontSize: scaledFontSize(11)
+    readonly property int dashboardHeroFontSize: scaledFontSize(30)
+    readonly property int dashboardMetricFontSize: scaledFontSize(16)
+    readonly property int dashboardCompactMetricFontSize: scaledFontSize(13)
 
-    readonly property int fontSize: 13
+    readonly property int fontSize: scaledFontSize(13)
 }

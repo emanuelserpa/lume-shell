@@ -24,6 +24,22 @@ Item {
     property bool glassBlurEnabled: true
     property bool labwcSession: false
     property string glassError: ""
+    property bool typographyExpanded: false
+    property string uiFont: "Adwaita Sans"
+    property string monoFont: "JetBrainsMono Nerd Font"
+    property real fontScale: 1.0
+    property var sizePresets: [
+        { id: "compact", label: "Compacto", scale: 0.90 },
+        { id: "default", label: "Padrão", scale: 1.00 },
+        { id: "large", label: "Grande", scale: 1.15 },
+        { id: "xlarge", label: "Extra", scale: 1.30 }
+    ]
+    property var installedUiFonts: []
+    property var installedMonoFonts: []
+    property bool fontsLoading: false
+    property string fontError: ""
+    property string activeFontPicker: ""
+    readonly property bool fontInputFocused: uiFontSearchInput.activeFocus || monoFontSearchInput.activeFocus
     readonly property color cForeground: root.themeColors.foreground
     readonly property color cSecondary: root.themeColors.offWhite
     readonly property color cMuted: root.themeColors.textMuted
@@ -36,6 +52,42 @@ Item {
     signal alphaRequested(real alpha)
     signal resetAlphaRequested()
     signal blurToggleRequested(bool enabled)
+    signal typographyDisclosureRequested()
+    signal uiFontRequested(string family)
+    signal monoFontRequested(string family)
+    signal fontScaleRequested(real scale)
+    signal resetTypographyRequested()
+    signal fontInputFocusReleased()
+
+    function filteredFonts(list, query, currentFamily) {
+        const source = Array.isArray(list) ? list : []
+        const seen = ({})
+        const items = []
+        const current = String(currentFamily ?? "").trim()
+        if (current.length > 0) {
+            seen[current.toLowerCase()] = true
+            items.push(current)
+        }
+        for (let i = 0; i < source.length; i++) {
+            const name = String(source[i] ?? "").trim()
+            if (name.length === 0)
+                continue
+            const key = name.toLowerCase()
+            if (!seen[key]) {
+                seen[key] = true
+                items.push(name)
+            }
+        }
+        const needle = String(query ?? "").trim().toLowerCase()
+        if (needle.length === 0)
+            return items
+        return items.filter(name => name.toLowerCase().includes(needle))
+    }
+
+    function releaseFontSearchFocus() {
+        if (uiFontSearchInput.activeFocus || monoFontSearchInput.activeFocus)
+            root.fontInputFocusReleased()
+    }
     implicitHeight: panelColumn.implicitHeight
     Column {
         id: panelColumn
@@ -400,6 +452,551 @@ Item {
             font.family: root.themeColors.fontFamily
             font.pixelSize: root.themeColors.typeTokens.meta
             wrapMode: Text.Wrap
+        }
+
+        // Typography: UI font, monospace font, and global scale presets/slider.
+        Rectangle {
+            id: insetTypographyGroup
+            objectName: "typography-card"
+            width: parent.width
+            height: typographyGroupColumn.implicitHeight + 24
+            radius: root.themeColors.radiusLg
+            color: root.themeColors.adaptiveCardSurface
+            border.width: root.kbZone === "typography" ? 2 : 1
+            border.color: root.kbZone === "typography"
+                          ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+            Column {
+                id: typographyGroupColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                spacing: root.themeColors.spacingTokens.sm
+
+                Item {
+                    objectName: "typography-disclosure"
+                    width: parent.width
+                    height: 26
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ((root.typographyExpanded || root.kbZone === "typography") ? "▾ " : "▸ ") + "Tipografia & tamanhos"
+                        color: root.kbZone === "typography" ? root.cAccent : root.cSecondary
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.caption
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.uiFont + " · " + Math.round(root.fontScale * 100) + "%"
+                        color: root.cMuted
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.meta
+                    }
+
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.typographyDisclosureRequested() }
+                }
+
+                Column {
+                    visible: root.typographyExpanded || root.kbZone === "typography"
+                    width: parent.width
+                    spacing: root.themeColors.spacingTokens.sm
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.sm
+
+                        Text {
+                            text: "Tamanho do texto"
+                            color: root.cForeground
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.caption
+                            font.weight: Font.DemiBold
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            objectName: "typography-reset"
+                            text: "Restaurar"
+                            color: typoResetHov.hovered ? root.cAccent : root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+
+                            HoverHandler { id: typoResetHov; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    root.activeFontPicker = ""
+                                    root.releaseFontSearchFocus()
+                                    root.resetTypographyRequested()
+                                }
+                            }
+                        }
+                    }
+
+                    Flow {
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.xs
+
+                        Repeater {
+                            model: root.sizePresets
+                            delegate: Rectangle {
+                                id: presetPill
+                                objectName: "typography-preset-" + String(modelData.id)
+                                required property var modelData
+                                readonly property bool selected: Math.abs(root.fontScale - Number(modelData.scale)) < 0.015
+                                width: presetLabel.implicitWidth + 16
+                                height: 24
+                                radius: 12
+                                color: selected
+                                       ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                                       : (presetHov.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
+                                border.width: 1
+                                border.color: selected ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                                Text {
+                                    id: presetLabel
+                                    anchors.centerIn: parent
+                                    text: presetPill.modelData.label + " " + Math.round(Number(presetPill.modelData.scale) * 100) + "%"
+                                    color: presetPill.selected ? root.cAccent : root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                    font.weight: presetPill.selected ? Font.DemiBold : Font.Medium
+                                }
+
+                                HoverHandler { id: presetHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: root.fontScaleRequested(Number(presetPill.modelData.scale))
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 36
+                        spacing: root.themeColors.spacingTokens.sm
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "85%"
+                            color: root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                        }
+
+                        SliderRow {
+                            id: fontScaleSlider
+                            objectName: "typography-scale-slider"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(120, parent.width - 118)
+                            height: 34
+                            theme: root.themeColors
+                            showIcon: false
+                            showValue: false
+                            minimum: 0.85
+                            maximum: 1.30
+                            value: root.fontScale
+                            accent: root.cAccent
+                            available: true
+                            thumbAlwaysVisible: true
+                            onValueRequested: function(value) { root.fontScaleRequested(value) }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "130%"
+                            color: root.cMuted
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 34
+                            horizontalAlignment: Text.AlignRight
+                            text: Math.round(root.fontScale * 100) + "%"
+                            color: root.cForeground
+                            font.family: root.themeColors.fontFamily
+                            font.pixelSize: root.themeColors.typeTokens.meta
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: root.themeColors.adaptiveCardBorder
+                        opacity: 0.65
+                    }
+
+                    // UI Font selector
+                    RowLayout {
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.sm
+
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                text: "Fonte da interface"
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.caption
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: root.uiFont
+                                color: root.cMuted
+                                font.family: root.uiFont
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            objectName: "typography-ui-font-toggle"
+                            width: uiFontBtnText.implicitWidth + 18
+                            height: 26
+                            radius: 13
+                            color: root.activeFontPicker === "ui"
+                                   ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                                   : (uiBtnHov.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
+                            border.width: 1
+                            border.color: root.activeFontPicker === "ui" ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                            Text {
+                                id: uiFontBtnText
+                                anchors.centerIn: parent
+                                text: root.activeFontPicker === "ui" ? "Fechar" : "Escolher"
+                                color: root.activeFontPicker === "ui" ? root.cAccent : root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                font.weight: Font.DemiBold
+                            }
+
+                            HoverHandler { id: uiBtnHov; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    if (root.activeFontPicker === "ui") {
+                                        root.activeFontPicker = ""
+                                        root.releaseFontSearchFocus()
+                                    } else {
+                                        root.activeFontPicker = "ui"
+                                        Qt.callLater(function() { uiFontSearchInput.forceActiveFocus() })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        visible: root.activeFontPicker === "ui"
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.xs
+
+                        Rectangle {
+                            width: parent.width
+                            height: 28
+                            radius: 8
+                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.55)
+                            border.width: 1
+                            border.color: uiFontSearchInput.activeFocus ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                            TextInput {
+                                id: uiFontSearchInput
+                                objectName: "typography-ui-font-search"
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                clip: true
+                                selectByMouse: true
+                                Keys.onEscapePressed: {
+                                    root.activeFontPicker = ""
+                                    root.fontInputFocusReleased()
+                                }
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.fontsLoading ? "Carregando fontes…" : "Filtrar fontes instaladas…"
+                                    color: root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                    visible: parent.text.length === 0
+                                }
+                            }
+                        }
+
+                        ListView {
+                            id: uiFontList
+                            objectName: "typography-ui-font-list"
+                            width: parent.width
+                            height: Math.min(144, Math.max(32, count * 28))
+                            clip: true
+                            spacing: 2
+                            model: root.filteredFonts(root.installedUiFonts, uiFontSearchInput.text, root.uiFont)
+                            delegate: Rectangle {
+                                id: uiFontRow
+                                required property string modelData
+                                readonly property bool selected: root.uiFont === modelData
+                                width: uiFontList.width
+                                height: 26
+                                radius: 6
+                                color: selected
+                                       ? root.themeColors.withAlpha(root.cAccent, 0.20)
+                                       : (uiRowHov.hovered ? root.cCardHover : "transparent")
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 6
+
+                                    Text {
+                                        text: uiFontRow.modelData
+                                        color: uiFontRow.selected ? root.cAccent : root.cForeground
+                                        font.family: uiFontRow.modelData
+                                        font.pixelSize: root.themeColors.typeTokens.meta
+                                        font.weight: uiFontRow.selected ? Font.DemiBold : Font.Normal
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        visible: uiFontRow.selected
+                                        text: "Ativa"
+                                        color: root.cAccent
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.typeTokens.caption
+                                        font.weight: Font.Bold
+                                    }
+                                }
+
+                                HoverHandler { id: uiRowHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: root.uiFontRequested(uiFontRow.modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    // Monospace Font selector
+                    RowLayout {
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.sm
+
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                text: "Fonte monoespaçada"
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.caption
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: root.monoFont
+                                color: root.cMuted
+                                font.family: root.monoFont
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            objectName: "typography-mono-font-toggle"
+                            width: monoFontBtnText.implicitWidth + 18
+                            height: 26
+                            radius: 13
+                            color: root.activeFontPicker === "mono"
+                                   ? root.themeColors.withAlpha(root.cAccent, 0.22)
+                                   : (monoBtnHov.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
+                            border.width: 1
+                            border.color: root.activeFontPicker === "mono" ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                            Text {
+                                id: monoFontBtnText
+                                anchors.centerIn: parent
+                                text: root.activeFontPicker === "mono" ? "Fechar" : "Escolher"
+                                color: root.activeFontPicker === "mono" ? root.cAccent : root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                font.weight: Font.DemiBold
+                            }
+
+                            HoverHandler { id: monoBtnHov; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    if (root.activeFontPicker === "mono") {
+                                        root.activeFontPicker = ""
+                                        root.releaseFontSearchFocus()
+                                    } else {
+                                        root.activeFontPicker = "mono"
+                                        Qt.callLater(function() { monoFontSearchInput.forceActiveFocus() })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        visible: root.activeFontPicker === "mono"
+                        width: parent.width
+                        spacing: root.themeColors.spacingTokens.xs
+
+                        Rectangle {
+                            width: parent.width
+                            height: 28
+                            radius: 8
+                            color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.55)
+                            border.width: 1
+                            border.color: monoFontSearchInput.activeFocus ? root.cAccent : root.themeColors.adaptiveCardBorder
+
+                            TextInput {
+                                id: monoFontSearchInput
+                                objectName: "typography-mono-font-search"
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                clip: true
+                                selectByMouse: true
+                                Keys.onEscapePressed: {
+                                    root.activeFontPicker = ""
+                                    root.fontInputFocusReleased()
+                                }
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.fontsLoading ? "Carregando fontes…" : "Filtrar fontes mono…"
+                                    color: root.cMuted
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                    visible: parent.text.length === 0
+                                }
+                            }
+                        }
+
+                        ListView {
+                            id: monoFontList
+                            objectName: "typography-mono-font-list"
+                            width: parent.width
+                            height: Math.min(144, Math.max(32, count * 28))
+                            clip: true
+                            spacing: 2
+                            model: root.filteredFonts(root.installedMonoFonts, monoFontSearchInput.text, root.monoFont)
+                            delegate: Rectangle {
+                                id: monoFontRow
+                                required property string modelData
+                                readonly property bool selected: root.monoFont === modelData
+                                width: monoFontList.width
+                                height: 26
+                                radius: 6
+                                color: selected
+                                       ? root.themeColors.withAlpha(root.cAccent, 0.20)
+                                       : (monoRowHov.hovered ? root.cCardHover : "transparent")
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 6
+
+                                    Text {
+                                        text: monoFontRow.modelData
+                                        color: monoFontRow.selected ? root.cAccent : root.cForeground
+                                        font.family: monoFontRow.modelData
+                                        font.pixelSize: root.themeColors.typeTokens.meta
+                                        font.weight: monoFontRow.selected ? Font.DemiBold : Font.Normal
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        visible: monoFontRow.selected
+                                        text: "Ativa"
+                                        color: root.cAccent
+                                        font.family: root.themeColors.fontFamily
+                                        font.pixelSize: root.themeColors.typeTokens.caption
+                                        font.weight: Font.Bold
+                                    }
+                                }
+
+                                HoverHandler { id: monoRowHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: root.monoFontRequested(monoFontRow.modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: typoPreviewCol.implicitHeight + 14
+                        radius: 8
+                        color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.36)
+                        border.width: 1
+                        border.color: root.themeColors.adaptiveCardBorder
+
+                        Column {
+                            id: typoPreviewCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                text: "Interface: Ação rápida & acentuação · 123"
+                                color: root.cForeground
+                                font.family: root.uiFont
+                                font.pixelSize: root.themeColors.typeTokens.body
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                width: parent.width
+                                text: "Mono: 16:05 · CPU 14% · ~/lume-shell"
+                                color: root.cSecondary
+                                font.family: root.monoFont
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: root.fontError.length > 0
+                        width: parent.width
+                        text: root.fontError
+                        color: root.themeColors.red
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.meta
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
         }
 
     }

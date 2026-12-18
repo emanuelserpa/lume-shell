@@ -39,6 +39,7 @@ Item {
     property string catalogCategoryFilter: "all"
     property string pendingRemoveThemeId: ""
     property bool glassExpanded: false
+    property bool typographyExpanded: false
     property string pendingColorListPath: ""
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
@@ -272,6 +273,10 @@ Item {
             GlassState.setAlpha(0.68)
             return
         }
+        if (root.kbZone === "typography") {
+            FontPreferenceState.resetAll()
+            return
+        }
         root.activateStudioPrimary()
     }
 
@@ -304,6 +309,11 @@ Item {
             return
         GlassState.setAlpha(Math.round((GlassState.alpha + delta * 0.05) * 100) / 100)
         root.kbZone = "glass"
+    }
+
+    function typographyScaleMove(delta) {
+        FontPreferenceState.setScale(Math.round((FontPreferenceState.scale + delta * 0.05) * 100) / 100)
+        root.kbZone = "typography"
     }
 
     function colorMove(delta) {
@@ -544,6 +554,10 @@ Item {
             root.onlineKeywordFocusReleased()
         if (workspaceSection.iconInputFocused)
             root.onlineKeywordFocusReleased()
+        if (appearanceSettingsPanel.fontInputFocused)
+            root.onlineKeywordFocusReleased()
+        if (next === "themes")
+            FontPreferenceState.ensureInstalledFontsLoaded(false)
         if (next === "wallpaper") {
             root.wpSyncIndex()
             root.kbZone = root.kbZone === "studioTab" ? "studioTab" : "gallery"
@@ -597,6 +611,7 @@ Item {
                 zones.push("colors")
             if (!root.themeColors.labwcSession)
                 zones.push("glass")
+            zones.push("typography")
             zones.push("catalog")
         }
         let zoneIndex = zones.indexOf(root.kbZone)
@@ -615,6 +630,10 @@ Item {
         } else if (onlinePanel.keywordInputFocused) {
             root.onlineKeywordFocusReleased()
         }
+        if (root.kbZone === "typography")
+            FontPreferenceState.ensureInstalledFontsLoaded(false)
+        else if (appearanceSettingsPanel.fontInputFocused)
+            root.onlineKeywordFocusReleased()
         if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
                 || root.kbZone === "onlineSearch" || root.kbZone === "gallery" || root.kbZone === "barStyle")
             studioFlick.contentY = 0
@@ -1780,6 +1799,7 @@ Item {
                 }
 
             AppearanceSettingsPanel {
+                id: appearanceSettingsPanel
                 width: parent.width
                 themeColors: root.themeColors
                 kbZone: root.kbZone
@@ -1797,6 +1817,15 @@ Item {
                 glassBlurEnabled: GlassState.blurEnabled
                 labwcSession: root.themeColors.labwcSession
                 glassError: GlassState.error
+                typographyExpanded: root.typographyExpanded
+                uiFont: FontPreferenceState.uiFont
+                monoFont: FontPreferenceState.monoFont
+                fontScale: FontPreferenceState.scale
+                sizePresets: FontPreferenceState.sizePresets
+                installedUiFonts: FontPreferenceState.installedUiFonts
+                installedMonoFonts: FontPreferenceState.installedMonoFonts
+                fontsLoading: FontPreferenceState.fontsLoading
+                fontError: FontPreferenceState.error
                 onVariantRequested: function(index, themeId) {
                     root.appearanceVariantIndex = index
                     root.kbZone = "variant"
@@ -1814,6 +1843,18 @@ Item {
                 onAlphaRequested: function(alpha) { GlassState.setAlpha(alpha) }
                 onResetAlphaRequested: GlassState.setAlpha(0.68)
                 onBlurToggleRequested: function(enabled) { GlassState.setBlurEnabled(enabled) }
+                onTypographyDisclosureRequested: {
+                    root.typographyExpanded = !root.typographyExpanded
+                    if (root.typographyExpanded)
+                        FontPreferenceState.ensureInstalledFontsLoaded(false)
+                    else if (appearanceSettingsPanel.fontInputFocused)
+                        root.onlineKeywordFocusReleased()
+                }
+                onUiFontRequested: function(family) { FontPreferenceState.setUiFont(family) }
+                onMonoFontRequested: function(family) { FontPreferenceState.setMonoFont(family) }
+                onFontScaleRequested: function(scale) { FontPreferenceState.setScale(scale) }
+                onResetTypographyRequested: FontPreferenceState.resetAll()
+                onFontInputFocusReleased: root.onlineKeywordFocusReleased()
             }
 
             // =================================================================

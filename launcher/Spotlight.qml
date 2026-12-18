@@ -855,6 +855,8 @@ PanelWindow {
                 themePane.barStyleMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "glass")
                 themePane.glassMove(event.key === Qt.Key_Right ? 1 : -1)
+            else if (themePane.kbZone === "typography")
+                themePane.typographyScaleMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "colors")
                 themePane.colorMove(event.key === Qt.Key_Right ? 1 : -1)
             else if (themePane.kbZone === "variant")
@@ -882,6 +884,8 @@ PanelWindow {
                     themePane.barStyleMove(1)
                 else if (themePane.kbZone === "glass")
                     themePane.glassMove(1)
+                else if (themePane.kbZone === "typography")
+                    themePane.typographyScaleMove(1)
                 else if (themePane.kbZone === "colors")
                     themePane.colorMove(1)
                 else if (themePane.kbZone === "variant")
@@ -920,6 +924,8 @@ PanelWindow {
                     themePane.barStyleMove(-1)
                 else if (themePane.kbZone === "glass")
                     themePane.glassMove(-1)
+                else if (themePane.kbZone === "typography")
+                    themePane.typographyScaleMove(-1)
                 else if (themePane.kbZone === "colors")
                     themePane.colorMove(-1)
                 else if (themePane.kbZone === "variant")
@@ -997,7 +1003,7 @@ PanelWindow {
                 event.accepted = true
             } else if (root.themeMode) {
                 let done = true
-                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass", "barLayout", "wsSlots", "wsIcons"].includes(themePane.kbZone))
+                if (["studioTab", "galleryTab", "onlineFilter", "barStyle", "colors", "variant", "actions", "glass", "typography", "barLayout", "wsSlots", "wsIcons"].includes(themePane.kbZone))
                     themePane.activatePaletteControl()
                 else if (themePane.kbZone === "catalog")
                     done = themePane.catActivateSelected()
