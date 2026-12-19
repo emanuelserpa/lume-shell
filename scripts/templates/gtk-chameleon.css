@@ -112,9 +112,14 @@ entry selection, textview text selection, label selection {
     color: __QS_BG__;
 }
 
-treeview, textview, iconview {
+treeview, textview, textview text, textview > text, iconview, .view {
     background-color: __QS_SURF__;
     color: __QS_FG__;
+}
+
+textview border {
+    background-color: __QS_MANTLE__;
+    color: __QS_DIM__;
 }
 
 treeview:selected,
