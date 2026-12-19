@@ -46,7 +46,7 @@ Column {
     signal zoneSelected(string zone)
 
     width: parent ? parent.width : 0
-    spacing: root.themeColors.spacingTokens.md
+    spacing: root.themeColors.spacingTokens.xl ?? 12
 
     function _zoneLabel(zone) {
         for (let i = 0; i < root.barState.barZones.length; i++) {
@@ -243,7 +243,7 @@ Column {
     // 1. ILHAS E ITENS DA BARRA
     Rectangle {
         width: parent.width
-        height: layoutCol.implicitHeight + 24
+        height: layoutCol.implicitHeight + 32
         radius: root.themeColors.radiusLg
         color: root.themeColors.adaptiveCardSurface
         border.width: root.kbZone === "barLayout" ? 2 : 1
@@ -254,8 +254,8 @@ Column {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
-            spacing: root.themeColors.spacingTokens.sm
+            anchors.margins: 16
+            spacing: root.themeColors.spacingTokens.md
 
             // Cabeçalho com seleção atual + restaurar padrão
             RowLayout {
@@ -465,9 +465,9 @@ Column {
             }
 
             // Linha 1: Alternar Módulo/Ilha + Reordenar [◀][▶] + Ações + Zonas
-            RowLayout {
+            Flow {
                 width: parent.width
-                spacing: 6
+                spacing: 8
 
                 // Alterna foco entre Módulo selecionado e sua Ilha
                 Rectangle {
@@ -663,8 +663,6 @@ Column {
                     HoverHandler { id: delIslandHov; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.deleteSelectedIsland() }
                 }
-
-                Item { Layout.fillWidth: true }
 
                 // Zona alvo (move módulo ou ilha inteira entre Esquerda | Centro | Direita)
                 Rectangle {
@@ -975,7 +973,7 @@ Column {
     // 2. PERSONALIZAÇÃO DO RELÓGIO
     Rectangle {
         width: parent.width
-        height: clockCol.implicitHeight + 24
+        height: clockCol.implicitHeight + 32
         radius: root.themeColors.radiusLg
         color: root.themeColors.adaptiveCardSurface
         border.width: 1
@@ -986,8 +984,8 @@ Column {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
-            spacing: root.themeColors.spacingTokens.sm
+            anchors.margins: 16
+            spacing: root.themeColors.spacingTokens.md
 
             RowLayout {
                 width: parent.width
@@ -1033,9 +1031,9 @@ Column {
             }
 
             // Linha 1: 24h / 12h + Segundos + Ícones + Data
-            RowLayout {
+            Flow {
                 width: parent.width
-                spacing: 6
+                spacing: 8
 
                 Rectangle {
                     height: 26
@@ -1117,17 +1115,17 @@ Column {
                         }
                     }
                 }
-
-                Item { Layout.fillWidth: true }
             }
 
             // Linha 2: Formato da data (quando Data estiver ativa)
-            RowLayout {
+            Flow {
                 visible: Boolean(root.clockCfg.showDate)
                 width: parent.width
-                spacing: 6
+                spacing: 8
 
                 Text {
+                    height: 26
+                    verticalAlignment: Text.AlignVCenter
                     text: "Data:"
                     color: root.cMuted
                     font.family: root.themeColors.fontFamily
@@ -1177,8 +1175,6 @@ Column {
                         }
                     }
                 }
-
-                Item { Layout.fillWidth: true }
             }
         }
     }

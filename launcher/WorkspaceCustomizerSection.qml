@@ -118,7 +118,7 @@ Column {
     // 1. WORKSPACES: EXIBIÇÃO, SLOTS, NUMERAÇÃO + ORDEM + GRADE DE SÍMBOLOS (HIG LIMPO)
     Rectangle {
         width: parent.width
-        height: editorGroupColumn.implicitHeight + 24
+        height: editorGroupColumn.implicitHeight + 32
         radius: root.themeColors.radiusLg
         color: root.themeColors.adaptiveCardSurface
         border.width: (root.kbZone === "wsSlots" || root.kbZone === "wsIcons") ? 2 : 1
@@ -130,8 +130,8 @@ Column {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
-            spacing: root.themeColors.spacingTokens.sm
+            anchors.margins: 16
+            spacing: root.themeColors.spacingTokens.md
 
             // Header com nome + dica de símbolo + presets globais
             RowLayout {
@@ -201,9 +201,9 @@ Column {
             }
 
             // Linha de exibição: [Em uso | Fixos] + [Slots - 10 +] + [Auto | Subscrito | Número | Só ícone]
-            RowLayout {
+            Flow {
                 width: parent.width
-                spacing: 6
+                spacing: 8
 
                 Rectangle {
                     height: 26
@@ -253,6 +253,7 @@ Column {
                 }
 
                 Row {
+                    height: 26
                     spacing: 3
                     Rectangle {
                         width: 22
@@ -311,8 +312,6 @@ Column {
                         }
                     }
                 }
-
-                Item { Layout.fillWidth: true }
 
                 Rectangle {
                     height: 26
