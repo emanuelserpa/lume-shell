@@ -1248,7 +1248,7 @@ PanelWindow {
 
     Item {
         id: centerAnchor
-        width: root.studioMode ? Math.min(1000, parent.width - 32)
+        width: root.studioMode ? Math.min(1180, parent.width - 48)
                : root.emojiMode && root.actionPanelOpen && root.resultHasActionPanel ? 1000
                : (root.clipboardMode || (root.actionPanelOpen && root.resultHasActionPanel)) ? 820
                : (root.emojiMode ? 600 : 560)
@@ -1261,7 +1261,9 @@ PanelWindow {
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: Math.max(82, Math.round(parent.height * 0.13))
+        anchors.topMargin: root.studioMode
+                           ? Math.max(52, Math.round(parent.height * 0.055))
+                           : Math.max(82, Math.round(parent.height * 0.13))
 
         Rectangle {
             id: glow
@@ -1284,9 +1286,9 @@ PanelWindow {
                     ? Math.max(480, 117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
                     : root.emojiMode
                     ? (117 + Math.max(1, Math.ceil(Math.min(root.results.length, 40) / root.emojiColumns)) * 70)
-                    : root.themeMode ? Math.min(730, Math.max(400, themePane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
-                    : root.displayEnergyMode ? Math.min(730, Math.max(440, displayEnergyPane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
-                    : root.containersMode ? Math.min(730, Math.max(540, containersPane.preferredHeight + 94), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.themeMode ? Math.min(Math.max(460, themePane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.displayEnergyMode ? Math.min(Math.max(460, displayEnergyPane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.containersMode ? Math.min(Math.max(540, containersPane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
@@ -1995,10 +1997,10 @@ PanelWindow {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
-                        anchors.leftMargin: palette.spacingTokens.xl
-                        anchors.rightMargin: palette.spacingTokens.xl
-                        anchors.topMargin: palette.spacingTokens.sm
-                        anchors.bottomMargin: palette.spacingTokens.sm
+                        anchors.leftMargin: palette.spacingTokens.hero
+                        anchors.rightMargin: palette.spacingTokens.hero
+                        anchors.topMargin: palette.spacingTokens.lg
+                        anchors.bottomMargin: palette.spacingTokens.lg
                         themeColors: palette
                         selectedItem: root.selectedResult
                         active: root.themeMode && root.visible
@@ -2023,10 +2025,10 @@ PanelWindow {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
-                        anchors.leftMargin: palette.spacingTokens.xl
-                        anchors.rightMargin: palette.spacingTokens.xl
-                        anchors.topMargin: palette.spacingTokens.sm
-                        anchors.bottomMargin: palette.spacingTokens.sm
+                        anchors.leftMargin: palette.spacingTokens.hero
+                        anchors.rightMargin: palette.spacingTokens.hero
+                        anchors.topMargin: palette.spacingTokens.lg
+                        anchors.bottomMargin: palette.spacingTokens.lg
                         themeColors: palette
                         active: root.displayEnergyMode && root.visible
                         filterText: root.query
@@ -2040,10 +2042,10 @@ PanelWindow {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
-                        anchors.leftMargin: palette.spacingTokens.xl
-                        anchors.rightMargin: palette.spacingTokens.xl
-                        anchors.topMargin: palette.spacingTokens.sm
-                        anchors.bottomMargin: palette.spacingTokens.sm
+                        anchors.leftMargin: palette.spacingTokens.hero
+                        anchors.rightMargin: palette.spacingTokens.hero
+                        anchors.topMargin: palette.spacingTokens.lg
+                        anchors.bottomMargin: palette.spacingTokens.lg
                         themeColors: palette
                         active: root.containersMode && root.visible
                         filterText: root.query

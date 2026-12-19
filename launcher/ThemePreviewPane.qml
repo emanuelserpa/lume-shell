@@ -41,6 +41,8 @@ Item {
     property bool glassExpanded: false
     property bool typographyExpanded: false
     property string pendingColorListPath: ""
+    readonly property bool wideThemesLayout: width >= 860
+    readonly property int catalogColumns: wideThemesLayout ? 2 : 3
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
     readonly property bool isChameleonActive: ThemeState.currentTheme.startsWith("chameleon")
@@ -650,7 +652,7 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             idx = cur >= 0 ? cur : 0
         } else {
-            idx = GalleryNav.gridMove(idx, items.length, 3, dx, dy)
+            idx = GalleryNav.gridMove(idx, items.length, root.catalogColumns, dx, dy)
         }
         root.catIndex = idx
         root.kbZone = "catalog"
@@ -661,8 +663,8 @@ Item {
     function catEnsureVisible() {
         if (root.catIndex < 0)
             return
-        const rowH = 62 + root.themeColors.spacingTokens.sm
-        const y = Math.floor(root.catIndex / 3) * rowH
+        const rowH = 66 + root.themeColors.spacingTokens.sm
+        const y = Math.floor(root.catIndex / root.catalogColumns) * rowH
         if (y < themesFlick.contentY)
             themesFlick.contentY = y
         else if (y + rowH > themesFlick.contentY + themesFlick.height)
@@ -1040,7 +1042,7 @@ Item {
         Column {
             id: studioColumn
             width: parent.width
-            spacing: root.themeColors.spacingTokens.md
+            spacing: root.themeColors.spacingTokens.xl
 
             // =================================================================
             // 0. CABEÇALHO UNIFICADO: [ Wallpapers | Temas & Barra ] + CONTEXTO
@@ -1390,7 +1392,7 @@ Item {
                 Rectangle {
                     id: heroStage
                     width: parent.width
-                    height: root.galleryTab === "online" ? 416 : 262
+                    height: root.galleryTab === "online" ? 450 : 290
                     radius: root.themeColors.radiusLg
                     color: root.galleryTab === "online"
                            ? root.themeColors.adaptiveCardSurface
@@ -1634,18 +1636,26 @@ Item {
             }
 
             // =================================================================
-            // 2. ABA TEMAS & BARRA (PALCO AO VIVO + BARRA + INSET GROUPED + PALETAS)
+            // 2. ABA TEMAS & BARRA (PALCO AO VIVO + INSET GROUPED + PALETAS)
             // =================================================================
-            Column {
+            GridLayout {
                 id: themesSectionColumn
                 visible: root.studioSection === "themes"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                columns: root.wideThemesLayout ? 2 : 1
+                columnSpacing: root.themeColors.spacingTokens.xxl
+                rowSpacing: root.themeColors.spacingTokens.xl
 
-                // Palco ao vivo mostrando wallpaper atual + barra + janela simulada com o tema ativo
-                Rectangle {
-                    width: parent.width
-                    height: 112
+                Column {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 44
+                    Layout.alignment: Qt.AlignTop
+                    spacing: root.themeColors.spacingTokens.xl
+
+                    // Palco ao vivo mostrando wallpaper atual + barra + janela simulada com o tema ativo
+                    Rectangle {
+                        width: parent.width
+                        height: 128
                     radius: root.themeColors.radiusLg
                     clip: true
                     color: root.stageBackground
@@ -1738,7 +1748,7 @@ Item {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 10
                         width: 268
-                        height: 68
+                        height: 76
                         radius: root.themeColors.radiusMd
                         color: root.stageSurface
                         border.width: 1
@@ -1856,13 +1866,16 @@ Item {
                 onResetTypographyRequested: FontPreferenceState.resetAll()
                 onFontInputFocusReleased: root.onlineKeywordFocusReleased()
             }
+            } // end left column
 
             // =================================================================
             // GRADE DE PALETAS ENVOLTA EM CARD AGRUPADO
             // =================================================================
             Rectangle {
-                width: parent.width
-                height: catalogCardCol.implicitHeight + 24
+                Layout.fillWidth: true
+                Layout.preferredWidth: 56
+                Layout.alignment: Qt.AlignTop
+                height: catalogCardCol.implicitHeight + 32
                 radius: root.themeColors.radiusLg
                 color: root.themeColors.adaptiveCardSurface
                 border.width: root.kbZone === "catalog" ? 2 : 1
@@ -1873,8 +1886,8 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: root.themeColors.spacingTokens.sm
+                    anchors.margins: 16
+                    spacing: root.themeColors.spacingTokens.lg
 
                     RowLayout {
                         width: parent.width
@@ -1974,18 +1987,17 @@ Item {
                         id: themesFlick
                         activeFocusOnTab: false
                         width: parent.width
-                        height: Math.min(240, themesFlow.implicitHeight)
+                        height: themesFlow.implicitHeight
                         contentWidth: width
                         contentHeight: themesFlow.implicitHeight
+                        interactive: false
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-
-                        WheelKinetic { scrollTarget: themesFlick }
 
                         Flow {
                             id: themesFlow
                             width: parent.width
-                            spacing: root.themeColors.spacingTokens.sm
+                            spacing: root.themeColors.spacingTokens.md
 
                             Repeater {
                                 model: root.catEntries()
@@ -1998,8 +2010,8 @@ Item {
                                     readonly property bool kbCursor: root.kbZone === "catalog" && index === root.catIndex
                                     readonly property var entryPalette: root.paletteForEntry(modelData)
 
-                                    width: (themesFlow.width - themesFlow.spacing * 2) / 3
-                                    height: 62
+                                    width: (themesFlow.width - themesFlow.spacing * (root.catalogColumns - 1)) / root.catalogColumns
+                                    height: 66
                                     radius: root.themeColors.radiusMd
                                     color: paletteCard.isSelected
                                         ? root.themeColors.withAlpha(root.cAccent, 0.14)

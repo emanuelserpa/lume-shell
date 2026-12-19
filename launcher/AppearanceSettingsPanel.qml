@@ -92,13 +92,13 @@ Item {
     Column {
         id: panelColumn
         width: parent.width
-        spacing: root.themeColors.spacingTokens.md
+        spacing: root.themeColors.spacingTokens.xl
 
         // Variant, Chameleon source-color and glass controls.
         Rectangle {
             id: insetAppearanceGroup
             width: parent.width
-            height: appearanceGroupColumn.implicitHeight + 24
+            height: appearanceGroupColumn.implicitHeight + 30
             radius: root.themeColors.radiusLg
             color: root.themeColors.adaptiveCardSurface
             border.width: (root.kbZone === "variant" || root.kbZone === "colors" || root.kbZone === "glass") ? 2 : 1
@@ -110,8 +110,8 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 12
-                spacing: root.themeColors.spacingTokens.sm
+                anchors.margins: 15
+                spacing: root.themeColors.spacingTokens.md
 
                 RowLayout {
                     width: parent.width
@@ -459,7 +459,7 @@ Item {
             id: insetTypographyGroup
             objectName: "typography-card"
             width: parent.width
-            height: typographyGroupColumn.implicitHeight + 24
+            height: typographyGroupColumn.implicitHeight + 30
             radius: root.themeColors.radiusLg
             color: root.themeColors.adaptiveCardSurface
             border.width: root.kbZone === "typography" ? 2 : 1
@@ -471,8 +471,8 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 12
-                spacing: root.themeColors.spacingTokens.sm
+                anchors.margins: 15
+                spacing: root.themeColors.spacingTokens.md
 
                 Item {
                     objectName: "typography-disclosure"
