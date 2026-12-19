@@ -56,7 +56,9 @@ Item {
         root.themeColors.backgroundAlpha
     )
     readonly property color stageGreen: root.stagePalette?.green ?? root.themeColors.green
-    readonly property real preferredHeight: studioColumn.implicitHeight + 24
+    readonly property real preferredHeight: root.studioSection === "integrations"
+        ? Math.min(620, studioColumn.implicitHeight + 24)
+        : (studioColumn.implicitHeight + 24)
 
     function paletteForEntry(entry) {
         if (!entry)
@@ -2187,18 +2189,18 @@ Item {
             }
 
             // =================================================================
-            // 3. ABA BARRA (ESTILO + LAYOUT + WORKSPACES)
+            // 3. ABA BARRA (ESTILO + LAYOUT & WORKSPACES EM 2 COLUNAS)
             // =================================================================
             Column {
                 id: barSectionColumn
                 visible: root.studioSection === "bar"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                spacing: root.themeColors.spacingTokens.xl
 
                 // Card de Estilo da Barra
                 Rectangle {
                     width: parent.width
-                    height: barSurfaceColumn.implicitHeight + 24
+                    height: barSurfaceColumn.implicitHeight + 32
                     radius: root.themeColors.radiusLg
                     color: root.themeColors.adaptiveCardSurface
                     border.width: root.kbZone === "barStyle" ? 2 : 1
@@ -2210,8 +2212,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                        anchors.margins: 16
+                        spacing: root.themeColors.spacingTokens.lg
 
                         RowLayout {
                             width: parent.width
@@ -2252,15 +2254,15 @@ Item {
 
                                     enabled: BarPreferenceState.loaded
                                     width: Math.floor((barThumbRow.width - barThumbRow.spacing * 4) / 5)
-                                    height: 62
+                                    height: 76
 
                                     Column {
                                         anchors.fill: parent
-                                        spacing: 4
+                                        spacing: 5
 
                                         Rectangle {
                                             width: parent.width
-                                            height: 42
+                                            height: 54
                                             radius: root.themeColors.radiusSm
                                             clip: true
                                             color: root.themeColors.heroBackdropCenter
@@ -2425,22 +2427,41 @@ Item {
                     }
                 }
 
-                BarLayoutSection {
-                    id: barLayoutSection
+                GridLayout {
                     width: parent.width
-                    themeColors: root.themeColors
-                    barState: BarPreferenceState
-                    kbZone: root.kbZone
-                    onZoneSelected: function(zone) { root.kbZone = zone }
-                }
+                    columns: root.wideThemesLayout ? 2 : 1
+                    columnSpacing: root.themeColors.spacingTokens.xxl
+                    rowSpacing: root.themeColors.spacingTokens.xl
 
-                WorkspaceCustomizerSection {
-                    id: workspaceSection
-                    width: parent.width
-                    themeColors: root.themeColors
-                    kbZone: root.kbZone
-                    onZoneSelected: function(zone) { root.kbZone = zone }
-                    onCustomIconFocusReleased: root.onlineKeywordFocusReleased()
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 50
+                        Layout.alignment: Qt.AlignTop
+
+                        BarLayoutSection {
+                            id: barLayoutSection
+                            width: parent.width
+                            themeColors: root.themeColors
+                            barState: BarPreferenceState
+                            kbZone: root.kbZone
+                            onZoneSelected: function(zone) { root.kbZone = zone }
+                        }
+                    }
+
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 50
+                        Layout.alignment: Qt.AlignTop
+
+                        WorkspaceCustomizerSection {
+                            id: workspaceSection
+                            width: parent.width
+                            themeColors: root.themeColors
+                            kbZone: root.kbZone
+                            onZoneSelected: function(zone) { root.kbZone = zone }
+                            onCustomIconFocusReleased: root.onlineKeywordFocusReleased()
+                        }
+                    }
                 }
             }
         }
