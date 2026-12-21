@@ -58,6 +58,7 @@ USAGE:
   lumeshell-session bar-settings [args...]        Read or persist bar surface/layout/clock JSON
   lumeshell-session workspace-settings [args...]  Read or persist workspace config JSON
   lumeshell-session glass-settings [args...]      Read or persist shell glass alpha JSON
+  lumeshell-session font-settings [args...]       Read, list, or persist shell typography JSON
   lumeshell-session power-policy-status           Print opt-in system and user power automation status JSON
   lumeshell-session power-user-automations <0|1> <0|1>
                                                   Save user power automation preferences (Ultra Eco 15%, boost restore)
@@ -263,6 +264,11 @@ fn main() -> ExitCode {
         }
         "glass-settings" => {
             let (json, code) = session_settings::glass_settings_cli(&args[2..]);
+            println!("{json}");
+            return ExitCode::from(code.clamp(0, 255) as u8);
+        }
+        "font-settings" => {
+            let (json, code) = session_settings::font_settings_cli(&args[2..]);
             println!("{json}");
             return ExitCode::from(code.clamp(0, 255) as u8);
         }

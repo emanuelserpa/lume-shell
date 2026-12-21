@@ -39,7 +39,10 @@ Item {
     property string catalogCategoryFilter: "all"
     property string pendingRemoveThemeId: ""
     property bool glassExpanded: false
+    property bool typographyExpanded: false
     property string pendingColorListPath: ""
+    readonly property bool wideThemesLayout: width >= 860
+    readonly property int catalogColumns: wideThemesLayout ? 2 : 3
     property string pendingApplyColorPath: ""
     property string pendingApplyColorValue: ""
     readonly property bool isChameleonActive: ThemeState.currentTheme.startsWith("chameleon")
@@ -53,7 +56,9 @@ Item {
         root.themeColors.backgroundAlpha
     )
     readonly property color stageGreen: root.stagePalette?.green ?? root.themeColors.green
-    readonly property real preferredHeight: studioColumn.implicitHeight + 24
+    readonly property real preferredHeight: root.studioSection === "integrations"
+        ? Math.min(620, studioColumn.implicitHeight + 24)
+        : (studioColumn.implicitHeight + 24)
 
     function paletteForEntry(entry) {
         if (!entry)
@@ -272,6 +277,10 @@ Item {
             GlassState.setAlpha(0.68)
             return
         }
+        if (root.kbZone === "typography") {
+            FontPreferenceState.resetAll()
+            return
+        }
         root.activateStudioPrimary()
     }
 
@@ -304,6 +313,11 @@ Item {
             return
         GlassState.setAlpha(Math.round((GlassState.alpha + delta * 0.05) * 100) / 100)
         root.kbZone = "glass"
+    }
+
+    function typographyScaleMove(delta) {
+        FontPreferenceState.setScale(Math.round((FontPreferenceState.scale + delta * 0.05) * 100) / 100)
+        root.kbZone = "typography"
     }
 
     function colorMove(delta) {
@@ -544,6 +558,10 @@ Item {
             root.onlineKeywordFocusReleased()
         if (workspaceSection.iconInputFocused)
             root.onlineKeywordFocusReleased()
+        if (appearanceSettingsPanel.fontInputFocused)
+            root.onlineKeywordFocusReleased()
+        if (next === "themes")
+            FontPreferenceState.ensureInstalledFontsLoaded(false)
         if (next === "wallpaper") {
             root.wpSyncIndex()
             root.kbZone = root.kbZone === "studioTab" ? "studioTab" : "gallery"
@@ -597,6 +615,7 @@ Item {
                 zones.push("colors")
             if (!root.themeColors.labwcSession)
                 zones.push("glass")
+            zones.push("typography")
             zones.push("catalog")
         }
         let zoneIndex = zones.indexOf(root.kbZone)
@@ -615,6 +634,10 @@ Item {
         } else if (onlinePanel.keywordInputFocused) {
             root.onlineKeywordFocusReleased()
         }
+        if (root.kbZone === "typography")
+            FontPreferenceState.ensureInstalledFontsLoaded(false)
+        else if (appearanceSettingsPanel.fontInputFocused)
+            root.onlineKeywordFocusReleased()
         if (root.kbZone === "studioTab" || root.kbZone === "galleryTab" || root.kbZone === "onlineFilter"
                 || root.kbZone === "onlineSearch" || root.kbZone === "gallery" || root.kbZone === "barStyle")
             studioFlick.contentY = 0
@@ -631,7 +654,7 @@ Item {
             const cur = items.findIndex(function(t) { return root.entryContainsTheme(t, ThemeState.currentTheme) })
             idx = cur >= 0 ? cur : 0
         } else {
-            idx = GalleryNav.gridMove(idx, items.length, 3, dx, dy)
+            idx = GalleryNav.gridMove(idx, items.length, root.catalogColumns, dx, dy)
         }
         root.catIndex = idx
         root.kbZone = "catalog"
@@ -642,8 +665,8 @@ Item {
     function catEnsureVisible() {
         if (root.catIndex < 0)
             return
-        const rowH = 62 + root.themeColors.spacingTokens.sm
-        const y = Math.floor(root.catIndex / 3) * rowH
+        const rowH = 66 + root.themeColors.spacingTokens.sm
+        const y = Math.floor(root.catIndex / root.catalogColumns) * rowH
         if (y < themesFlick.contentY)
             themesFlick.contentY = y
         else if (y + rowH > themesFlick.contentY + themesFlick.height)
@@ -1021,7 +1044,7 @@ Item {
         Column {
             id: studioColumn
             width: parent.width
-            spacing: root.themeColors.spacingTokens.md
+            spacing: root.themeColors.spacingTokens.xl
 
             // =================================================================
             // 0. CABEÇALHO UNIFICADO: [ Wallpapers | Temas & Barra ] + CONTEXTO
@@ -1371,7 +1394,7 @@ Item {
                 Rectangle {
                     id: heroStage
                     width: parent.width
-                    height: root.galleryTab === "online" ? 416 : 262
+                    height: root.galleryTab === "online" ? 450 : 290
                     radius: root.themeColors.radiusLg
                     color: root.galleryTab === "online"
                            ? root.themeColors.adaptiveCardSurface
@@ -1615,18 +1638,26 @@ Item {
             }
 
             // =================================================================
-            // 2. ABA TEMAS & BARRA (PALCO AO VIVO + BARRA + INSET GROUPED + PALETAS)
+            // 2. ABA TEMAS & BARRA (PALCO AO VIVO + INSET GROUPED + PALETAS)
             // =================================================================
-            Column {
+            GridLayout {
                 id: themesSectionColumn
                 visible: root.studioSection === "themes"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                columns: root.wideThemesLayout ? 2 : 1
+                columnSpacing: root.themeColors.spacingTokens.xxl
+                rowSpacing: root.themeColors.spacingTokens.xl
 
-                // Palco ao vivo mostrando wallpaper atual + barra + janela simulada com o tema ativo
-                Rectangle {
-                    width: parent.width
-                    height: 112
+                Column {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 44
+                    Layout.alignment: Qt.AlignTop
+                    spacing: root.themeColors.spacingTokens.xl
+
+                    // Palco ao vivo mostrando wallpaper atual + barra + janela simulada com o tema ativo
+                    Rectangle {
+                        width: parent.width
+                        height: 128
                     radius: root.themeColors.radiusLg
                     clip: true
                     color: root.stageBackground
@@ -1719,7 +1750,7 @@ Item {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 10
                         width: 268
-                        height: 68
+                        height: 76
                         radius: root.themeColors.radiusMd
                         color: root.stageSurface
                         border.width: 1
@@ -1780,6 +1811,7 @@ Item {
                 }
 
             AppearanceSettingsPanel {
+                id: appearanceSettingsPanel
                 width: parent.width
                 themeColors: root.themeColors
                 kbZone: root.kbZone
@@ -1797,6 +1829,15 @@ Item {
                 glassBlurEnabled: GlassState.blurEnabled
                 labwcSession: root.themeColors.labwcSession
                 glassError: GlassState.error
+                typographyExpanded: root.typographyExpanded
+                uiFont: FontPreferenceState.uiFont
+                monoFont: FontPreferenceState.monoFont
+                fontScale: FontPreferenceState.scale
+                sizePresets: FontPreferenceState.sizePresets
+                installedUiFonts: FontPreferenceState.installedUiFonts
+                installedMonoFonts: FontPreferenceState.installedMonoFonts
+                fontsLoading: FontPreferenceState.fontsLoading
+                fontError: FontPreferenceState.error
                 onVariantRequested: function(index, themeId) {
                     root.appearanceVariantIndex = index
                     root.kbZone = "variant"
@@ -1814,14 +1855,29 @@ Item {
                 onAlphaRequested: function(alpha) { GlassState.setAlpha(alpha) }
                 onResetAlphaRequested: GlassState.setAlpha(0.68)
                 onBlurToggleRequested: function(enabled) { GlassState.setBlurEnabled(enabled) }
+                onTypographyDisclosureRequested: {
+                    root.typographyExpanded = !root.typographyExpanded
+                    if (root.typographyExpanded)
+                        FontPreferenceState.ensureInstalledFontsLoaded(false)
+                    else if (appearanceSettingsPanel.fontInputFocused)
+                        root.onlineKeywordFocusReleased()
+                }
+                onUiFontRequested: function(family) { FontPreferenceState.setUiFont(family) }
+                onMonoFontRequested: function(family) { FontPreferenceState.setMonoFont(family) }
+                onFontScaleRequested: function(scale) { FontPreferenceState.setScale(scale) }
+                onResetTypographyRequested: FontPreferenceState.resetAll()
+                onFontInputFocusReleased: root.onlineKeywordFocusReleased()
             }
+            } // end left column
 
             // =================================================================
             // GRADE DE PALETAS ENVOLTA EM CARD AGRUPADO
             // =================================================================
             Rectangle {
-                width: parent.width
-                height: catalogCardCol.implicitHeight + 24
+                Layout.fillWidth: true
+                Layout.preferredWidth: 56
+                Layout.alignment: Qt.AlignTop
+                height: catalogCardCol.implicitHeight + 32
                 radius: root.themeColors.radiusLg
                 color: root.themeColors.adaptiveCardSurface
                 border.width: root.kbZone === "catalog" ? 2 : 1
@@ -1832,8 +1888,8 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: root.themeColors.spacingTokens.sm
+                    anchors.margins: 16
+                    spacing: root.themeColors.spacingTokens.lg
 
                     RowLayout {
                         width: parent.width
@@ -1933,18 +1989,17 @@ Item {
                         id: themesFlick
                         activeFocusOnTab: false
                         width: parent.width
-                        height: Math.min(240, themesFlow.implicitHeight)
+                        height: themesFlow.implicitHeight
                         contentWidth: width
                         contentHeight: themesFlow.implicitHeight
+                        interactive: false
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-
-                        WheelKinetic { scrollTarget: themesFlick }
 
                         Flow {
                             id: themesFlow
                             width: parent.width
-                            spacing: root.themeColors.spacingTokens.sm
+                            spacing: root.themeColors.spacingTokens.md
 
                             Repeater {
                                 model: root.catEntries()
@@ -1957,8 +2012,8 @@ Item {
                                     readonly property bool kbCursor: root.kbZone === "catalog" && index === root.catIndex
                                     readonly property var entryPalette: root.paletteForEntry(modelData)
 
-                                    width: (themesFlow.width - themesFlow.spacing * 2) / 3
-                                    height: 62
+                                    width: (themesFlow.width - themesFlow.spacing * (root.catalogColumns - 1)) / root.catalogColumns
+                                    height: 66
                                     radius: root.themeColors.radiusMd
                                     color: paletteCard.isSelected
                                         ? root.themeColors.withAlpha(root.cAccent, 0.14)
@@ -2134,18 +2189,18 @@ Item {
             }
 
             // =================================================================
-            // 3. ABA BARRA (ESTILO + LAYOUT + WORKSPACES)
+            // 3. ABA BARRA (ESTILO + LAYOUT & WORKSPACES EM 2 COLUNAS)
             // =================================================================
             Column {
                 id: barSectionColumn
                 visible: root.studioSection === "bar"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                spacing: root.themeColors.spacingTokens.xl
 
                 // Card de Estilo da Barra
                 Rectangle {
                     width: parent.width
-                    height: barSurfaceColumn.implicitHeight + 24
+                    height: barSurfaceColumn.implicitHeight + 32
                     radius: root.themeColors.radiusLg
                     color: root.themeColors.adaptiveCardSurface
                     border.width: root.kbZone === "barStyle" ? 2 : 1
@@ -2157,8 +2212,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                        anchors.margins: 16
+                        spacing: root.themeColors.spacingTokens.lg
 
                         RowLayout {
                             width: parent.width
@@ -2199,15 +2254,15 @@ Item {
 
                                     enabled: BarPreferenceState.loaded
                                     width: Math.floor((barThumbRow.width - barThumbRow.spacing * 4) / 5)
-                                    height: 62
+                                    height: 76
 
                                     Column {
                                         anchors.fill: parent
-                                        spacing: 4
+                                        spacing: 5
 
                                         Rectangle {
                                             width: parent.width
-                                            height: 42
+                                            height: 54
                                             radius: root.themeColors.radiusSm
                                             clip: true
                                             color: root.themeColors.heroBackdropCenter
@@ -2372,22 +2427,41 @@ Item {
                     }
                 }
 
-                BarLayoutSection {
-                    id: barLayoutSection
+                GridLayout {
                     width: parent.width
-                    themeColors: root.themeColors
-                    barState: BarPreferenceState
-                    kbZone: root.kbZone
-                    onZoneSelected: function(zone) { root.kbZone = zone }
-                }
+                    columns: root.wideThemesLayout ? 2 : 1
+                    columnSpacing: root.themeColors.spacingTokens.xxl
+                    rowSpacing: root.themeColors.spacingTokens.xl
 
-                WorkspaceCustomizerSection {
-                    id: workspaceSection
-                    width: parent.width
-                    themeColors: root.themeColors
-                    kbZone: root.kbZone
-                    onZoneSelected: function(zone) { root.kbZone = zone }
-                    onCustomIconFocusReleased: root.onlineKeywordFocusReleased()
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 50
+                        Layout.alignment: Qt.AlignTop
+
+                        BarLayoutSection {
+                            id: barLayoutSection
+                            width: parent.width
+                            themeColors: root.themeColors
+                            barState: BarPreferenceState
+                            kbZone: root.kbZone
+                            onZoneSelected: function(zone) { root.kbZone = zone }
+                        }
+                    }
+
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 50
+                        Layout.alignment: Qt.AlignTop
+
+                        WorkspaceCustomizerSection {
+                            id: workspaceSection
+                            width: parent.width
+                            themeColors: root.themeColors
+                            kbZone: root.kbZone
+                            onZoneSelected: function(zone) { root.kbZone = zone }
+                            onCustomIconFocusReleased: root.onlineKeywordFocusReleased()
+                        }
+                    }
                 }
             }
         }

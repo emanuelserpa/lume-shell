@@ -17,6 +17,7 @@ Item {
     property string filterText: ""
     property string studioSection: "display"
     property bool advancedExpanded: false
+    readonly property bool wideLayout: width >= 840
 
     readonly property real preferredHeight: studioColumn.implicitHeight + 24
 
@@ -214,7 +215,7 @@ Item {
         Column {
             id: studioColumn
             width: parent.width
-            spacing: root.themeColors.spacingTokens.md
+            spacing: root.themeColors.spacingTokens.xl
 
             // Header segmented pill + live status pill
             RowLayout {
@@ -309,152 +310,163 @@ Item {
             // =================================================================
             // ABA 1: TELA & CONFORTO
             // =================================================================
-            Column {
+            GridLayout {
                 visible: root.studioSection === "display"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                columns: root.wideLayout ? 2 : 1
+                columnSpacing: root.themeColors.spacingTokens.xxl
+                rowSpacing: root.themeColors.spacingTokens.xl
 
-                // Card: Brilho & Luz Noturna
-                Rectangle {
-                    width: parent.width
-                    height: displaySectionCol.implicitHeight + 24
-                    radius: root.themeColors.radiusLg
-                    color: root.cCard
-                    border.width: 1
-                    border.color: root.cBorder
+                Column {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    spacing: root.themeColors.spacingTokens.xl
 
-                    Column {
-                        id: displaySectionCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                    // Card: Brilho & Luz Noturna
+                    Rectangle {
+                        width: parent.width
+                        height: displaySectionCol.implicitHeight + 32
+                        radius: root.themeColors.radiusLg
+                        color: root.cCard
+                        border.width: 1
+                        border.color: root.cBorder
 
-                        Text {
-                            text: "BRILHO & LUZ NOTURNA"
-                            color: root.cSecondary
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.meta
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.6
-                        }
+                        Column {
+                            id: displaySectionCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: root.themeColors.spacingTokens.lg
 
-                        SliderRow {
-                            visible: root.brightnessAvailable
-                            width: parent.width
-                            theme: root.themeColors
-                            tablerIcon: "sun"
-                            minimum: 1
-                            maximum: 100
-                            dragMaximum: 100
-                            value: root.brightnessValue
-                            valueText: root.brightnessValue + "%"
-                            available: root.brightnessAvailable && !brightnessAction.busy
-                            onValueRequested: function(v) {
-                                brightnessAction.run(["set", String(Math.round(v))])
+                            Text {
+                                text: "BRILHO & LUZ NOTURNA"
+                                color: root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.6
+                            }
+
+                            SliderRow {
+                                visible: root.brightnessAvailable
+                                width: parent.width
+                                theme: root.themeColors
+                                tablerIcon: "sun"
+                                minimum: 1
+                                maximum: 100
+                                dragMaximum: 100
+                                value: root.brightnessValue
+                                valueText: root.brightnessValue + "%"
+                                available: root.brightnessAvailable && !brightnessAction.busy
+                                onValueRequested: function(v) {
+                                    brightnessAction.run(["set", String(Math.round(v))])
+                                }
+                            }
+
+                            SettingToggleRow {
+                                width: parent.width
+                                theme: root.themeColors
+                                showSurface: false
+                                tablerIcon: "bar-moon"
+                                iconColor: NightLightState.nightLightEnabled ? root.cYellow : root.cSecondary
+                                title: "Luz noturna"
+                                description: NightLightState.nightLightEnabled
+                                    ? ("Ativa agora (" + NightLightState.currentTemp + "K) · Pôr do sol " + NightLightState.sunset)
+                                    : ("Desligada · Próximo pôr às " + NightLightState.sunset)
+                                checked: NightLightState.nightLightEnabled
+                                onToggleRequested: function(val) { NightLightState.setEnabled(val) }
                             }
                         }
-
-                        SettingToggleRow {
-                            width: parent.width
-                            theme: root.themeColors
-                            showSurface: false
-                            tablerIcon: "bar-moon"
-                            iconColor: NightLightState.nightLightEnabled ? root.cYellow : root.cSecondary
-                            title: "Luz noturna"
-                            description: NightLightState.nightLightEnabled
-                                ? ("Ativa agora (" + NightLightState.currentTemp + "K) · Pôr do sol " + NightLightState.sunset)
-                                : ("Desligada · Próximo pôr às " + NightLightState.sunset)
-                            checked: NightLightState.nightLightEnabled
-                            onToggleRequested: function(val) { NightLightState.setEnabled(val) }
-                        }
                     }
-                }
 
-                // Card: Projeção / Monitores (Hyprland)
-                Rectangle {
-                    visible: DisplayProjectionState.supported && DisplayProjectionState.options.length > 0
-                    width: parent.width
-                    height: projCol.implicitHeight + 24
-                    radius: root.themeColors.radiusLg
-                    color: root.cCard
-                    border.width: 1
-                    border.color: root.cBorder
+                    // Card: Projeção / Monitores (Hyprland)
+                    Rectangle {
+                        visible: DisplayProjectionState.supported && DisplayProjectionState.options.length > 0
+                        width: parent.width
+                        height: projCol.implicitHeight + 32
+                        radius: root.themeColors.radiusLg
+                        color: root.cCard
+                        border.width: 1
+                        border.color: root.cBorder
 
-                    Column {
-                        id: projCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                        Column {
+                            id: projCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: root.themeColors.spacingTokens.lg
 
-                        Text {
-                            text: "PROJEÇÃO DE TELAS"
-                            color: root.cSecondary
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.meta
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.6
-                        }
+                            Text {
+                                text: "PROJEÇÃO DE TELAS"
+                                color: root.cSecondary
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.6
+                            }
 
-                        Row {
-                            width: parent.width
-                            spacing: root.themeColors.spacingTokens.sm
+                            Row {
+                                width: parent.width
+                                spacing: root.themeColors.spacingTokens.sm
 
-                            Repeater {
-                                model: DisplayProjectionState.options
-                                delegate: Rectangle {
-                                    id: projBtn
-                                    required property var modelData
-                                    readonly property bool selected: Boolean(modelData.selected)
-                                    width: (parent.width - root.themeColors.spacingTokens.sm * (Math.max(1, DisplayProjectionState.options.length) - 1)) / Math.max(1, DisplayProjectionState.options.length)
-                                    height: 36
-                                    radius: root.themeColors.radiusMd
-                                    color: selected
-                                           ? root.themeColors.withAlpha(root.cAccent, 0.16)
-                                           : (projHov.hovered ? root.themeColors.glassHoverSurface : root.themeColors.glassCardSurface)
-                                    border.width: 1
-                                    border.color: selected ? root.cAccent : root.themeColors.borderRegular
+                                Repeater {
+                                    model: DisplayProjectionState.options
+                                    delegate: Rectangle {
+                                        id: projBtn
+                                        required property var modelData
+                                        readonly property bool selected: Boolean(modelData.selected)
+                                        width: (parent.width - root.themeColors.spacingTokens.sm * (Math.max(1, DisplayProjectionState.options.length) - 1)) / Math.max(1, DisplayProjectionState.options.length)
+                                        height: 36
+                                        radius: root.themeColors.radiusMd
+                                        color: selected
+                                               ? root.themeColors.withAlpha(root.cAccent, 0.16)
+                                               : (projHov.hovered ? root.themeColors.glassHoverSurface : root.themeColors.glassCardSurface)
+                                        border.width: 1
+                                        border.color: selected ? root.cAccent : root.themeColors.borderRegular
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        width: parent.width - 12
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: String(projBtn.modelData.title ?? "")
-                                        color: projBtn.selected ? root.cForeground : root.cSecondary
-                                        font.family: root.themeColors.fontFamily
-                                        font.pixelSize: root.themeColors.typeTokens.caption
-                                        font.weight: projBtn.selected ? Font.DemiBold : Font.Medium
-                                        elide: Text.ElideRight
-                                    }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            width: parent.width - 12
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: String(projBtn.modelData.title ?? "")
+                                            color: projBtn.selected ? root.cForeground : root.cSecondary
+                                            font.family: root.themeColors.fontFamily
+                                            font.pixelSize: root.themeColors.typeTokens.caption
+                                            font.weight: projBtn.selected ? Font.DemiBold : Font.Medium
+                                            elide: Text.ElideRight
+                                        }
 
-                                    HoverHandler { id: projHov; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        enabled: !DisplayProjectionState.busy
-                                        onTapped: DisplayProjectionState.applyMode(projBtn.modelData.id)
+                                        HoverHandler { id: projHov; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler {
+                                            enabled: !DisplayProjectionState.busy
+                                            onTapped: DisplayProjectionState.applyMode(projBtn.modelData.id)
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Text {
-                            visible: DisplayProjectionState.error.length > 0
-                            width: parent.width
-                            text: DisplayProjectionState.error
-                            color: root.cRed
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.caption
-                            elide: Text.ElideRight
+                            Text {
+                                visible: DisplayProjectionState.error.length > 0
+                                width: parent.width
+                                text: DisplayProjectionState.error
+                                color: root.cRed
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.caption
+                                elide: Text.ElideRight
+                            }
                         }
                     }
                 }
 
                 // Card: Inatividade & Suspensão automática
                 Rectangle {
-                    width: parent.width
-                    height: idleCol.implicitHeight + 24
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    height: idleCol.implicitHeight + 32
                     radius: root.themeColors.radiusLg
                     color: root.cCard
                     border.width: 1
@@ -465,8 +477,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                        anchors.margins: 16
+                        spacing: root.themeColors.spacingTokens.lg
 
                         Text {
                             text: "INATIVIDADE & BLOQUEIO"
@@ -609,15 +621,19 @@ Item {
             // =================================================================
             // ABA 2: ENERGIA & AUTOMAÇÕES OPT-IN
             // =================================================================
-            Column {
+            GridLayout {
                 visible: root.studioSection === "energy"
                 width: parent.width
-                spacing: root.themeColors.spacingTokens.md
+                columns: root.wideLayout ? 2 : 1
+                columnSpacing: root.themeColors.spacingTokens.xxl
+                rowSpacing: root.themeColors.spacingTokens.xl
 
                 // Card 1: Controles imediatos (Perfil, CPU Boost, Limite manual)
                 Rectangle {
-                    width: parent.width
-                    height: directEnergyCol.implicitHeight + 24
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    height: directEnergyCol.implicitHeight + 32
                     radius: root.themeColors.radiusLg
                     color: root.cCard
                     border.width: 1
@@ -628,8 +644,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.sm
+                        anchors.margins: 16
+                        spacing: root.themeColors.spacingTokens.lg
 
                         RowLayout {
                             width: parent.width
@@ -725,22 +741,28 @@ Item {
                     }
                 }
 
-                // Card 2: Automações opt-in
-                Rectangle {
-                    width: parent.width
-                    height: autoEnergyCol.implicitHeight + 24
-                    radius: root.themeColors.radiusLg
-                    color: root.cCard
-                    border.width: 1
-                    border.color: root.cBorder
+                Column {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    spacing: root.themeColors.spacingTokens.xl
 
-                    Column {
-                        id: autoEnergyCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: root.themeColors.spacingTokens.xs
+                    // Card 2: Automações opt-in
+                    Rectangle {
+                        width: parent.width
+                        height: autoEnergyCol.implicitHeight + 32
+                        radius: root.themeColors.radiusLg
+                        color: root.cCard
+                        border.width: 1
+                        border.color: root.cBorder
+
+                        Column {
+                            id: autoEnergyCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: root.themeColors.spacingTokens.sm
 
                         Text {
                             text: "AUTOMAÇÕES (OPCIONAIS)"
@@ -870,70 +892,71 @@ Item {
                     }
                 }
 
-                // Card 3: Avançado (Suspensão profunda deep sleep, recolhido por padrão)
-                Rectangle {
-                    visible: PowerProfileState.memSleepSupported
-                    width: parent.width
-                    height: advCol.implicitHeight + 20
-                    radius: root.themeColors.radiusLg
-                    color: root.cCard
-                    border.width: 1
-                    border.color: root.cBorder
+                    // Card 3: Avançado (Suspensão profunda deep sleep, recolhido por padrão)
+                    Rectangle {
+                        visible: PowerProfileState.memSleepSupported
+                        width: parent.width
+                        height: advCol.implicitHeight + 28
+                        radius: root.themeColors.radiusLg
+                        color: root.cCard
+                        border.width: 1
+                        border.color: root.cBorder
 
-                    Column {
-                        id: advCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 10
-                        spacing: root.themeColors.spacingTokens.xs
+                        Column {
+                            id: advCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: root.themeColors.spacingTokens.sm
 
-                        Item {
-                            width: parent.width
-                            height: 28
+                            Item {
+                                width: parent.width
+                                height: 28
 
-                            Text {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: (root.advancedExpanded ? "▾ " : "▸ ") + "Avançado (kernel / suspensão)"
-                                color: root.cSecondary
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.caption
-                                font.weight: Font.DemiBold
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: (root.advancedExpanded ? "▾ " : "▸ ") + "Avançado (kernel / suspensão)"
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.caption
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Text {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: PowerProfileState.memSleepActive.length > 0
+                                          ? ("Ativo: " + PowerProfileState.memSleepActive)
+                                          : ""
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                }
+
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.advancedExpanded = !root.advancedExpanded }
                             }
 
-                            Text {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: PowerProfileState.memSleepActive.length > 0
-                                      ? ("Ativo: " + PowerProfileState.memSleepActive)
-                                      : ""
-                                color: root.cSecondary
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-                            }
-
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.advancedExpanded = !root.advancedExpanded }
-                        }
-
-                        SettingToggleRow {
-                            visible: root.advancedExpanded || PowerProfileState.preferDeepSleep
-                            width: parent.width
-                            theme: root.themeColors
-                            showSurface: false
-                            enabled: !PowerProfileState.policyBusy
-                            tablerIcon: "power-sleep"
-                            iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
-                            title: "Preferir suspensão profunda (deep)"
-                            description: "Economiza mais bateria em repouso, mas pode falhar ao despertar em alguns hardwares"
-                            checked: PowerProfileState.preferDeepSleep
-                            onToggleRequested: function(enabled) {
-                                PowerProfileState.setSystemPolicy(
-                                    PowerProfileState.acProfileSwitch,
-                                    PowerProfileState.restoreChargeLimit80,
-                                    enabled
-                                )
+                            SettingToggleRow {
+                                visible: root.advancedExpanded || PowerProfileState.preferDeepSleep
+                                width: parent.width
+                                theme: root.themeColors
+                                showSurface: false
+                                enabled: !PowerProfileState.policyBusy
+                                tablerIcon: "power-sleep"
+                                iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
+                                title: "Preferir suspensão profunda (deep)"
+                                description: "Economiza mais bateria em repouso, mas pode falhar ao despertar em alguns hardwares"
+                                checked: PowerProfileState.preferDeepSleep
+                                onToggleRequested: function(enabled) {
+                                    PowerProfileState.setSystemPolicy(
+                                        PowerProfileState.acProfileSwitch,
+                                        PowerProfileState.restoreChargeLimit80,
+                                        enabled
+                                    )
+                                }
                             }
                         }
                     }

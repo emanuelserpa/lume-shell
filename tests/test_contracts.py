@@ -395,6 +395,7 @@ class TestContracts(unittest.TestCase):
             ("bar-settings", "get"),
             ("workspace-settings", "get"),
             ("glass-settings", "get"),
+            ("font-settings", "get"),
             ("migrate-paths",),
         ):
             _, payload, _ = run_session_json(*argv)

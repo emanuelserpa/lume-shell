@@ -16,6 +16,11 @@ TestCase {
     property int disclosureRequests: 0
     property int resetAlphaRequests: 0
     property var blurToggleRequests: []
+    property int typographyDisclosureRequests: 0
+    property real requestedFontScale: -1
+    property string requestedUiFont: ""
+    property string requestedMonoFont: ""
+    property int resetTypographyRequests: 0
 
     readonly property var testTheme: ({
         accent: "#89b4fa",
@@ -86,6 +91,13 @@ TestCase {
             onAlphaRequested: function(alpha) { testCase.requestedAlpha = alpha }
             onResetAlphaRequested: testCase.resetAlphaRequests++
             onBlurToggleRequested: function(enabled) { testCase.blurToggleRequests.push(enabled) }
+            installedUiFonts: ["Adwaita Sans", "Aptos", "Noto Sans"]
+            installedMonoFonts: ["JetBrainsMono Nerd Font", "Adwaita Mono"]
+            onTypographyDisclosureRequested: testCase.typographyDisclosureRequests++
+            onFontScaleRequested: function(scale) { testCase.requestedFontScale = scale }
+            onUiFontRequested: function(family) { testCase.requestedUiFont = family }
+            onMonoFontRequested: function(family) { testCase.requestedMonoFont = family }
+            onResetTypographyRequested: testCase.resetTypographyRequests++
         }
     }
 
@@ -129,5 +141,35 @@ TestCase {
         verify(blurToggle !== null)
         mouseClick(blurToggle, blurToggle.width / 2, blurToggle.height / 2)
         compare(blurToggleRequests, [false])
+    }
+
+    function test_typographyControlsAndFilter() {
+        const typoDisclosure = findChild(panel, "typography-disclosure")
+        verify(typoDisclosure !== null)
+        mouseClick(typoDisclosure, typoDisclosure.width / 2, typoDisclosure.height / 2)
+        compare(typographyDisclosureRequests, 1)
+
+        panel.typographyExpanded = true
+        wait(20)
+
+        const largePreset = findChild(panel, "typography-preset-large")
+        verify(largePreset !== null)
+        mouseClick(largePreset, largePreset.width / 2, largePreset.height / 2)
+        compare(requestedFontScale, 1.15)
+
+        const scaleSlider = findChild(panel, "typography-scale-slider")
+        verify(scaleSlider !== null)
+        scaleSlider.stepDelta(true)
+        verify(requestedFontScale > 1.0 && requestedFontScale <= 1.30)
+
+        const filtered = panel.filteredFonts(["Noto Sans", "Aptos", "Adwaita Sans"], "apt", "Adwaita Sans")
+        compare(filtered, ["Aptos"])
+        const unfiltered = panel.filteredFonts(["Noto Sans", "Adwaita Sans"], "", "Adwaita Sans")
+        compare(unfiltered, ["Adwaita Sans", "Noto Sans"])
+
+        const resetTypo = findChild(panel, "typography-reset")
+        verify(resetTypo !== null)
+        mouseClick(resetTypo, resetTypo.width / 2, resetTypo.height / 2)
+        compare(resetTypographyRequests, 1)
     }
 }

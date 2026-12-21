@@ -110,12 +110,26 @@ class TestBarSettingsRust(unittest.TestCase):
         self.assertEqual(rc_rc, 0)
         self.assertTrue(res_rc["clock"]["format24h"])
 
-        # Glass settings & migrate-paths smoke contract
+        # Glass settings, font settings & migrate-paths smoke contract
         rc_g, res_g, _ = run_session_json("glass-settings", "set", "0.99", env=self.env)
         self.assertEqual(rc_g, 0)
         self.assertEqual(res_g["alpha"], 0.9)
         _, res_gg, _ = run_session_json("glass-settings", "get", env=self.env)
         self.assertEqual(res_gg["alpha"], 0.9)
+
+        rc_f, res_f, _ = run_session_json(
+            "font-settings",
+            "set",
+            json.dumps({"uiFont": "Noto Sans", "monoFont": "Adwaita Mono", "scale": 1.15}),
+            env=self.env,
+        )
+        self.assertEqual(rc_f, 0)
+        self.assertEqual(res_f["uiFont"], "Noto Sans")
+        self.assertEqual(res_f["monoFont"], "Adwaita Mono")
+        self.assertEqual(res_f["scale"], 1.15)
+        rc_fr, res_fr, _ = run_session_json("font-settings", "reset", env=self.env)
+        self.assertEqual(rc_fr, 0)
+        self.assertEqual(res_fr["scale"], 1.0)
 
         rc_m, res_m, _ = run_session_json("migrate-paths", env=self.env)
         self.assertEqual(rc_m, 0)
