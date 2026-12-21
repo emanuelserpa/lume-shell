@@ -29,6 +29,7 @@ ADAPTER_CATALOG = (
     {"id": "labwc", "name": "labwc", "category": "compositors", "description": "themerc-override e recarga segura de decorações", "restartRequired": False, "supportsRestore": True},
     {"id": "regreet", "name": "ReGreet", "category": "system", "description": "Wallpaper e CSS compartilhados do greeter (sem reiniciar)", "restartRequired": False, "supportsRestore": False},
     {"id": "btop", "name": "Btop", "category": "terminals", "description": "Gerador de chameleon.theme e seleção no btop.conf", "restartRequired": True, "supportsRestore": True},
+    {"id": "mousepad", "name": "Mousepad (GtkSourceView)", "category": "toolkits", "description": "Esquema chameleon.xml em gtksourceview-4 e color-scheme do Mousepad", "restartRequired": True, "supportsRestore": True},
     {"id": "fastfetch", "name": "Fastfetch", "category": "terminals", "description": "Cores de logo, títulos e chaves no config.jsonc", "restartRequired": False, "supportsRestore": True},
     {"id": "omarchy", "name": "Omarchy", "category": "system", "description": "colors.toml e qtengine.colors quando gerenciados pelo Lume", "restartRequired": False, "supportsRestore": True},
 )
@@ -155,6 +156,7 @@ def inspect_adapter_evidence(
             "omarchy": omarchy_colors_path,
             "labwc": cfg_home / "labwc" / "themerc-override",
             "btop": cfg_home / "btop" / "btop.conf",
+            "mousepad": Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "gtksourceview-4" / "styles" / "chameleon.xml",
             "gtk3": cfg_home / "gtk-3.0" / "settings.ini",
             "gtk4": cfg_home / "gtk-4.0" / "settings.ini",
             "libadwaita": cfg_home / "gtk-4.0" / "lume-libadwaita.css",
@@ -276,6 +278,16 @@ def inspect_adapter_evidence(
         if val == "chameleon" or theme_txt:
             return ("awaiting_consent", "legacy_lume") if _prior_sync_ok("btop") else ("ambiguous", "ambiguous")
         if conf_txt:
+            return "third_party", "external"
+        return "fresh", "none"
+
+    if adapter_id == "mousepad":
+        data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        xml_path = data_home / "gtksourceview-4" / "styles" / "chameleon.xml"
+        xml_txt = _read_text_quiet(xml_path)
+        if xml_txt:
+            if has_explicit_lume_marker(xml_txt):
+                return "awaiting_consent", "legacy_lume"
             return "third_party", "external"
         return "fresh", "none"
 
