@@ -473,7 +473,7 @@ class TestThemeManager(unittest.TestCase):
             self.assertEqual(
                 set(res["adapters"]),
                 {"lume-shell", "kitty", "ghostty", "hyprland", "hyprlock",
-                "gtk", "btop", "qt", "labwc", "mango", "fastfetch",
+                "gtk", "btop", "mousepad", "qt", "labwc", "mango", "fastfetch",
                 "omarchy", "regreet"})
 
         tm.save_adapter_preferences({"ghostty": True})
@@ -753,7 +753,7 @@ class TestThemeManager(unittest.TestCase):
 
         for adapter in ("kitty", "ghostty", "hyprland", "gtk", "labwc"):
             self.assertFalse(result[adapter], adapter)
-        for adapter in ("hyprlock", "btop", "qt", "mango", "fastfetch", "omarchy"):
+        for adapter in ("hyprlock", "btop", "mousepad", "qt", "mango", "fastfetch", "omarchy"):
             self.assertTrue(result[adapter], adapter)
 
     def test_sync_gtk_theme(self):
@@ -880,6 +880,41 @@ class TestThemeManager(unittest.TestCase):
             "catppuccin-mocha", tm.THEMES["catppuccin-mocha"],
             config_home=home2))
         self.assertTrue((home2 / "btop" / "themes" / "chameleon.theme").is_file())
+
+    def test_sync_and_restore_mousepad_theme(self):
+        data_home = Path(self._tmpdir.name) / "data"
+        gsettings_state = {"scheme": "oblivion"}
+
+        def fake_get():
+            return gsettings_state["scheme"]
+
+        def fake_set(val):
+            gsettings_state["scheme"] = val
+            return True
+
+        with patch.object(tm, "_gsettings_get_mousepad_scheme", side_effect=fake_get), \
+             patch.object(tm, "_gsettings_set_mousepad_scheme", side_effect=fake_set), \
+             patch.object(tm.shutil, "which", return_value="/usr/bin/fake"):
+            ok = tm.sync_mousepad_theme(
+                "catppuccin-mocha",
+                tm.THEMES["catppuccin-mocha"],
+                data_home=data_home,
+            )
+            self.assertTrue(ok)
+            xml_file = data_home / "gtksourceview-4" / "styles" / "chameleon.xml"
+            self.assertTrue(xml_file.is_file())
+            xml_txt = xml_file.read_text(encoding="utf-8")
+            self.assertIn("Lume Shell Theme Manager", xml_txt)
+            self.assertIn('#1e1e2e', xml_txt)
+            self.assertIn('#89b4fa', xml_txt)
+            self.assertEqual(gsettings_state["scheme"], "chameleon")
+
+            with patch.dict(os.environ, {"XDG_DATA_HOME": str(data_home)}):
+                self.assertTrue(tm.adapter_in_sync("mousepad", "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
+                res = tm.restore_adapter_config("mousepad")
+                self.assertTrue(res["ok"])
+                self.assertFalse(xml_file.exists())
+                self.assertEqual(gsettings_state["scheme"], "oblivion")
 
     def test_sync_qt_theme_does_not_activate_kvantum(self):
         base = Path(self._tmpdir.name) / "home"

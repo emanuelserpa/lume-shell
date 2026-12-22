@@ -647,7 +647,7 @@ def adapter_details_snapshot(theme_id: str | None = None, theme_dict: dict | Non
     tracked = (
         "kitty", "ghostty", "hyprland", "hyprlock",
         "gtk", "gtk3", "gtk4", "libadwaita",
-        "btop", "qt", "qt5", "qt6", "qtengine",
+        "btop", "mousepad", "qt", "qt5", "qt6", "qtengine",
         "labwc", "mango", "fastfetch", "omarchy", "regreet",
     )
     for name in tracked:
@@ -1051,6 +1051,18 @@ def restore_adapter_config(
             conflicts,
             errors,
         )
+    elif aid == "mousepad":
+        xml_path = _mousepad_style_path()
+        mp_rec = get_ownership_record(STATE_DIR, "mousepad", xml_path)
+        prev_scheme = None
+        if isinstance(mp_rec, dict):
+            prev_scheme = (mp_rec.get("originalValues") or {}).get("color-scheme")
+        _record_file_removal(xml_path, "mousepad")
+        if prev_scheme and shutil.which("gsettings"):
+            cur = _gsettings_get_mousepad_scheme()
+            if cur == "chameleon":
+                if _gsettings_set_mousepad_scheme(str(prev_scheme)):
+                    restored.append("mousepad:color-scheme")
     elif aid == "mango":
         m_rec = get_ownership_record(STATE_DIR, "mango", MANGO_CONFIG_PATH)
         content = _read_owned_regular_text(MANGO_CONFIG_PATH, conflicts, errors)
@@ -1545,6 +1557,18 @@ def verify_adapter(
                 return True
             theme_file = _read_text_safe(cfg_home / "btop" / "themes" / "chameleon.theme")
             return f'hi_fg="{accent}"'.lower() in theme_file.lower()
+        if name == "mousepad":
+            xml_path = _mousepad_style_path()
+            xml_txt = _read_text_safe(xml_path)
+            if not xml_txt or not has_explicit_lume_marker(xml_txt):
+                return False
+            if accent and f'value="{accent}"'.lower() not in xml_txt.lower():
+                return False
+            if shutil.which("gsettings"):
+                cur = _gsettings_get_mousepad_scheme()
+                if cur is not None and cur != "chameleon":
+                    return False
+            return True
         if name in ("qt", "qt5", "qt6", "qtengine"):
             def _verify_qtct(ver: str) -> bool:
                 qt_conf_path = cfg_home / ver / f"{ver}.conf"
@@ -1676,6 +1700,7 @@ def cmd_get(theme_id=None):
             "hyprlock": adapter_in_sync("hyprlock", target_id, theme_info),
             "gtk": adapter_in_sync("gtk", target_id, theme_info),
             "btop": adapter_in_sync("btop", target_id, theme_info),
+            "mousepad": adapter_in_sync("mousepad", target_id, theme_info),
             "qt": adapter_in_sync("qt", target_id, theme_info),
             "labwc": adapter_in_sync("labwc", target_id, theme_info),
             "mango": adapter_in_sync("mango", target_id, theme_info),
@@ -3298,6 +3323,206 @@ def sync_btop_theme(theme_id: str, theme_dict: dict | None = None,
     return ok
 
 
+MOUSEPAD_SCHEMA = "org.xfce.mousepad.preferences.view"
+MOUSEPAD_SCHEME_KEY = "color-scheme"
+
+
+def _mousepad_style_path(data_home: Path | None = None) -> Path:
+    base = Path(data_home) if data_home is not None else Path(
+        os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "gtksourceview-4" / "styles" / "chameleon.xml"
+
+
+def _gsettings_get_mousepad_scheme() -> str | None:
+    if not shutil.which("gsettings"):
+        return None
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", MOUSEPAD_SCHEMA, MOUSEPAD_SCHEME_KEY],
+            capture_output=True, text=True, timeout=3,
+        )
+        if res.returncode != 0:
+            return None
+        return res.stdout.strip().strip("'\"")
+    except Exception:
+        return None
+
+
+def _gsettings_set_mousepad_scheme(scheme: str) -> bool:
+    if not shutil.which("gsettings"):
+        return False
+    try:
+        res = subprocess.run(
+            ["gsettings", "set", MOUSEPAD_SCHEMA, MOUSEPAD_SCHEME_KEY, scheme],
+            capture_output=True, text=True, timeout=3,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _build_gtksourceview_xml(palette: dict | None = None) -> str:
+    p = palette or get_chameleon_palette(read_current_theme_id())
+    c = p.get("colors", {})
+    bg = c.get("backgroundOpaque", "#1e1e2e")
+    surf = c.get("surface", bg)
+    mantle = c.get("surfaceContainerLowest", darken_hex(surf))
+    hover = c.get("surfaceHover", "#313244")
+    variant = c.get("surfaceVariant", hover)
+    selected = c.get("surfaceSelected", c.get("accent", "#89b4fa"))
+    fg = c.get("foreground", "#cdd6f4")
+    dim = c.get("offWhite", fg)
+    grey = c.get("grey", "#7f849c")
+    acc = c.get("accent", "#89b4fa")
+    red = c.get("red", "#f38ba8")
+    orange = c.get("orange", "#fab387")
+    yellow = c.get("yellow", "#f9e2af")
+    green = c.get("green", "#a6e3a1")
+    cyan = c.get("cyan", "#94e2d5")
+    blue = c.get("blue", "#89b4fa")
+    pink = c.get("pink", "#f5c2e7")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!-- Generated by Lume Shell Theme Manager: chameleon palette. -->\n'
+        '<style-scheme id="chameleon" name="Chameleon" version="1.0">\n'
+        '  <author>Lume Shell</author>\n'
+        '  <description>Matched to the active Lume Shell palette</description>\n\n'
+        f'  <color name="bg"       value="{bg}"/>\n'
+        f'  <color name="mantle"   value="{mantle}"/>\n'
+        f'  <color name="surface"  value="{surf}"/>\n'
+        f'  <color name="hover"    value="{hover}"/>\n'
+        f'  <color name="variant"  value="{variant}"/>\n'
+        f'  <color name="selected" value="{selected}"/>\n'
+        f'  <color name="fg"       value="{fg}"/>\n'
+        f'  <color name="dim"      value="{dim}"/>\n'
+        f'  <color name="grey"     value="{grey}"/>\n'
+        f'  <color name="accent"   value="{acc}"/>\n'
+        f'  <color name="red"      value="{red}"/>\n'
+        f'  <color name="orange"   value="{orange}"/>\n'
+        f'  <color name="yellow"   value="{yellow}"/>\n'
+        f'  <color name="green"    value="{green}"/>\n'
+        f'  <color name="cyan"     value="{cyan}"/>\n'
+        f'  <color name="blue"     value="{blue}"/>\n'
+        f'  <color name="pink"     value="{pink}"/>\n\n'
+        '  <style name="text"                foreground="fg" background="bg"/>\n'
+        '  <style name="selection"           foreground="fg" background="selected"/>\n'
+        '  <style name="cursor"              foreground="accent"/>\n'
+        '  <style name="secondary-cursor"    foreground="grey"/>\n'
+        '  <style name="current-line"        background="hover"/>\n'
+        '  <style name="line-numbers"        foreground="grey" background="mantle"/>\n'
+        '  <style name="current-line-number" foreground="accent" background="mantle" bold="true"/>\n'
+        '  <style name="draw-spaces"         foreground="variant"/>\n'
+        '  <style name="background-pattern"  background="surface"/>\n'
+        '  <style name="bracket-match"       foreground="accent" background="variant" bold="true"/>\n'
+        '  <style name="bracket-mismatch"    foreground="bg" background="red" bold="true"/>\n'
+        '  <style name="right-margin"        foreground="variant" background="variant"/>\n'
+        '  <style name="search-match"        foreground="bg" background="yellow" bold="true"/>\n'
+        '  <style name="def:comment"             foreground="grey" italic="true"/>\n'
+        '  <style name="def:shebang"             foreground="grey" bold="true"/>\n'
+        '  <style name="def:doc-comment-element" foreground="dim" italic="true"/>\n'
+        '  <style name="def:constant"            foreground="orange"/>\n'
+        '  <style name="def:special-char"        foreground="pink"/>\n'
+        '  <style name="def:identifier"          foreground="cyan"/>\n'
+        '  <style name="def:statement"           foreground="pink" bold="true"/>\n'
+        '  <style name="def:type"                foreground="yellow" bold="true"/>\n'
+        '  <style name="def:emphasis"              foreground="fg" italic="true"/>\n'
+        '  <style name="def:strong-emphasis"       foreground="accent" bold="true"/>\n'
+        '  <style name="def:inline-code"           foreground="cyan" background="surface"/>\n'
+        '  <style name="def:insertion"             underline="single"/>\n'
+        '  <style name="def:deletion"              strikethrough="true"/>\n'
+        '  <style name="def:link-text"             foreground="blue"/>\n'
+        '  <style name="def:link-symbol"           foreground="grey"/>\n'
+        '  <style name="def:link-destination"      foreground="cyan" italic="true" underline="single"/>\n'
+        '  <style name="def:heading"               foreground="accent" bold="true"/>\n'
+        '  <style name="def:thematic-break"        foreground="variant" bold="true"/>\n'
+        '  <style name="def:preformatted-section"  foreground="green"/>\n'
+        '  <style name="def:list-marker"           foreground="accent" bold="true"/>\n'
+        '  <style name="def:preprocessor"    foreground="pink"/>\n'
+        '  <style name="def:error"           foreground="bg" background="red" bold="true"/>\n'
+        '  <style name="def:warning"         foreground="bg" background="yellow"/>\n'
+        '  <style name="def:note"            foreground="bg" background="accent" bold="true"/>\n'
+        '  <style name="def:net-address"     foreground="blue" underline="single"/>\n'
+        '  <style name="diff:added-line"     foreground="green"/>\n'
+        '  <style name="diff:removed-line"   foreground="red"/>\n'
+        '  <style name="diff:changed-line"   foreground="yellow"/>\n'
+        '  <style name="diff:diff-file"      foreground="accent" bold="true"/>\n'
+        '</style-scheme>\n'
+    )
+
+
+def generate_mousepad_chameleon_theme(palette: dict | None = None,
+                                      data_home: Path | None = None) -> Path | None:
+    """Generate gtksourceview-4/styles/chameleon.xml from the active palette."""
+    xml_path = _mousepad_style_path(data_home)
+    try:
+        content = _build_gtksourceview_xml(palette)
+        ok, _ = _write_owned_text_file("mousepad", xml_path, content)
+        return xml_path if ok else None
+    except Exception:
+        return None
+
+
+def sync_mousepad_theme(theme_id: str,
+                        theme_dict: dict | None = None,
+                        data_home: Path | None = None) -> bool:
+    """Gera chameleon.xml para GtkSourceView 4 e aplica color-scheme no Mousepad."""
+    tid = str(theme_id or "").strip().lower()
+    info = theme_dict or THEMES.get(tid, {})
+    active = info if info.get("colors") else None
+    xml_path = _mousepad_style_path(data_home)
+    allowed, _, reason = check_standalone_write_permission(STATE_DIR, "mousepad", xml_path)
+    if not allowed:
+        record_adapter("mousepad", False, tid, details=make_adapter_status(
+            "mousepad", available=True, status="conflict", error=reason,
+        ))
+        return False
+
+    prev_scheme = _gsettings_get_mousepad_scheme()
+    existing_rec = get_ownership_record(STATE_DIR, "mousepad", xml_path)
+    saved_orig_scheme = None
+    if isinstance(existing_rec, dict):
+        saved_orig_scheme = (existing_rec.get("originalValues") or {}).get("color-scheme")
+    if saved_orig_scheme is None and prev_scheme and prev_scheme != "chameleon":
+        saved_orig_scheme = prev_scheme
+
+    out_xml = generate_mousepad_chameleon_theme(palette=active, data_home=data_home)
+    if out_xml is None:
+        record_adapter("mousepad", False, tid, details=make_adapter_status(
+            "mousepad", available=True, status="failed", error="Falha ao gerar chameleon.xml do GtkSourceView 4.",
+        ))
+        return False
+
+    if saved_orig_scheme is not None:
+        rec = get_ownership_record(STATE_DIR, "mousepad", xml_path) or {}
+        save_ownership_record(
+            STATE_DIR,
+            "mousepad",
+            xml_path,
+            operation=rec.get("operation", "standalone_create"),
+            original_existed=bool(rec.get("originalExisted", False)),
+            original_values={"color-scheme": saved_orig_scheme},
+            applied_values={"color-scheme": "chameleon"},
+            content_hash=rec.get("contentHash"),
+        )
+
+    has_gsettings = bool(shutil.which("gsettings"))
+    ok_gsettings = _gsettings_set_mousepad_scheme("chameleon") if has_gsettings else False
+    ok = ok_gsettings if prev_scheme is not None else True
+    record_adapter("mousepad", ok, tid, active if ok else None, details=make_adapter_status(
+        "mousepad",
+        available=bool(shutil.which("mousepad")) and has_gsettings,
+        status="restart_required" if ok else "failed",
+        steps={
+            "generate": "success",
+            "configure": "success" if ok_gsettings else ("skipped" if prev_scheme is None else "failed"),
+            "verify": "success" if ok else "failed",
+            "reload": "restart_required" if ok else "unverified",
+        },
+        error=None if ok else "Falha ao definir color-scheme no GSettings do Mousepad.",
+    ))
+    return ok
+
+
 def _inspect_gsettings_interface() -> dict:
     """Check GSettings availability, org.gnome.desktop.interface schema, and optional keys."""
     if not shutil.which("gsettings"):
@@ -3681,6 +3906,7 @@ def apply_all_adapters(
         ),
         "btop": lambda: sync_btop_theme(
             theme_id, theme_dict, config_home=btop_config_home),
+        "mousepad": lambda: sync_mousepad_theme(theme_id, theme_dict),
         "qt": lambda: sync_qt_theme(
             theme_id, theme_dict, config_home=qt_config_home),
         "labwc": lambda: sync_labwc_theme(
@@ -3935,6 +4161,8 @@ def _sync_single_adapter(
         return sync_regreet_theme(theme_id, theme_dict)
     if aid == "btop":
         return sync_btop_theme(theme_id, theme_dict)
+    if aid == "mousepad":
+        return sync_mousepad_theme(theme_id, theme_dict)
     if aid == "fastfetch":
         return sync_fastfetch_theme(theme_id, theme_dict)
     if aid == "omarchy":
@@ -4164,6 +4392,7 @@ def cmd_update_wallpaper(wallpaper_path=None):
                         "hyprlock": adapter_in_sync("hyprlock", current, theme_info),
                         "gtk": adapter_in_sync("gtk", current, theme_info),
                         "btop": adapter_in_sync("btop", current, theme_info),
+                        "mousepad": adapter_in_sync("mousepad", current, theme_info),
                         "qt": adapter_in_sync("qt", current, theme_info),
                         "labwc": adapter_in_sync("labwc", current, theme_info),
                         "mango": mango_ok,
@@ -4198,6 +4427,7 @@ def cmd_update_wallpaper(wallpaper_path=None):
             "hyprlock": adapter_in_sync("hyprlock", current, active_theme),
             "gtk": adapter_in_sync("gtk", current, active_theme),
             "btop": adapter_in_sync("btop", current, active_theme),
+            "mousepad": adapter_in_sync("mousepad", current, active_theme),
             "qt": adapter_in_sync("qt", current, active_theme),
             "labwc": adapter_in_sync("labwc", current, active_theme),
             "mango": adapter_in_sync("mango", current, active_theme),

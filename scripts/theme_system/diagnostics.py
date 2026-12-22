@@ -186,6 +186,25 @@ def adapter_destination_and_ownership(
         if not shutil.which("btop"):
             missing.append("btop")
         return str(bconf), own, bconf.is_file(), val or "unconfigured", missing, conflicts
+    if adapter_id == "mousepad":
+        data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        xml_path = data_home / "gtksourceview-4" / "styles" / "chameleon.xml"
+        if xml_path.is_symlink():
+            conflicts.append("chameleon.xml é um symlink inesperado.")
+        if xml_path.exists():
+            allowed, _, reason = check_standalone_write_permission(state_dir, "mousepad", xml_path)
+            if not allowed and reason:
+                conflicts.append(reason)
+        has_mousepad = bool(shutil.which("mousepad"))
+        has_gsettings = bool(shutil.which("gsettings"))
+        if not has_mousepad:
+            missing.append("mousepad")
+        if not has_gsettings:
+            missing.append("gsettings")
+        txt = _read_text_quiet(xml_path)
+        own = "lume-managed" if (txt and "Lume Shell" in txt) else ("user" if xml_path.is_file() else "none")
+        state_lbl = "chameleon.xml present" if xml_path.is_file() else "unconfigured"
+        return str(xml_path), own, (has_mousepad and has_gsettings), state_lbl, missing, conflicts
     if adapter_id == "fastfetch":
         txt = _read_text_quiet(fastfetch_config_path)
         if fastfetch_config_path.is_symlink():
