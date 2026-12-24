@@ -19,7 +19,7 @@ Item {
     property bool advancedExpanded: false
     readonly property bool wideLayout: width >= 840
 
-    readonly property real preferredHeight: studioColumn.implicitHeight + 24
+    readonly property real preferredHeight: studioColumn.implicitHeight + 4
 
     readonly property var bat: UPower.displayDevice
     readonly property real pct: bat?.ready ? bat.percentage * 100 : 0
@@ -628,141 +628,212 @@ Item {
                 columnSpacing: root.themeColors.spacingTokens.xxl
                 rowSpacing: root.themeColors.spacingTokens.xl
 
-                // Card 1: Controles imediatos (Perfil, CPU Boost, Limite manual)
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    height: directEnergyCol.implicitHeight + 32
-                    radius: root.themeColors.radiusLg
-                    color: root.cCard
-                    border.width: 1
-                    border.color: root.cBorder
-
-                    Column {
-                        id: directEnergyCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 16
-                        spacing: root.themeColors.spacingTokens.lg
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: root.themeColors.spacingTokens.sm
-
-                            Text {
-                                text: "DESEMPENHO & BATERIA"
-                                color: root.cSecondary
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-                                font.weight: Font.Bold
-                                font.letterSpacing: 0.6
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                visible: root.bat?.ready === true
-                                text: (root.watts > 0 ? root.watts.toFixed(1) + " W · " : "")
-                                      + root.formatRemaining(root.secondsRemaining)
-                                      + (root.healthVisible ? (" · Saúde " + Math.round(root.healthPercentage) + "%") : "")
-                                color: root.cSecondary
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.meta
-                            }
-                        }
-
-                        PowerProfileSelector {
-                            width: parent.width
-                            theme: root.themeColors
-                            profiles: PowerProfileState.profiles
-                            activeProfile: PowerProfileState.activeProfile
-                            available: PowerProfileState.available
-                            busy: PowerProfileState.busy
-                            onProfileRequested: function(p) { PowerProfileState.setProfile(p) }
-                        }
-
-                        SettingToggleRow {
-                            visible: Boolean(cpuBoostState.result.data?.available)
-                            width: parent.width
-                            theme: root.themeColors
-                            showSurface: false
-                            tablerIcon: "bolt"
-                            iconColor: Boolean(cpuBoostState.result.data?.enabled) ? root.cAccent : root.cSecondary
-                            title: "CPU Boost agora"
-                            description: Boolean(cpuBoostState.result.data?.enabled)
-                                ? "Turbo ativo para picos de processamento"
-                                : "Turbo desativado (menos calor e consumo)"
-                            checked: Boolean(cpuBoostState.result.data?.enabled)
-                            onToggleRequested: function(enabled) {
-                                cpuBoostAction.run(["set", enabled ? "on" : "off"])
-                            }
-                        }
-
-                        Column {
-                            visible: Boolean(chargeLimitState.result.data?.available)
-                            width: parent.width
-                            spacing: root.themeColors.spacingTokens.xs
-
-                            Text {
-                                text: "Limite manual de carga"
-                                color: root.cForeground
-                                font.family: root.themeColors.fontFamily
-                                font.pixelSize: root.themeColors.typeTokens.body
-                                font.weight: Font.DemiBold
-                            }
-
-                            PowerProfileSelector {
-                                width: parent.width
-                                theme: root.themeColors
-                                profiles: [
-                                    { id: "80", label: "Eco 80%", icon: "network-shield" },
-                                    { id: "100", label: "Viagem 100%", icon: "bolt" }
-                                ]
-                                activeProfile: String(chargeLimitState.result.data?.limit ?? "")
-                                available: Boolean(chargeLimitState.result.data?.available ?? true)
-                                busy: chargeLimitAction.busy
-                                onProfileRequested: function(mode) {
-                                    chargeLimitAction.run(["set", mode])
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: PowerProfileState.error.length > 0 || cpuBoostAction.error.length > 0 || chargeLimitAction.error.length > 0
-                            width: parent.width
-                            text: PowerProfileState.error || cpuBoostAction.error || chargeLimitAction.error
-                            color: root.cRed
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.caption
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-
                 Column {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.alignment: Qt.AlignTop
                     spacing: root.themeColors.spacingTokens.xl
 
-                    // Card 2: Automações opt-in
+                    // Card 1: Controles imediatos (Perfil, CPU Boost, Limite manual)
                     Rectangle {
                         width: parent.width
-                        height: autoEnergyCol.implicitHeight + 32
+                        height: directEnergyCol.implicitHeight + 32
                         radius: root.themeColors.radiusLg
                         color: root.cCard
                         border.width: 1
                         border.color: root.cBorder
 
                         Column {
-                            id: autoEnergyCol
+                            id: directEnergyCol
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.margins: 16
+                            spacing: root.themeColors.spacingTokens.lg
+
+                            RowLayout {
+                                width: parent.width
+                                spacing: root.themeColors.spacingTokens.sm
+
+                                Text {
+                                    text: "DESEMPENHO & BATERIA"
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.6
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    visible: root.bat?.ready === true
+                                    text: (root.watts > 0 ? root.watts.toFixed(1) + " W · " : "")
+                                          + root.formatRemaining(root.secondsRemaining)
+                                          + (root.healthVisible ? (" · Saúde " + Math.round(root.healthPercentage) + "%") : "")
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                }
+                            }
+
+                            PowerProfileSelector {
+                                width: parent.width
+                                theme: root.themeColors
+                                profiles: PowerProfileState.profiles
+                                activeProfile: PowerProfileState.activeProfile
+                                available: PowerProfileState.available
+                                busy: PowerProfileState.busy
+                                onProfileRequested: function(p) { PowerProfileState.setProfile(p) }
+                            }
+
+                            SettingToggleRow {
+                                visible: Boolean(cpuBoostState.result.data?.available)
+                                width: parent.width
+                                theme: root.themeColors
+                                showSurface: false
+                                tablerIcon: "bolt"
+                                iconColor: Boolean(cpuBoostState.result.data?.enabled) ? root.cAccent : root.cSecondary
+                                title: "CPU Boost agora"
+                                description: Boolean(cpuBoostState.result.data?.enabled)
+                                    ? "Turbo ativo para picos de processamento"
+                                    : "Turbo desativado (menos calor e consumo)"
+                                checked: Boolean(cpuBoostState.result.data?.enabled)
+                                onToggleRequested: function(enabled) {
+                                    cpuBoostAction.run(["set", enabled ? "on" : "off"])
+                                }
+                            }
+
+                            Column {
+                                visible: Boolean(chargeLimitState.result.data?.available)
+                                width: parent.width
+                                spacing: root.themeColors.spacingTokens.xs
+
+                                Text {
+                                    text: "Limite manual de carga"
+                                    color: root.cForeground
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.body
+                                    font.weight: Font.DemiBold
+                                }
+
+                                PowerProfileSelector {
+                                    width: parent.width
+                                    theme: root.themeColors
+                                    profiles: [
+                                        { id: "80", label: "Eco 80%", icon: "network-shield" },
+                                        { id: "100", label: "Viagem 100%", icon: "bolt" }
+                                    ]
+                                    activeProfile: String(chargeLimitState.result.data?.limit ?? "")
+                                    available: Boolean(chargeLimitState.result.data?.available ?? true)
+                                    busy: chargeLimitAction.busy
+                                    onProfileRequested: function(mode) {
+                                        chargeLimitAction.run(["set", mode])
+                                    }
+                                }
+                            }
+
+                            Text {
+                                visible: PowerProfileState.error.length > 0 || cpuBoostAction.error.length > 0 || chargeLimitAction.error.length > 0
+                                width: parent.width
+                                text: PowerProfileState.error || cpuBoostAction.error || chargeLimitAction.error
+                                color: root.cRed
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.caption
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    // Card 3: Avançado (Suspensão profunda deep sleep, recolhido por padrão)
+                    Rectangle {
+                        visible: PowerProfileState.memSleepSupported
+                        width: parent.width
+                        height: advCol.implicitHeight + 28
+                        radius: root.themeColors.radiusLg
+                        color: root.cCard
+                        border.width: 1
+                        border.color: root.cBorder
+
+                        Column {
+                            id: advCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
                             spacing: root.themeColors.spacingTokens.sm
+
+                            Item {
+                                width: parent.width
+                                height: 28
+
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: (root.advancedExpanded ? "▾ " : "▸ ") + "Avançado (kernel / suspensão)"
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.caption
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Text {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: PowerProfileState.memSleepActive.length > 0
+                                          ? ("Ativo: " + PowerProfileState.memSleepActive)
+                                          : ""
+                                    color: root.cSecondary
+                                    font.family: root.themeColors.fontFamily
+                                    font.pixelSize: root.themeColors.typeTokens.meta
+                                }
+
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.advancedExpanded = !root.advancedExpanded }
+                            }
+
+                            SettingToggleRow {
+                                visible: root.advancedExpanded || PowerProfileState.preferDeepSleep
+                                width: parent.width
+                                theme: root.themeColors
+                                showSurface: false
+                                enabled: !PowerProfileState.policyBusy
+                                tablerIcon: "power-sleep"
+                                iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
+                                title: "Preferir suspensão profunda (deep)"
+                                description: "Economiza mais bateria em repouso, mas pode falhar ao despertar em alguns hardwares"
+                                checked: PowerProfileState.preferDeepSleep
+                                onToggleRequested: function(enabled) {
+                                    PowerProfileState.setSystemPolicy(
+                                        PowerProfileState.acProfileSwitch,
+                                        PowerProfileState.restoreChargeLimit80,
+                                        enabled
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 2: Automações opt-in
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    implicitHeight: autoEnergyCol.implicitHeight + 32
+                    height: autoEnergyCol.implicitHeight + 32
+                    radius: root.themeColors.radiusLg
+                    color: root.cCard
+                    border.width: 1
+                    border.color: root.cBorder
+
+                    Column {
+                        id: autoEnergyCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 16
+                        spacing: root.themeColors.spacingTokens.sm
 
                         Text {
                             text: "AUTOMAÇÕES (OPCIONAIS)"
@@ -888,76 +959,6 @@ Item {
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption
                             wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-
-                    // Card 3: Avançado (Suspensão profunda deep sleep, recolhido por padrão)
-                    Rectangle {
-                        visible: PowerProfileState.memSleepSupported
-                        width: parent.width
-                        height: advCol.implicitHeight + 28
-                        radius: root.themeColors.radiusLg
-                        color: root.cCard
-                        border.width: 1
-                        border.color: root.cBorder
-
-                        Column {
-                            id: advCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 14
-                            spacing: root.themeColors.spacingTokens.sm
-
-                            Item {
-                                width: parent.width
-                                height: 28
-
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: (root.advancedExpanded ? "▾ " : "▸ ") + "Avançado (kernel / suspensão)"
-                                    color: root.cSecondary
-                                    font.family: root.themeColors.fontFamily
-                                    font.pixelSize: root.themeColors.typeTokens.caption
-                                    font.weight: Font.DemiBold
-                                }
-
-                                Text {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: PowerProfileState.memSleepActive.length > 0
-                                          ? ("Ativo: " + PowerProfileState.memSleepActive)
-                                          : ""
-                                    color: root.cSecondary
-                                    font.family: root.themeColors.fontFamily
-                                    font.pixelSize: root.themeColors.typeTokens.meta
-                                }
-
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.advancedExpanded = !root.advancedExpanded }
-                            }
-
-                            SettingToggleRow {
-                                visible: root.advancedExpanded || PowerProfileState.preferDeepSleep
-                                width: parent.width
-                                theme: root.themeColors
-                                showSurface: false
-                                enabled: !PowerProfileState.policyBusy
-                                tablerIcon: "power-sleep"
-                                iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
-                                title: "Preferir suspensão profunda (deep)"
-                                description: "Economiza mais bateria em repouso, mas pode falhar ao despertar em alguns hardwares"
-                                checked: PowerProfileState.preferDeepSleep
-                                onToggleRequested: function(enabled) {
-                                    PowerProfileState.setSystemPolicy(
-                                        PowerProfileState.acProfileSwitch,
-                                        PowerProfileState.restoreChargeLimit80,
-                                        enabled
-                                    )
-                                }
-                            }
                         }
                     }
                 }
