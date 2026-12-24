@@ -1057,8 +1057,9 @@ Item {
 
                 // Segmented Control Principal: Wallpapers | Temas & Barra
                 Rectangle {
-                    width: studioTabRow.implicitWidth + 6
-                    height: 30
+                    Layout.preferredWidth: studioTabRow.implicitWidth + 6
+                    Layout.preferredHeight: 30
+                    Layout.alignment: Qt.AlignVCenter
                     radius: 15
                     color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
                     border.width: root.kbZone === "studioTab" ? 2 : 1
@@ -1330,8 +1331,9 @@ Item {
                 // Filtro de categoria na aba Temas & Barra (Todos | Escuros | Claros)
                 Rectangle {
                     visible: root.studioSection === "themes"
-                    width: catFilterRow.implicitWidth + 4
-                    height: 28
+                    Layout.preferredWidth: catFilterRow.implicitWidth + 6
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignVCenter
                     radius: 14
                     color: root.themeColors.withAlpha(root.themeColors.backgroundOpaque, 0.56)
                     border.width: 1

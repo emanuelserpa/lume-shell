@@ -260,9 +260,9 @@ QtObject {
     }
 
     readonly property string fontFamily: FontPreferenceState.uiFont
-    readonly property string nerdFontFamily: "Noto Sans Nerd Font"
+    readonly property string nerdFontFamily: "Symbols Nerd Font"
     // Pure icon labels resolve cleanly via the bundled Nerd Font family.
-    readonly property string iconFontFamily: "Noto Sans Nerd Font"
+    readonly property string iconFontFamily: "Symbols Nerd Font"
     readonly property string monoFontFamily: FontPreferenceState.monoFont
     readonly property string emojiFontFamily: "Noto Color Emoji"
 

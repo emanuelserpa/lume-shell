@@ -414,8 +414,9 @@ Item {
                     Rectangle {
                         id: blurTogglePill
                         objectName: "glass-blur-toggle"
-                        width: blurToggleLabel.implicitWidth + 20
-                        height: 26
+                        Layout.preferredWidth: blurToggleLabel.implicitWidth + 24
+                        Layout.preferredHeight: 26
+                        Layout.alignment: Qt.AlignVCenter
                         radius: 13
                         color: root.glassBlurEnabled
                                ? root.themeColors.withAlpha(root.cAccent, 0.22)

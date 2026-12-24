@@ -20,8 +20,6 @@ const VERSION: u32 = 1;
 const EXTRA_LOW_POWER_ID: &str = "extra-low-power";
 const EXTRA_LOW_POWER_CAP_KHZ: u64 = 1_600_000;
 const EXTRA_LOW_POWER_BRIGHTNESS_PCT: u64 = 40;
-const EXTRA_LOW_POWER_BLUR_PASSES: i64 = 1;
-const EXTRA_LOW_POWER_BLUR_SIZE: i64 = 6;
 
 const SYS_ROOT: &str = "/sys";
 const SYS_POWER_SUPPLY: &str = "/sys/class/power_supply";
@@ -1102,8 +1100,8 @@ fn apply_energy_profile_with(
             (
                 prev_p,
                 prev_b,
-                vis.blur_passes.filter(|&p| p > EXTRA_LOW_POWER_BLUR_PASSES),
-                vis.blur_size.filter(|&s| s > EXTRA_LOW_POWER_BLUR_SIZE),
+                None,
+                None,
                 vis.animations,
                 prev_bright,
             )
@@ -1171,8 +1169,8 @@ fn apply_energy_profile_with(
         }
         ops.set_compositor_visuals(EcoVisuals {
             blur_enabled: None,
-            blur_passes: prev_blur_passes.map(|_| EXTRA_LOW_POWER_BLUR_PASSES),
-            blur_size: prev_blur_size.map(|_| EXTRA_LOW_POWER_BLUR_SIZE),
+            blur_passes: None,
+            blur_size: None,
             animations: prev_anim.map(|_| false),
         });
         if prev_brightness.is_some() {
@@ -2324,15 +2322,15 @@ mod tests {
             ops.visual_calls.borrow().as_slice(),
             &[EcoVisuals {
                 blur_enabled: None,
-                blur_passes: Some(1),
-                blur_size: Some(6),
+                blur_passes: None,
+                blur_size: None,
                 animations: Some(false),
             }]
         );
         let saved = read_saved_energy_state(&state_file);
         assert_eq!(saved.previous_blur, None);
-        assert_eq!(saved.previous_blur_passes, Some(3));
-        assert_eq!(saved.previous_blur_size, Some(14));
+        assert_eq!(saved.previous_blur_passes, None);
+        assert_eq!(saved.previous_blur_size, None);
         assert_eq!(saved.previous_animations, Some(true));
 
         fs::write(pol0.join("scaling_max_freq"), "1600000\n").unwrap();
@@ -2343,8 +2341,8 @@ mod tests {
             ops.visual_calls.borrow().as_slice(),
             &[EcoVisuals {
                 blur_enabled: None,
-                blur_passes: Some(3),
-                blur_size: Some(14),
+                blur_passes: None,
+                blur_size: None,
                 animations: Some(true),
             }]
         );
@@ -2385,8 +2383,8 @@ mod tests {
             ops_ac.visual_calls.borrow().as_slice(),
             &[EcoVisuals {
                 blur_enabled: None,
-                blur_passes: Some(3),
-                blur_size: Some(14),
+                blur_passes: None,
+                blur_size: None,
                 animations: Some(true),
             }]
         );
