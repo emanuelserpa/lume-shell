@@ -436,6 +436,35 @@ class TestContracts(unittest.TestCase):
                     f"{qml}: unnamed Process child inside QtObject root",
                 )
 
+    def test_qml_script_and_daemon_references_exist(self):
+        import pathlib
+        import re
+
+        root = pathlib.Path(SCRIPT_DIR).parent
+        script_pat = re.compile(r'scripts/([A-Za-z0-9_./-]+\.(?:py|sh))')
+        daemon_pat = re.compile(r'session-daemon\.sh["\']\s*,\s*["\']([a-z0-9-]+)["\']')
+        main_rs = (root / "system/lumeshell-session/src/main.rs").read_text(encoding="utf-8")
+
+        missing_scripts = []
+        missing_commands = []
+        for qml in sorted(root.rglob("*.qml")):
+            rel_parts = qml.relative_to(root).parts
+            if any(part in ("tests", "packaging") for part in rel_parts):
+                continue
+            text = qml.read_text(encoding="utf-8")
+            rel = str(qml.relative_to(root))
+            for m in script_pat.finditer(text):
+                target = root / "scripts" / m.group(1)
+                if not target.is_file():
+                    missing_scripts.append(f"{rel}: scripts/{m.group(1)}")
+            for m in daemon_pat.finditer(text):
+                cmd = m.group(1)
+                if f'"{cmd}"' not in main_rs:
+                    missing_commands.append(f"{rel}: {cmd}")
+
+        self.assertEqual(missing_scripts, [], f"Missing script references in QML: {missing_scripts}")
+        self.assertEqual(missing_commands, [], f"Unknown session-daemon subcommands in QML: {missing_commands}")
+
 
 if __name__ == "__main__":
     unittest.main()

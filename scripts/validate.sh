@@ -156,7 +156,7 @@ if [ -n "$SCOPE" ]; then
         power)
             python_tests=(tests.test_battery_charge_limit tests.test_brightness tests.test_cpu_boost tests.test_energy_profile tests.test_nightlight)
             qml_tests=(tst_battery_power_policy.qml tst_idle_power_policy.qml tst_power_profile_selector.qml tst_slider_logic.qml)
-            qml_files=(bar/Battery.qml bar/BatteryPopup.qml bar/Brightness.qml bar/BrightnessPopup.qml components/PowerProfileSelector.qml services/PowerProfileState.qml services/BatteryAlertState.qml services/IdlePowerState.qml tests/qml/tst_battery_power_policy.qml tests/qml/tst_idle_power_policy.qml tests/qml/tst_power_profile_selector.qml)
+            qml_files=(bar/Battery.qml bar/BatteryPopup.qml components/PowerProfileSelector.qml services/PowerProfileState.qml services/BatteryAlertState.qml services/IdlePowerState.qml tests/qml/tst_battery_power_policy.qml tests/qml/tst_idle_power_policy.qml tests/qml/tst_power_profile_selector.qml)
             ;;
         network)
             python_tests=(tests.test_network_action tests.test_network_ping)

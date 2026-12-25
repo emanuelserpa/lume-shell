@@ -72,8 +72,8 @@ Pill {
     CommandAction {
         id: chargeLimitAction
         baseCommand: [
-            "python3",
-            Quickshell.shellDir + "/scripts/battery-charge-limit.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "battery-charge-limit"
         ]
         fallbackError: "Falha ao alterar o limite."
         refreshTarget: chargeLimitState
@@ -82,8 +82,8 @@ Pill {
     CommandAction {
         id: cpuBoostAction
         baseCommand: [
-            "python3",
-            Quickshell.shellDir + "/scripts/cpu-boost.py"
+            Quickshell.shellDir + "/scripts/session-daemon.sh",
+            "cpu-boost"
         ]
         fallbackError: "Falha ao alterar o boost do processador."
         refreshTarget: cpuBoostState
