@@ -114,6 +114,19 @@ PanelWindow {
     // Raycast-style emoji grid cursor (emojiMode only).
     property int emojiIndex: 0
     readonly property int emojiColumns: 8
+    readonly property int maxVisibleRows: root.actionMode ? 8 : 6
+    readonly property int listDesiredHeight: {
+        if (root.results.length === 0)
+            return 70
+        const minBase = Math.min(root.results.length, root.maxVisibleRows) * 49 + 13
+        const actual = root.results.length <= root.maxVisibleRows && resultList.contentHeight > 0
+                       ? Math.ceil(resultList.contentHeight) + palette.spacingTokens.smPlus + palette.spacingTokens.sm
+                       : minBase
+        return Math.min(
+            Math.max(minBase, actual),
+            root.height - centerAnchor.anchors.topMargin - 126
+        )
+    }
     readonly property int appBrowserHeight: Math.min(
         520,
         Math.max(180, root.height - Math.max(82, Math.round(root.height * 0.13)) - 16)
@@ -1292,10 +1305,7 @@ PanelWindow {
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
-                    : (94
-                       + (root.results.length > 0
-                          ? Math.min(root.results.length, root.actionMode ? 8 : 6) * 49 + 7
-                          : 70))
+                    : (94 + root.listDesiredHeight)
 
             Behavior on height {
                 // Super+A opens a fixed actions mode. Avoid making the
@@ -1826,7 +1836,7 @@ PanelWindow {
                             anchors.leftMargin: root.categoryMenuOpen ? 166 : 8
                             anchors.rightMargin: (root.clipboardMode || root.studioMode || (root.actionPanelOpen && root.resultHasActionPanel)) ? 4 : 8
                             anchors.topMargin: palette.spacingTokens.smPlus
-                            anchors.bottomMargin: palette.spacingTokens.tiny
+                            anchors.bottomMargin: palette.spacingTokens.sm
 
                             model: resultsListModel
                             currentIndex: 0
