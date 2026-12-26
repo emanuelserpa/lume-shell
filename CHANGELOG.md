@@ -25,6 +25,14 @@ package version. Public package releases are defined by Git tags.
   respect `$TERMINAL` with optional Kitty, consolidate HTTP fetches onto Python
   stdlib `urllib.request` (removing `python-requests`), and enforce strict CI/offline
   validation across Rust, Python, QML, and Arch packaging.
+- **UI & Power Refinements (PRs #78–#81):** Balance `:tela` (`Energia & Automações`)
+  columns and `RowLayout` pill sizing, switch icon font family from `Noto Sans Nerd Font`
+  to `Symbols Nerd Font` (`ttf-nerd-fonts-symbols`), keep Hyprland blur quality unchanged
+  in Ultra Eco, migrate `bar/Battery.qml` charge-limit and CPU boost actions to
+  `scripts/session-daemon.sh` with a contract test guard for QML script/daemon references,
+  size Spotlight result lists dynamically so expanded rows do not clip, fall back to
+  silent `easyeffects --service-mode` startup when opening without an active socket, and
+  allow manual `80%`/`100%` battery charge limit changes on both AC and battery.
 
 ## 0.2.20
 

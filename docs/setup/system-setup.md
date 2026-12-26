@@ -57,7 +57,7 @@ window with `SUPER+CTRL+Up`, and the lower-right window with
 palette and battery helper, so it moves with the user's home directory. A solid
 fallback background appears before the wallpaper loads or when none is
 available. This remains an optional compositor-session setting; Hyprlock,
-Noto Sans, Noto Sans Nerd Font and the battery helper must be present on the
+Noto Sans, Symbols Nerd Font (`ttf-nerd-fonts-symbols`) and the battery helper must be present on the
 host. ThemeState generates the color include during startup from the persisted
 palette. Hyprlock keeps that small include in the conventional
 `$HOME/.cache/hypr` location; other Hyprland theme files follow
@@ -66,7 +66,7 @@ palette. Hyprlock keeps that small include in the conventional
 The lock screen uses the shell's Noto Sans family, a semibold clock, compact
 date/authentication text, and a persistent 300×50 password field with 16 px
 corners and a one-pixel neutral border. Native fingerprint authentication
-remains supplied by the existing lock setup. The battery label uses Noto Sans
+remains supplied by the existing lock setup. The battery label uses Symbols
 Nerd Font with proportional icon sizing.
 
 `sync_hyprlock_theme()` exports `$lockSurface` from `backgroundOpaque` with

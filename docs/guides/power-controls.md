@@ -131,7 +131,7 @@ firmware `platform_profile` values on supported systems without that service.
 PPD does not manage battery charge thresholds. The Arch package installs the
 root-owned `/usr/lib/lumeshell/lumeshell-battery-charge-limit` helper and its
 Polkit rule. The helper accepts 80 (75/80 eco limit) or 100 (temporary
-full-charge mode); 100 requires external power. It writes only the battery's
+full-charge mode); both modes can be applied on AC or battery. It writes only the battery's
 kernel-exposed start/end threshold files. Hardware without those sysfs controls
 has no charge-limit action.
 
@@ -158,8 +158,8 @@ when supported), switches `amdgpu` DPM (`power_dpm_force_performance_level`) to
 `low` and PCIe ASPM to `powersave` through the root-owned
 `/usr/lib/lumeshell/lumeshell-power-profile` helper and its Polkit rule, lowers
 screen brightness to `40%` when above `40%` (restoring the previous level on
-exit unless raised manually), simplifies Hyprland blur (`passes = 1`, `size = 6`)
-and disables animations until exiting Ultra Eco. While discharging at
+exit unless raised manually), keeps Hyprland blur quality unchanged, and disables
+animations until exiting Ultra Eco. While discharging at
 or below `15%`, `PowerProfileState` automatically
 switches to `extra-low-power` (remembering the boost preference) and switches
 to `balanced` while restoring CPU ceiling/boost when external power is
