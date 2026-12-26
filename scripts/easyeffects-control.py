@@ -3,7 +3,9 @@
 import argparse
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,8 +37,21 @@ def run(args):
                 "input_preset": request("get_last_loaded_preset:input"),
                 "output_presets": presets("output"), "input_presets": presets("input")}
     if args.action == "open":
-        request("show_window", expect_response=False)
-        return {"ok": True}
+        try:
+            request("show_window", expect_response=False)
+            return {"ok": True}
+        except OSError:
+            exe = shutil.which("easyeffects")
+            if not exe:
+                raise RuntimeError("EasyEffects não está instalado.")
+            subprocess.Popen(
+                [exe, "--service-mode"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return {"ok": True, "launched": True}
     if args.action == "bypass":
         request("global_bypass:" + ("1" if args.state == "on" else "0"), expect_response=False)
         return {"ok": True, "state": args.state}
