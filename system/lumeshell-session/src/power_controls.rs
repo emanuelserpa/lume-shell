@@ -4,7 +4,7 @@ use crate::bounded::run_command_bounded;
 use crate::compositor::{CompositorClient, EcoVisuals};
 use crate::hw::{
     battery_charge_limit_status_json, brightness_action, brightness_status_json,
-    cpu_boost_status_json, is_writable, power_supply_on_ac, read_u64_file,
+    cpu_boost_status_json, is_writable, read_u64_file,
 };
 use crate::paths;
 use crate::power_policy::{load_user_automations, run_bounded_status, user_automations_path};
@@ -1471,12 +1471,9 @@ pub fn cpu_boost_cli(args: &[String]) -> (String, i32) {
 
 fn apply_charge_limit_with(
     ops: &dyn PowerBackendOps,
-    supply_root: &Path,
+    _supply_root: &Path,
     lim_str: &str,
 ) -> Result<(), String> {
-    if !power_supply_on_ac(supply_root) {
-        return Err("Conecte o carregador para alterar o limite de carga.".to_string());
-    }
     ops.run_privileged_charge_limit(lim_str)
 }
 
@@ -2020,9 +2017,13 @@ mod tests {
         fs::write(supply.join("BAT0/charge_control_end_threshold"), "80\n").unwrap();
 
         let ops = FakePowerOps::new();
-        let err_bat = apply_charge_limit_with(&ops, &supply, "100").unwrap_err();
-        assert!(err_bat.contains("carregador"));
-        assert!(ops.charge_calls.borrow().is_empty());
+        apply_charge_limit_with(&ops, &supply, "100").unwrap();
+        apply_charge_limit_with(&ops, &supply, "80").unwrap();
+        assert_eq!(
+            ops.charge_calls.borrow().as_slice(),
+            &["100".to_string(), "80".to_string()]
+        );
+        ops.charge_calls.borrow_mut().clear();
 
         fs::write(supply.join("AC/online"), "1\n").unwrap();
         apply_charge_limit_with(&ops, &supply, "100").unwrap();
