@@ -94,6 +94,7 @@ class TestThemeManager(unittest.TestCase):
             "FASTFETCH_CONFIG_PATH": t / "home" / ".config" / "fastfetch" / "config.jsonc",
             "MANGO_CONFIG_PATH": t / "home" / ".config" / "mango" / "config.conf",
             "OMARCHY_COLORS_PATH": t / "state" / "omarchy" / "current" / "theme" / "colors.toml",
+            "FLUXER_THEME_FILE": t / "state" / "fluxer-theme.css",
             "REGREET_SHARE_DIR": t / "var" / "lib" / "lume-greeter",
         }
         self._orig_paths = {}
@@ -474,7 +475,7 @@ class TestThemeManager(unittest.TestCase):
                 set(res["adapters"]),
                 {"lume-shell", "kitty", "ghostty", "hyprland", "hyprlock",
                 "gtk", "btop", "mousepad", "qt", "labwc", "mango", "fastfetch",
-                "omarchy", "regreet"})
+                "omarchy", "fluxer", "regreet"})
 
         tm.save_adapter_preferences({"ghostty": True})
         with patch.object(tm, "read_current_theme_id", return_value="chameleon"), \
@@ -753,8 +754,32 @@ class TestThemeManager(unittest.TestCase):
 
         for adapter in ("kitty", "ghostty", "hyprland", "gtk", "labwc"):
             self.assertFalse(result[adapter], adapter)
-        for adapter in ("hyprlock", "btop", "mousepad", "qt", "mango", "fastfetch", "omarchy"):
+        for adapter in ("hyprlock", "btop", "mousepad", "qt", "mango", "fastfetch", "omarchy", "fluxer"):
             self.assertTrue(result[adapter], adapter)
+
+    def test_sync_and_restore_fluxer_theme(self):
+        dark = tm.THEMES["catppuccin-mocha"]
+        self.assertFalse(tm.FLUXER_THEME_FILE.exists())
+        self.assertFalse(tm.adapter_in_sync("fluxer", "catppuccin-mocha", dark))
+
+        self.assertTrue(tm.sync_fluxer_theme("catppuccin-mocha", dark))
+        self.assertTrue(tm.FLUXER_THEME_FILE.is_file())
+        css = tm.FLUXER_THEME_FILE.read_text(encoding="utf-8")
+        self.assertIn(tm.FLUXER_HEADER_PREFIX, css)
+        self.assertIn("html.theme-dark", css)
+        self.assertIn("--background-primary:", css)
+        self.assertIn("--background-secondary:", css)
+        self.assertIn("--background-accent:", css)
+        self.assertTrue(tm.adapter_in_sync("fluxer", "catppuccin-mocha", dark))
+
+        light = tm.THEMES["catppuccin-latte"]
+        self.assertFalse(tm.adapter_in_sync("fluxer", "catppuccin-latte", light))
+        self.assertTrue(tm.sync_fluxer_theme("catppuccin-latte", light))
+        self.assertIn("html.theme-light", tm.FLUXER_THEME_FILE.read_text(encoding="utf-8"))
+
+        res = tm.restore_adapter_config("fluxer")
+        self.assertTrue(res["ok"])
+        self.assertFalse(tm.FLUXER_THEME_FILE.exists())
 
     def test_sync_gtk_theme(self):
         import subprocess as _sp

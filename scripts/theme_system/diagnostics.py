@@ -221,6 +221,18 @@ def adapter_destination_and_ownership(
             conflicts.append("Arquivo colors.toml gerenciado por Omarchy externo; Lume preserva sem sobrescrever.")
         avail = (not ext) and omarchy_colors_path.parent.parent.parent.is_dir()
         return str(omarchy_colors_path), own, bool(avail), ("external Omarchy" if ext else ("lume-managed" if txt else "unconfigured")), missing, conflicts
+    if adapter_id == "fluxer":
+        fluxer_css = state_dir / "fluxer-theme.css"
+        allowed, _, reason = check_standalone_write_permission(state_dir, "fluxer", fluxer_css)
+        txt = _read_text_quiet(fluxer_css)
+        if fluxer_css.exists() and not allowed and reason:
+            conflicts.append(reason)
+        own = "lume-managed" if (fluxer_css.is_file() and allowed) else ("user" if fluxer_css.exists() else "none")
+        has_fluxer = shutil.which("fluxer") is not None
+        if not has_fluxer:
+            missing.append("fluxer")
+        avail = has_fluxer or fluxer_css.is_file()
+        return str(fluxer_css), own, bool(avail), ("fluxer-theme.css ready (paste in Custom CSS Overrides)" if txt else "missing"), missing, conflicts
     return "", "none", False, "unknown", missing, conflicts
 
 
