@@ -185,9 +185,9 @@ Item {
 
         Rectangle {
             id: mediaCard
-            visible: root.player !== null && root.trackTitle.length > 0
+            visible: root.player !== null
             width: Math.min(552, parent.width * 0.42)
-            height: Math.min(196, parent.height * 0.22)
+            height: Math.max(mediaInfoCol.implicitHeight + 36, Math.min(196, parent.height * 0.22))
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: parent.height * 0.16
@@ -203,7 +203,7 @@ Item {
 
                 Rectangle {
                     id: mediaPopupTarget
-                    width: Math.min(144, parent.height - 32)
+                    width: Math.min(144, parent.height)
                     height: width
                     radius: root.theme.radiusLg
                     anchors.verticalCenter: parent.verticalCenter
@@ -263,13 +263,14 @@ Item {
                 }
 
                 Column {
-                    width: parent.width - 164
+                    id: mediaInfoCol
+                    width: parent.width - mediaPopupTarget.width - 20
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
                     Text {
                         width: parent.width
-                        text: root.trackTitle
+                        text: root.trackTitle.length > 0 ? root.trackTitle : "Sem título"
                         textFormat: Text.PlainText
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
@@ -541,7 +542,7 @@ Item {
         players: root.mediaPlayers
         onPlayerSelected: function(selected) { MediaState.selectPlayer(selected) }
         onVisibleChanged: {
-            if (!root.mediaPopup.visible) passwordField.forceActiveFocus()
+            if (!mediaPopup.visible) passwordField.forceActiveFocus()
         }
     }
 
