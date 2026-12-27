@@ -32,6 +32,7 @@ ADAPTER_CATALOG = (
     {"id": "mousepad", "name": "Mousepad (GtkSourceView)", "category": "toolkits", "description": "Esquema chameleon.xml em gtksourceview-4 e color-scheme do Mousepad", "restartRequired": True, "supportsRestore": True},
     {"id": "fastfetch", "name": "Fastfetch", "category": "terminals", "description": "Cores de logo, títulos e chaves no config.jsonc", "restartRequired": False, "supportsRestore": True},
     {"id": "omarchy", "name": "Omarchy", "category": "system", "description": "colors.toml e qtengine.colors quando gerenciados pelo Lume", "restartRequired": False, "supportsRestore": True},
+    {"id": "fluxer", "name": "Fluxer", "category": "apps", "description": "Gera fluxer-theme.css em state/lume-shell para colar em Custom CSS Overrides", "restartRequired": False, "supportsRestore": True},
 )
 EXTERNAL_ADAPTER_IDS = tuple(item["id"] for item in ADAPTER_CATALOG)
 ADAPTER_CATALOG_MAP = {item["id"]: item for item in ADAPTER_CATALOG}
@@ -154,6 +155,7 @@ def inspect_adapter_evidence(
             "mango": mango_config_path,
             "fastfetch": fastfetch_config_path,
             "omarchy": omarchy_colors_path,
+            "fluxer": state_dir / "fluxer-theme.css",
             "labwc": cfg_home / "labwc" / "themerc-override",
             "btop": cfg_home / "btop" / "btop.conf",
             "mousepad": Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "gtksourceview-4" / "styles" / "chameleon.xml",
@@ -293,6 +295,14 @@ def inspect_adapter_evidence(
 
     if adapter_id == "omarchy":
         txt = _read_text_quiet(omarchy_colors_path)
+        if txt:
+            if has_explicit_lume_marker(txt):
+                return "awaiting_consent", "legacy_lume"
+            return "third_party", "external"
+        return "fresh", "none"
+
+    if adapter_id == "fluxer":
+        txt = _read_text_quiet(state_dir / "fluxer-theme.css")
         if txt:
             if has_explicit_lume_marker(txt):
                 return "awaiting_consent", "legacy_lume"
