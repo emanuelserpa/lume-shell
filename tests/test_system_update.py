@@ -28,6 +28,7 @@ class TestSystemUpdate(unittest.TestCase):
             "PATH": f"{self.bin_dir}:/usr/bin:/bin",
             "UPDATE_TEST_CALLS": str(self.calls),
             "XDG_CACHE_HOME": str(self.root / "cache"),
+            "LUME_SKIP_UPDATE_NOTIFY": "1",
         }
 
     def tearDown(self):
@@ -63,6 +64,21 @@ class TestSystemUpdate(unittest.TestCase):
 
         self.assertIn("pkexec /usr/bin/pacman -Syu --noconfirm", calls)
         self.assertNotIn("yay ", calls)
+
+    def test_arch_progress_and_failure_propagation(self):
+        self._command(
+            "yay",
+            'printf "(1/2) upgrading foo\\n(2/2) upgrading bar\\n(1/6) Reloading system manager configuration...\\n"\n'
+            'printf "yay %s\\n" "$*" >> "$UPDATE_TEST_CALLS"\n',
+        )
+        ok_res = self._run("all")
+        self.assertIn('"type":"progress","backend":"arch","percent":50,"item":1,"items":2,"text":"upgrading"', ok_res.stdout)
+        self.assertIn('"type":"progress","backend":"arch","percent":100,"item":2,"items":2,"text":"upgrading"', ok_res.stdout)
+        self.assertNotIn('"text":"Reloading"', ok_res.stdout)
+
+        self._command("yay", 'echo "conflict" >&2\nexit 1\n')
+        fail_res = self._run("all")
+        self.assertIn('"type":"done","ok":false', fail_res.stdout)
 
 
 if __name__ == "__main__":

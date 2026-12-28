@@ -20,10 +20,13 @@ PopupWindow {
     property int updateStage: 0
     property int updateStageCount: 0
     property int updateProgress: -1
+    property bool rebootRequired: false
     property string logActionError: ""
 
     signal refreshRequested()
+    signal refreshIfStaleRequested()
     signal updateRequested(string backend)
+    signal terminalUpdateRequested(string backend)
 
     CommandAction {
         id: openLogAction
@@ -83,7 +86,7 @@ PopupWindow {
         if (visible) {
             card.forceActiveFocus()
             if (!root.updateRunning)
-                root.refreshRequested()
+                root.refreshIfStaleRequested()
         }
     }
 
@@ -161,6 +164,28 @@ PopupWindow {
                        : root.theme.offWhite
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.subtitle
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 28
+                radius: root.theme.radiusSm
+                visible: root.rebootRequired
+                color: root.theme.withAlpha(root.theme.yellow, 0.14)
+                border.width: 1
+                border.color: root.theme.withAlpha(root.theme.yellow, 0.45)
+
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 16
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: "Reinício pendente (novo kernel instalado)"
+                    color: root.theme.yellow
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: root.theme.typeTokens.meta
+                    font.weight: Font.DemiBold
+                }
             }
 
             Row {
@@ -241,43 +266,93 @@ PopupWindow {
                 }
             }
 
-            Rectangle {
+            Row {
                 width: parent.width
                 height: 28
-                radius: root.theme.radiusSm
-                visible: root.updateRunning || root.updateMessage.length > 0
-                color: progressLogHover.hovered
-                       ? root.theme.glassHoverSurface
-                       : root.theme.glassCardSurface
-                border.width: 1
-                border.color: root.theme.borderSubtle
+                spacing: root.theme.spacingTokens.smPlus
 
-                Row {
-                    anchors.centerIn: parent
-                    spacing: root.theme.spacingTokens.xs
+                Rectangle {
+                    width: (parent.width - parent.spacing) * 0.48
+                    height: parent.height
+                    radius: root.theme.radiusSm
+                    opacity: root.updateRunning ? 0.45 : 1
+                    color: !root.updateRunning && termUpdateHover.hovered
+                           ? root.theme.glassHoverSurface
+                           : root.theme.glassCardSurface
+                    border.width: 1
+                    border.color: root.theme.borderSubtle
 
-                    TablerIcon {
-                        width: root.theme.iconTokens.md
-                        height: root.theme.iconTokens.md
-                        iconName: "bar-terminal"
-                        iconColor: root.theme.primary
-                        anchors.verticalCenter: parent.verticalCenter
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: root.theme.spacingTokens.xs
+
+                        TablerIcon {
+                            width: root.theme.iconTokens.md
+                            height: root.theme.iconTokens.md
+                            iconName: "bar-terminal"
+                            iconColor: root.theme.offWhite
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Text {
+                            text: "No terminal"
+                            color: root.theme.offWhite
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: root.theme.typeTokens.meta
+                            font.weight: Font.DemiBold
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
 
-                    Text {
-                        text: root.updateRunning ? "Ver progresso no terminal" : "Abrir log da atualização"
-                        color: root.theme.primary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: root.theme.typeTokens.meta
-                        font.weight: Font.DemiBold
-                        anchors.verticalCenter: parent.verticalCenter
+                    HoverHandler { id: termUpdateHover }
+                    TapHandler {
+                        enabled: !root.updateRunning
+                        onTapped: {
+                            root.terminalUpdateRequested("all")
+                            root.visible = false
+                        }
                     }
                 }
 
-                HoverHandler { id: progressLogHover }
-                TapHandler {
-                    enabled: !openLogAction.busy
-                    onTapped: openLogAction.run(["open"])
+                Rectangle {
+                    readonly property bool logEnabled: !openLogAction.busy && (root.updateRunning || root.updateMessage.length > 0)
+                    width: parent.width - ((parent.width - parent.spacing) * 0.48) - parent.spacing
+                    height: parent.height
+                    radius: root.theme.radiusSm
+                    color: logEnabled && progressLogHover.hovered
+                           ? root.theme.glassHoverSurface
+                           : root.theme.glassCardSurface
+                    border.width: 1
+                    border.color: root.theme.borderSubtle
+                    opacity: logEnabled ? 1 : 0.45
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: root.theme.spacingTokens.xs
+
+                        TablerIcon {
+                            width: root.theme.iconTokens.md
+                            height: root.theme.iconTokens.md
+                            iconName: "bar-file"
+                            iconColor: root.theme.primary
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Text {
+                            text: root.updateRunning ? "Ver log" : "Abrir log"
+                            color: root.theme.primary
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: root.theme.typeTokens.meta
+                            font.weight: Font.DemiBold
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    HoverHandler { id: progressLogHover }
+                    TapHandler {
+                        enabled: !openLogAction.busy && (root.updateRunning || root.updateMessage.length > 0)
+                        onTapped: openLogAction.run(["open"])
+                    }
                 }
             }
 

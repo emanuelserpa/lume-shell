@@ -21,6 +21,10 @@ Item {
     property int updateProgress: -1
     property string activeBackend: "all"
     property bool receivedFinalStatus: false
+    property double lastRefreshAt: 0
+    property int refreshCooldownMs: 900000
+    property bool rebootRequired: false
+    property string runningKernel: ""
 
     function startUpdate(backend) {
         if (root.updateRunning) return false
@@ -40,6 +44,56 @@ Item {
     function restoreLastResult() {
         if (!savedResult.running)
             savedResult.refresh()
+        if (!postStatusCheck.running)
+            postStatusCheck.refresh()
+    }
+
+    function openInTerminal(mode) {
+        const target = String(mode || "all")
+        if (terminalUpdateAction.running) return false
+        terminalUpdateAction.command = [
+            "python3", "-B", Quickshell.shellDir + "/scripts/update-notify.py",
+            "open-terminal", target
+        ]
+        terminalUpdateAction.running = true
+        return true
+    }
+
+    function refreshIfStale(maxAgeMs) {
+        const cooldown = maxAgeMs !== undefined ? Number(maxAgeMs) : root.refreshCooldownMs
+        const now = Date.now()
+        if (root.lastRefreshAt > 0 && (now - root.lastRefreshAt) < cooldown)
+            return false
+        root.refreshUpdates()
+        return true
+    }
+
+    function scheduleDiscoveryNotification() {
+        root.lastRefreshAt = Date.now()
+        if (root.updateRunning) return
+        notifyDebounce.restart()
+    }
+
+    function sendDiscoverySnapshot() {
+        if (root.updateRunning || notifySnapshotAction.running) return
+        if (archUpdates.running || aurUpdates.running || flatpakUpdates.running
+                || brewUpdates.running || appImageUpdates.running) {
+            notifyDebounce.restart()
+            return
+        }
+        const payload = JSON.stringify({
+            repo: root.repoData ?? ({}),
+            aur: root.aurData ?? ({}),
+            flatpak: root.flatpakData ?? ({}),
+            brew: root.brewData ?? ({}),
+            appimage: root.appImageData ?? ({})
+        })
+        notifySnapshotAction.command = [
+            "python3", "-B", Quickshell.shellDir + "/scripts/update-notify.py",
+            "check-and-notify", "-"
+        ]
+        notifySnapshotAction._pendingPayload = payload
+        notifySnapshotAction.running = true
     }
 
     Component.onCompleted: root.restoreLastResult()
@@ -59,14 +113,26 @@ Item {
                 root.updateProgress = Math.max(0, Math.min(100, Number(status.percent ?? 0)))
                 const item = Number(status.item ?? 0)
                 const items = Number(status.items ?? 0)
-                root.updateMessage = "Flatpak · " + item + "/" + items
-                    + " · " + root.updateProgress + "%"
+                const backend = String(status.backend ?? "flatpak")
+                const verb = String(status.text ?? "").trim()
+                if (backend === "arch") {
+                    const label = root.activeBackend === "repo" ? "Repo"
+                        : (root.activeBackend === "aur" ? "AUR" : "Repo/AUR")
+                    root.updateMessage = label + " · " + item + "/" + items
+                        + " · " + root.updateProgress + "%"
+                        + (verb.length > 0 ? " · " + verb : "")
+                } else {
+                    root.updateMessage = "Flatpak · " + item + "/" + items
+                        + " · " + root.updateProgress + "%"
+                }
             } else if (status.type === "done") {
                 root.receivedFinalStatus = true
                 root.updateRunning = false
                 root.updateProgress = -1
                 root.updateResult = String(status.text ?? "Atualização concluída.")
                 root.updateSucceeded = Boolean(status.ok)
+                if (status.reboot_required !== undefined)
+                    root.rebootRequired = Boolean(status.reboot_required)
                 root.updateMessage = root.updateResult
                 root.refreshUpdates()
             }
@@ -79,6 +145,7 @@ Item {
         id: archUpdates
         command: ["sh", "-c", Quickshell.shellDir + "/scripts/arch-updates.sh"]
         interval: 3600000
+        onGenerationChanged: root.scheduleDiscoveryNotification()
     }
 
     Process {
@@ -121,27 +188,77 @@ Item {
     }
 
     CommandJson {
+        id: postStatusCheck
+        command: ["python3", "-B", Quickshell.shellDir + "/scripts/update-notify.py", "post-status"]
+        interval: 0
+        autoStart: false
+        onGenerationChanged: {
+            const response = postStatusCheck.result
+            const data = response.data ?? ({})
+            if (response.ok) {
+                root.rebootRequired = Boolean(data.reboot_required)
+                root.runningKernel = String(data.running_kernel ?? "")
+            }
+        }
+    }
+
+    Timer {
+        id: notifyDebounce
+        interval: 2500
+        repeat: false
+        onTriggered: root.sendDiscoverySnapshot()
+    }
+
+    Process {
+        id: notifySnapshotAction
+        property string _pendingPayload: ""
+        stdinEnabled: true
+        running: false
+        onStarted: {
+            if (notifySnapshotAction._pendingPayload.length > 0) {
+                notifySnapshotAction.write(notifySnapshotAction._pendingPayload + "\n")
+                notifySnapshotAction._pendingPayload = ""
+            }
+            notifySnapshotAction.stdinEnabled = false
+        }
+        onExited: function(exitCode) {
+            notifySnapshotAction.stdinEnabled = true
+            if (exitCode !== 0)
+                console.warn("UpdateState: update-notify check-and-notify falhou (" + exitCode + ")")
+        }
+    }
+
+    Process {
+        id: terminalUpdateAction
+        running: false
+    }
+
+    CommandJson {
         id: aurUpdates
         command: ["sh", "-c", Quickshell.shellDir + "/scripts/aur-updates.sh"]
         interval: 3600000
+        onGenerationChanged: root.scheduleDiscoveryNotification()
     }
 
     CommandJson {
         id: flatpakUpdates
         command: ["sh", "-c", Quickshell.shellDir + "/scripts/flatpak-updates.sh"]
         interval: 3600000
+        onGenerationChanged: root.scheduleDiscoveryNotification()
     }
 
     CommandJson {
         id: brewUpdates
         command: ["sh", "-c", Quickshell.shellDir + "/scripts/brew-updates.sh"]
         interval: 3600000
+        onGenerationChanged: root.scheduleDiscoveryNotification()
     }
 
     CommandJson {
         id: appImageUpdates
         command: ["python3", "-B", Quickshell.shellDir + "/scripts/gearlever-updates.py"]
         interval: 3600000
+        onGenerationChanged: root.scheduleDiscoveryNotification()
     }
 
     readonly property int archCount: Number(archUpdates.result.data.count ?? 0)
@@ -158,10 +275,12 @@ Item {
     readonly property var appImageData: appImageUpdates.result.data
 
     function refreshUpdates() {
+        root.lastRefreshAt = Date.now()
         archUpdates.refresh()
         aurUpdates.refresh()
         flatpakUpdates.refresh()
         brewUpdates.refresh()
         appImageUpdates.refresh()
+        postStatusCheck.refresh()
     }
 }

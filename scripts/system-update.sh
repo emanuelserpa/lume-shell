@@ -14,8 +14,41 @@ TOTAL=1
 
 emit_stage() {
   STEP=$((STEP + 1))
-  printf '{"type":"stage","step":%d,"total":%d,"text":"%s"}\n' "$STEP" "$TOTAL" "$1"
-  printf 'Etapa %d/%d: %s\n' "$STEP" "$TOTAL" "$1" >>"$LOG_FILE"
+  local text="$1"
+  python3 -B -c 'import json, sys; print(json.dumps({"type":"stage","step":int(sys.argv[1]),"total":int(sys.argv[2]),"text":sys.argv[3]}, ensure_ascii=False, separators=(",", ":")))' \
+    "$STEP" "$TOTAL" "$text"
+  printf 'Etapa %d/%d: %s\n' "$STEP" "$TOTAL" "$text" >>"$LOG_FILE"
+}
+
+run_arch_stage() {
+  local label="$1"
+  shift
+  emit_stage "$label"
+  set -o pipefail
+  "$@" 2>&1 \
+    | tr '\r' '\n' \
+    | while IFS= read -r line; do
+        printf '%s\n' "$line" >>"$LOG_FILE"
+        if [[ "$line" =~ ^[[:space:]]*\(([[:space:]]*[0-9]+)/([[:space:]]*[0-9]+)\)[[:space:]]+(upgrading|installing|reinstalling|downloading|removing|atualizando|instalando|reinstalando|baixando|removendo|checking|verificando)[[:space:]] ]]; then
+          local cur="${BASH_REMATCH[1]// /}"
+          local tot="${BASH_REMATCH[2]// /}"
+          local verb="${BASH_REMATCH[3]}"
+          if (( tot > 0 )); then
+            local pct=$(( cur * 100 / tot ))
+            (( pct > 100 )) && pct=100
+            printf '{"type":"progress","backend":"arch","percent":%d,"item":%d,"items":%d,"text":"%s"}\n' \
+              "$pct" "$cur" "$tot" "$verb"
+          fi
+        fi
+      done
+  local rc=${PIPESTATUS[0]}
+  set +o pipefail
+  if (( rc != 0 )); then
+    FAILED+=("$label")
+    printf '%s: falhou (código %d)\n' "$label" "$rc" >>"$LOG_FILE"
+  else
+    printf '%s: concluído\n' "$label" >>"$LOG_FILE"
+  fi
 }
 
 run_stage() {
@@ -61,7 +94,7 @@ run_repo() {
     emit_stage "Polkit não encontrado para atualizar os repositórios"
     return
   fi
-  run_stage "Repositórios oficiais" pkexec /usr/bin/pacman -Syu --noconfirm
+  run_arch_stage "Repositórios oficiais" pkexec /usr/bin/pacman -Syu --noconfirm
 }
 
 run_aur() {
@@ -70,7 +103,7 @@ run_aur() {
     emit_stage "yay não encontrado; etapa AUR ignorada"
     return
   fi
-  run_stage "Pacotes AUR" yay -Syu --aur --noconfirm \
+  run_arch_stage "Pacotes AUR" yay -Syu --aur --noconfirm \
     --answerdiff None --answeredit None --answerclean None \
     --sudo "$SCRIPT_DIR/yay-pkexec.sh"
 }
@@ -84,7 +117,7 @@ run_arch_all() {
   fi
   # A single yay transaction covers official repositories and AUR packages.
   # Running pacman -Syu first and yay -Syu afterward duplicated elevation.
-  run_stage "Repositórios e AUR" yay -Syu --noconfirm \
+  run_arch_stage "Repositórios e AUR" yay -Syu --noconfirm \
     --answerdiff None --answeredit None --answerclean None \
     --sudo "$SCRIPT_DIR/yay-pkexec.sh"
 }
@@ -168,6 +201,16 @@ else
   summary="Concluída com ${#FAILED[@]} falha(s): ${FAILED[*]}"
   ok=false
 fi
-printf '{"type":"done","ok":%s,"text":"%s"}\n' "$ok" "$summary"
+reboot_required=false
+if [[ -f "$SCRIPT_DIR/update-notify.py" ]]; then
+  if python3 -B "$SCRIPT_DIR/update-notify.py" post-status 2>/dev/null | grep -Eq '"reboot_required":[[:space:]]*true'; then
+    reboot_required=true
+  fi
+fi
+python3 -B -c 'import json, sys; print(json.dumps({"type":"done","ok":sys.argv[1]=="true","text":sys.argv[2],"reboot_required":sys.argv[3]=="true"}, ensure_ascii=False, separators=(",", ":")))' \
+  "$ok" "$summary" "$reboot_required"
 printf '%s\n' "$summary" >>"$LOG_FILE"
 python3 -B "$SCRIPT_DIR/update-log.py" record-status "$ok" "$summary" "$LOG_FILE" >/dev/null 2>&1 || true
+if [[ -f "$SCRIPT_DIR/update-notify.py" && "${LUME_SKIP_UPDATE_NOTIFY:-0}" != "1" ]]; then
+  python3 -B "$SCRIPT_DIR/update-notify.py" notify-done --ok "$ok" --text "$summary" --reboot "$reboot_required" >/dev/null 2>&1 || true
+fi
