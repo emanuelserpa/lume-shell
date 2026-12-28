@@ -1,4 +1,7 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.components
 
@@ -14,6 +17,7 @@ PopupWindow {
     property var brewData: ({})
     property var appImageData: ({})
     property bool showPackages: false
+    property bool showAllBackends: false
     property bool updateRunning: false
     property string updateMessage: ""
     property bool updateSucceeded: false
@@ -42,6 +46,80 @@ PopupWindow {
     readonly property int brewCount: Number(brewData?.count ?? 0)
     readonly property int appImageCount: Number(appImageData?.count ?? 0)
     readonly property int totalCount: repoCount + aurCount + flatpakCount + brewCount + appImageCount
+
+    function backendSubtitle(data, fallback) {
+        const status = String(data?.status ?? "")
+        if (status === "timeout") return "Consulta expirou · tente novamente"
+        if (status === "error") return "Falha ao consultar · verifique o log"
+        return fallback
+    }
+
+    readonly property var backendSpecs: [
+        {
+            id: "repo", title: "Repositórios",
+            subtitle: root.backendSubtitle(root.repoData, "Pacman oficial"),
+            icon: "package", accent: root.theme.primary, data: root.repoData, count: root.repoCount
+        },
+        {
+            id: "aur", title: "AUR",
+            subtitle: root.backendSubtitle(root.aurData, "Pacotes da comunidade"),
+            icon: "bar-code", accent: root.theme.pink, data: root.aurData, count: root.aurCount
+        },
+        {
+            id: "flatpak", title: "Flatpak",
+            subtitle: root.backendSubtitle(root.flatpakData, "Apps e runtimes"),
+            icon: "package", accent: root.theme.cyan, data: root.flatpakData, count: root.flatpakCount
+        },
+        {
+            id: "brew", title: "Homebrew",
+            subtitle: root.backendSubtitle(root.brewData, "Pacotes Brew"),
+            icon: "bar-coffee", accent: root.theme.orange, data: root.brewData, count: root.brewCount
+        },
+        {
+            id: "appimage", title: "AppImages",
+            subtitle: root.backendSubtitle(root.appImageData, "Gear Lever"),
+            icon: "bar-file", accent: root.theme.orange, data: root.appImageData, count: root.appImageCount
+        }
+    ]
+
+    function backendIsAlert(spec) {
+        const status = String(spec?.data?.status ?? "")
+        return status === "timeout" || status === "error"
+    }
+
+    readonly property bool hasUpdateError: !root.updateRunning && root.updateMessage.length > 0 && !root.updateSucceeded
+    readonly property bool hasBackendAlerts: root.activeBackendSpecs.some(spec => root.backendIsAlert(spec))
+    readonly property bool hasAnyAlertState: root.hasUpdateError || (root.totalCount === 0 && root.hasBackendAlerts)
+
+    readonly property var activeBackendSpecs: backendSpecs.filter(
+        spec => spec.count > 0 || root.backendIsAlert(spec)
+    )
+    readonly property var idleBackendNames: backendSpecs
+        .filter(spec => spec.count === 0 && !root.backendIsAlert(spec))
+        .map(spec => spec.title)
+    readonly property var visibleBackendSpecs:
+        (root.showAllBackends || root.activeBackendSpecs.length === 0)
+        ? root.backendSpecs
+        : root.activeBackendSpecs
+
+    readonly property string breakdownText: {
+        const parts = []
+        if (repoCount > 0) parts.push(repoCount + " Repo")
+        if (aurCount > 0) parts.push(aurCount + " AUR")
+        if (flatpakCount > 0) parts.push(flatpakCount + " Flatpak")
+        if (brewCount > 0) parts.push(brewCount + " Brew")
+        if (appImageCount > 0) parts.push(appImageCount + " AppImage")
+        return parts.join(" · ")
+    }
+
+    readonly property color heroAccent: {
+        if (root.updateRunning) return root.theme.updateAccent
+        if (root.hasUpdateError) return root.theme.red
+        if (root.rebootRequired) return root.theme.yellow
+        if (root.totalCount > 0) return root.theme.primary
+        if (root.hasBackendAlerts) return root.theme.yellow
+        return root.theme.green
+    }
 
     readonly property var packageRows: {
         const rows = []
@@ -73,9 +151,8 @@ PopupWindow {
     anchor.margins.top: root.theme.popupInsets.smallPlus
     // qmllint enable missing-property unqualified unresolved-type
 
-    implicitWidth: 326
-    implicitHeight: contentColumn.implicitHeight
-        + root.theme.popupInsets.standard * 2
+    implicitWidth: 348
+    implicitHeight: contentColumn.implicitHeight + root.theme.popupInsets.standard * 2
 
     color: "transparent"
     surfaceFormat.opaque: false
@@ -84,6 +161,7 @@ PopupWindow {
 
     onVisibleChanged: {
         if (visible) {
+            root.logActionError = ""
             card.forceActiveFocus()
             if (!root.updateRunning)
                 root.refreshIfStaleRequested()
@@ -116,195 +194,436 @@ PopupWindow {
 
         Column {
             id: contentColumn
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
             anchors.margins: root.theme.popupInsets.standard
-            spacing: root.theme.spacingTokens.smPlus
+            spacing: root.theme.spacingTokens.md
 
-            PopupHeader {
-                theme: root.theme
-                parentAnchored: false
-                headerHeight: 30
-                horizontalInset: 0
-                topInset: 0
-                leadingTablerIcon: "bar-refresh"
-                iconBoxSize: 28
-                iconBoxRadius: root.theme.radiusSm
-                iconBoxColor: root.theme.glassHoverSurface
-                iconPixelSize: root.theme.iconTokens.lgPlus
-                contentGap: root.theme.spacingTokens.smPlus
-                actionSpacing: 6
-                title: "Atualizações"
-                titlePixelSize: root.theme.typeTokens.titleMedium
-                titleWeight: Font.Bold
-
-                PopupIconButton {
-                    id: refreshButton
-                    width: 28
-                    height: 26
-                    radius: root.theme.radiusSm
-                    theme: root.theme
-                    tablerIcon: "bar-refresh"
-                    iconPixelSize: root.theme.iconTokens.md
-                    normalBackground: root.theme.glassCardSurface
-                    hoverBackground: root.theme.glassHoverSurface
-                    normalForeground: root.theme.primary
-                    hoverForeground: root.theme.primary
-                    enabled: !root.updateRunning
-                    onClicked: root.refreshRequested()
-                }
-            }
-
-            Text {
-                width: parent.width
-                text: root.totalCount === 0
-                      ? "Tudo atualizado"
-                      : root.totalCount + " atualizações disponíveis"
-                color: root.totalCount === 0
-                       ? root.theme.green
-                       : root.theme.offWhite
-                font.family: root.theme.fontFamily
-                font.pixelSize: root.theme.typeTokens.subtitle
-            }
-
+            // Hero summary card
             Rectangle {
                 width: parent.width
-                height: 28
-                radius: root.theme.radiusSm
-                visible: root.rebootRequired
-                color: root.theme.withAlpha(root.theme.yellow, 0.14)
+                height: heroCol.implicitHeight + 24
+                radius: root.theme.radiusLg
+                color: root.theme.adaptiveCardSurface
                 border.width: 1
-                border.color: root.theme.withAlpha(root.theme.yellow, 0.45)
+                border.color: root.theme.withAlpha(
+                    root.heroAccent,
+                    (root.totalCount > 0 || root.updateRunning || root.rebootRequired || root.hasAnyAlertState)
+                        ? 0.35 : 0.22
+                )
 
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    text: "Reinício pendente (novo kernel instalado)"
-                    color: root.theme.yellow
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: root.theme.typeTokens.meta
-                    font.weight: Font.DemiBold
-                }
-            }
+                Column {
+                    id: heroCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
+                    spacing: 10
 
-            Row {
-                width: parent.width
-                height: 22
-                spacing: root.theme.spacingTokens.xs
-                visible: root.updateMessage.length > 0
+                    RowLayout {
+                        width: parent.width
+                        spacing: 10
 
-                TablerIcon {
-                    id: updateStatusIcon
-                    width: root.updateSucceeded && !root.updateRunning
-                           ? root.theme.iconTokens.lg : root.theme.iconTokens.md
-                    height: width
-                    iconName: root.updateRunning ? "bar-refresh" : (root.updateSucceeded ? "circle-check" : "close")
-                    iconColor: root.updateRunning ? root.theme.updateAccent
-                           : (root.updateSucceeded ? root.theme.green : root.theme.red)
-                    anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: root.theme.radiusMd
+                            color: root.theme.withAlpha(root.heroAccent, 0.16)
 
-                    RotationAnimation on rotation {
-                        running: root.updateRunning
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                    }
-                }
+                            TablerIcon {
+                                anchors.centerIn: parent
+                                width: root.theme.iconTokens.lgPlus
+                                height: root.theme.iconTokens.lgPlus
+                                iconName: root.updateRunning ? "bar-refresh"
+                                          : (root.hasUpdateError ? "close"
+                                             : (root.totalCount === 0 && !root.hasBackendAlerts ? "circle-check" : "bar-refresh"))
+                                iconColor: root.heroAccent
 
-                Text {
-                    width: parent.width - root.theme.spacingTokens.xs - 20
-                    text: root.updateMessage
-                    color: root.updateRunning ? root.theme.primary
-                           : (root.updateSucceeded ? root.theme.green : root.theme.red)
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: root.theme.typeTokens.meta
-                    elide: Text.ElideRight
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-
-            Column {
-                width: parent.width
-                spacing: root.theme.spacingTokens.xs
-                visible: root.updateRunning && root.updateStageCount > 0
-
-                Text {
-                    width: parent.width
-                    text: "Etapa " + root.updateStage + " de " + root.updateStageCount
-                    color: root.theme.offWhite
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: root.theme.typeTokens.meta
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 5
-                    radius: height / 2
-                    color: root.theme.surfaceVariant
-                    clip: true
-
-                    Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1,
-                            root.updateProgress >= 0
-                                ? ((root.updateStage - 1 + root.updateProgress / 100)
-                                   / root.updateStageCount)
-                                : (root.updateStage / root.updateStageCount)))
-                        height: parent.height
-                        radius: parent.radius
-                        color: root.theme.primary
-
-                        Behavior on width {
-                            enabled: root.theme.qmlAnimationsEnabled
-                            NumberAnimation {
-                                duration: root.theme.motionMedium
-                                easing.type: root.theme.motionEasing
+                                RotationAnimation on rotation {
+                                    running: root.updateRunning && root.theme.qmlAnimationsEnabled
+                                    from: 0
+                                    to: 360
+                                    duration: 900
+                                    loops: Animation.Infinite
+                                }
                             }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.updateRunning
+                                      ? "Atualizando sistema"
+                                      : (root.hasUpdateError
+                                         ? "Falha na atualização"
+                                         : (root.totalCount === 0
+                                            ? (root.hasBackendAlerts ? "Verificação incompleta" : "Tudo atualizado")
+                                            : (root.totalCount === 1
+                                               ? "1 atualização disponível"
+                                               : root.totalCount + " atualizações")))
+                                color: root.theme.foreground
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.titleMedium
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.updateRunning
+                                      ? (root.updateMessage.length > 0 ? root.updateMessage : "Preparando atualização…")
+                                      : (root.hasUpdateError
+                                         ? root.updateMessage
+                                         : (root.breakdownText.length > 0
+                                            ? root.breakdownText
+                                            : (root.hasBackendAlerts
+                                               ? "Algumas fontes falharam ou expiraram"
+                                               : "Todos os repositórios em dia")))
+                                color: root.hasUpdateError ? root.theme.red : root.theme.textMuted
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.meta
+                                wrapMode: root.hasUpdateError ? Text.Wrap : Text.NoWrap
+                                maximumLineCount: root.hasUpdateError ? 3 : 1
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        PopupIconButton {
+                            id: refreshButton
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            Layout.alignment: Qt.AlignVCenter
+                            opacity: enabled ? 1 : 0.4
+                            radius: root.theme.radiusSm
+                            theme: root.theme
+                            tablerIcon: "bar-refresh"
+                            iconPixelSize: root.theme.iconTokens.md
+                            normalBackground: root.theme.glassCardSurface
+                            hoverBackground: root.theme.glassHoverSurface
+                            normalForeground: root.theme.primary
+                            hoverForeground: root.theme.primary
+                            enabled: !root.updateRunning
+                            onClicked: root.refreshRequested()
+                        }
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        visible: root.updateRunning && root.updateStageCount > 0
+
+                        RowLayout {
+                            width: parent.width
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Etapa " + root.updateStage + " de " + root.updateStageCount
+                                color: root.theme.offWhite
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.meta
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                visible: root.updateProgress >= 0
+                                text: root.updateProgress + "%"
+                                color: root.theme.primary
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.meta
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 6
+                            radius: height / 2
+                            color: root.theme.surfaceVariant
+                            clip: true
+
+                            Rectangle {
+                                width: parent.width * Math.max(0, Math.min(1,
+                                    root.updateProgress >= 0
+                                        ? ((root.updateStage - 1 + root.updateProgress / 100)
+                                           / root.updateStageCount)
+                                        : (root.updateStage / root.updateStageCount)))
+                                height: parent.height
+                                radius: parent.radius
+                                color: root.theme.updateAccent
+
+                                Behavior on width {
+                                    enabled: root.theme.qmlAnimationsEnabled
+                                    NumberAnimation {
+                                        duration: root.theme.motionMedium
+                                        easing.type: root.theme.motionEasing
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact success/result pill when idle and last run succeeded
+                    RowLayout {
+                        width: parent.width
+                        spacing: 6
+                        visible: !root.updateRunning && root.updateMessage.length > 0 && root.updateSucceeded
+
+                        TablerIcon {
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            iconName: "circle-check"
+                            iconColor: root.theme.green
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.updateMessage
+                            color: root.theme.green
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: root.theme.typeTokens.meta
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
                         }
                     }
                 }
             }
 
-            Row {
+            // Reboot warning banner
+            Rectangle {
                 width: parent.width
-                height: 28
-                spacing: root.theme.spacingTokens.smPlus
+                height: Math.max(32, rebootRow.implicitHeight + 12)
+                radius: root.theme.radiusMd
+                visible: root.rebootRequired
+                color: root.theme.withAlpha(root.theme.yellow, 0.14)
+                border.width: 1
+                border.color: root.theme.withAlpha(root.theme.yellow, 0.42)
+
+                RowLayout {
+                    id: rebootRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 8
+
+                    TablerIcon {
+                        Layout.preferredWidth: 15
+                        Layout.preferredHeight: 15
+                        iconName: "bar-refresh"
+                        iconColor: root.theme.yellow
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Reinício pendente (novo kernel instalado)"
+                        color: root.theme.yellow
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            // Unified backends card
+            Rectangle {
+                width: parent.width
+                height: backendCol.implicitHeight + 8
+                radius: root.theme.radiusLg
+                color: root.theme.adaptiveCardSurface
+                border.width: 1
+                border.color: root.theme.adaptiveCardBorder
+
+                Column {
+                    id: backendCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 4
+                    spacing: 2
+
+                    Repeater {
+                        model: root.visibleBackendSpecs
+
+                        delegate: UpdateBackendRow {
+                            required property var modelData
+                            width: backendCol.width
+                            theme: root.theme
+                            tablerIcon: modelData.icon
+                            title: modelData.title
+                            subtitle: modelData.subtitle
+                            accentColor: modelData.accent
+                            statusText: root.statusText(modelData.data, modelData.count)
+                            statusColor: root.statusColor(modelData.data, modelData.count, modelData.accent)
+                            statusAlert: root.backendIsAlert(modelData)
+                            hasPending: modelData.count > 0
+                            actionEnabled: !root.updateRunning
+                            onRunRequested: root.updateRequested(modelData.id)
+                        }
+                    }
+                }
+            }
+
+            // Collapsed summary line for up-to-date backends
+            Rectangle {
+                width: parent.width
+                height: 26
+                radius: root.theme.radiusSm
+                visible: root.activeBackendSpecs.length > 0 && root.idleBackendNames.length > 0
+                color: idleToggleHover.hovered ? root.theme.withAlpha(root.theme.surfaceHover, 0.45) : "transparent"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    spacing: 6
+
+                    TablerIcon {
+                        Layout.preferredWidth: 13
+                        Layout.preferredHeight: 13
+                        iconName: "circle-check"
+                        iconColor: root.theme.green
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.showAllBackends
+                              ? "Ocultar fontes em dia"
+                              : ("Em dia: " + root.idleBackendNames.join(" · "))
+                        color: root.theme.textMuted
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: root.showAllBackends ? "menos" : "ver"
+                        color: root.theme.primary
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                HoverHandler { id: idleToggleHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.showAllBackends = !root.showAllBackends }
+            }
+
+            // Primary CTA
+            Rectangle {
+                width: parent.width
+                height: 36
+                radius: root.theme.radiusMd
+                readonly property bool canUpdateAll: !root.updateRunning && root.totalCount > 0
+                opacity: canUpdateAll ? 1 : 0.45
+                color: canUpdateAll && updateAllHover.hovered
+                       ? root.theme.withAlpha(root.theme.primary, 0.30)
+                       : root.theme.withAlpha(root.theme.primary, 0.18)
+                border.width: 1
+                border.color: root.theme.withAlpha(root.theme.primary, 0.55)
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    TablerIcon {
+                        width: root.theme.iconTokens.md
+                        height: root.theme.iconTokens.md
+                        iconName: "bar-refresh"
+                        iconColor: root.theme.primary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Text {
+                        text: root.updateRunning
+                              ? "Atualizando…"
+                              : (root.totalCount > 0 ? "Atualizar tudo" : "Tudo em dia")
+                        color: root.theme.primary
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.body
+                        font.weight: Font.Bold
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                HoverHandler {
+                    id: updateAllHover
+                    cursorShape: (!root.updateRunning && root.totalCount > 0) ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+                TapHandler {
+                    enabled: !root.updateRunning && root.totalCount > 0
+                    onTapped: root.updateRequested("all")
+                }
+            }
+
+            // Compact secondary action bar (3 balanced items)
+            RowLayout {
+                width: parent.width
+                spacing: 6
 
                 Rectangle {
-                    width: (parent.width - parent.spacing) * 0.48
-                    height: parent.height
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
                     radius: root.theme.radiusSm
-                    opacity: root.updateRunning ? 0.45 : 1
+                    color: root.showPackages
+                           ? root.theme.withAlpha(root.theme.primary, 0.14)
+                           : (packagesHover.hovered ? root.theme.glassHoverSurface : root.theme.glassCardSurface)
+                    border.width: 1
+                    border.color: root.showPackages
+                                  ? root.theme.withAlpha(root.theme.primary, 0.4)
+                                  : root.theme.borderSubtle
+
+                    Text {
+                        anchors.centerIn: parent
+                        width: parent.width - 12
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: root.showPackages
+                              ? "Ocultar"
+                              : ("Pacotes (" + root.packageRows.length + ")")
+                        color: root.showPackages ? root.theme.primary : root.theme.offWhite
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.DemiBold
+                    }
+
+                    HoverHandler { id: packagesHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.showPackages = !root.showPackages }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    radius: root.theme.radiusSm
+                    opacity: root.updateRunning ? 0.4 : 1
                     color: !root.updateRunning && termUpdateHover.hovered
                            ? root.theme.glassHoverSurface
                            : root.theme.glassCardSurface
                     border.width: 1
                     border.color: root.theme.borderSubtle
 
-                    Row {
+                    Text {
                         anchors.centerIn: parent
-                        spacing: root.theme.spacingTokens.xs
-
-                        TablerIcon {
-                            width: root.theme.iconTokens.md
-                            height: root.theme.iconTokens.md
-                            iconName: "bar-terminal"
-                            iconColor: root.theme.offWhite
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        Text {
-                            text: "No terminal"
-                            color: root.theme.offWhite
-                            font.family: root.theme.fontFamily
-                            font.pixelSize: root.theme.typeTokens.meta
-                            font.weight: Font.DemiBold
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
+                        width: parent.width - 12
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: "Terminal"
+                        color: root.theme.offWhite
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.DemiBold
                     }
 
-                    HoverHandler { id: termUpdateHover }
+                    HoverHandler {
+                        id: termUpdateHover
+                        cursorShape: root.updateRunning ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    }
                     TapHandler {
                         enabled: !root.updateRunning
                         onTapped: {
@@ -316,39 +635,33 @@ PopupWindow {
 
                 Rectangle {
                     readonly property bool logEnabled: !openLogAction.busy && (root.updateRunning || root.updateMessage.length > 0)
-                    width: parent.width - ((parent.width - parent.spacing) * 0.48) - parent.spacing
-                    height: parent.height
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
                     radius: root.theme.radiusSm
+                    opacity: logEnabled ? 1 : 0.4
                     color: logEnabled && progressLogHover.hovered
                            ? root.theme.glassHoverSurface
                            : root.theme.glassCardSurface
                     border.width: 1
                     border.color: root.theme.borderSubtle
-                    opacity: logEnabled ? 1 : 0.45
 
-                    Row {
+                    Text {
                         anchors.centerIn: parent
-                        spacing: root.theme.spacingTokens.xs
-
-                        TablerIcon {
-                            width: root.theme.iconTokens.md
-                            height: root.theme.iconTokens.md
-                            iconName: "bar-file"
-                            iconColor: root.theme.primary
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        Text {
-                            text: root.updateRunning ? "Ver log" : "Abrir log"
-                            color: root.theme.primary
-                            font.family: root.theme.fontFamily
-                            font.pixelSize: root.theme.typeTokens.meta
-                            font.weight: Font.DemiBold
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
+                        width: parent.width - 12
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: root.updateRunning ? "Ver log" : "Log"
+                        color: root.theme.offWhite
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.DemiBold
                     }
 
-                    HoverHandler { id: progressLogHover }
+                    HoverHandler {
+                        id: progressLogHover
+                        cursorShape: (openLogAction.busy || !(root.updateRunning || root.updateMessage.length > 0))
+                                     ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    }
                     TapHandler {
                         enabled: !openLogAction.busy && (root.updateRunning || root.updateMessage.length > 0)
                         onTapped: openLogAction.run(["open"])
@@ -360,152 +673,22 @@ PopupWindow {
                 width: parent.width
                 visible: root.logActionError.length > 0
                 text: root.logActionError
-                color: root.theme.error
+                color: root.theme.red
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.meta
                 wrapMode: Text.Wrap
             }
 
+            // Expandable package list drawer
             Rectangle {
                 width: parent.width
-                height: 1
-                color: root.theme.outlineVariant
-            }
-
-            Column {
-                width: parent.width
-                spacing: root.theme.spacingTokens.xs
-
-                UpdateBackendRow {
-                    width: parent.width
-                    theme: root.theme
-                    tablerIcon: "package"
-                    title: "Repositórios"
-                    subtitle: "Repositórios oficiais"
-                    accentColor: root.theme.primary
-                    statusText: root.statusText(root.repoData, root.repoCount)
-                    statusColor: root.statusColor(root.repoData, root.repoCount, root.theme.primary)
-                    actionEnabled: !root.updateRunning
-                    onRunRequested: root.updateRequested("repo")
-                }
-
-                UpdateBackendRow {
-                    width: parent.width
-                    theme: root.theme
-                    tablerIcon: "bar-code"
-                    title: "AUR"
-                    subtitle: String(root.aurData?.status ?? "") === "timeout"
-                              ? "consulta expirou — pode tentar de novo"
-                              : "isolado dos repositórios"
-                    accentColor: root.theme.pink
-                    statusText: root.statusText(root.aurData, root.aurCount)
-                    statusColor: root.statusColor(root.aurData, root.aurCount, root.theme.pink)
-                    actionEnabled: !root.updateRunning
-                    onRunRequested: root.updateRequested("aur")
-                }
-
-                UpdateBackendRow {
-                    width: parent.width
-                    theme: root.theme
-                    tablerIcon: "package"
-                    title: "Flatpak"
-                    subtitle: "Aplicativos e runtimes"
-                    accentColor: root.theme.cyan
-                    statusText: root.statusText(root.flatpakData, root.flatpakCount)
-                    statusColor: root.statusColor(root.flatpakData, root.flatpakCount, root.theme.cyan)
-                    actionEnabled: !root.updateRunning
-                    onRunRequested: root.updateRequested("flatpak")
-                }
-
-                UpdateBackendRow {
-                    width: parent.width
-                    theme: root.theme
-                    tablerIcon: "bar-coffee"
-                    title: "Homebrew"
-                    subtitle: "Pacotes Homebrew"
-                    accentColor: root.theme.orange
-                    statusText: root.statusText(root.brewData, root.brewCount)
-                    statusColor: root.statusColor(root.brewData, root.brewCount, root.theme.orange)
-                    actionEnabled: !root.updateRunning
-                    onRunRequested: root.updateRequested("brew")
-                }
-
-                UpdateBackendRow {
-                    width: parent.width
-                    theme: root.theme
-                    tablerIcon: "bar-file"
-                    title: "AppImages"
-                    subtitle: "Gear Lever"
-                    accentColor: root.theme.orange
-                    statusText: root.statusText(root.appImageData, root.appImageCount)
-                    statusColor: root.statusColor(root.appImageData, root.appImageCount, root.theme.orange)
-                    actionEnabled: !root.updateRunning
-                    onRunRequested: root.updateRequested("appimage")
-                }
-            }
-
-            Row {
-                width: parent.width
-                height: 30
-                spacing: root.theme.spacingTokens.smPlus
-
-                Rectangle {
-                    width: (parent.width - 7) * 0.42
-                    height: parent.height
-                    radius: root.theme.radiusSm
-                    color: packagesHover.hovered
-                           ? root.theme.glassHoverSurface
-                           : root.theme.glassCardSurface
-                    border.width: 1
-                    border.color: packagesHover.hovered
-                                  ? root.theme.borderRegular
-                                  : root.theme.borderSubtle
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: root.showPackages ? "Ocultar pacotes" : "Ver pacotes"
-                        color: root.theme.offWhite
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: root.theme.typeTokens.body
-                        font.weight: Font.DemiBold
-                    }
-
-                    HoverHandler { id: packagesHover }
-                    TapHandler { onTapped: root.showPackages = !root.showPackages }
-                }
-
-                Rectangle {
-                    width: parent.width - ((parent.width - 7) * 0.42) - 7
-                    height: parent.height
-                    radius: root.theme.radiusSm
-                    color: updateAllHover.hovered
-                           ? root.theme.withAlpha(root.theme.primary, 0.26)
-                           : root.theme.withAlpha(root.theme.primary, 0.14)
-                    opacity: root.updateRunning ? 0.45 : 1
-                    border.width: 1
-                    border.color: root.theme.withAlpha(root.theme.primary, 0.55)
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "Atualizar tudo"
-                        color: root.theme.primary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: root.theme.typeTokens.body
-                        font.weight: Font.Bold
-                    }
-
-                    HoverHandler { id: updateAllHover }
-                    TapHandler {
-                        enabled: !root.updateRunning
-                        onTapped: root.updateRequested("all")
-                    }
-                }
-            }
-
-            Item {
-                width: parent.width
-                height: root.showPackages ? 143 : 0
+                height: root.showPackages ? (root.packageRows.length === 0 ? 72 : 168) : 0
                 visible: root.showPackages
+                radius: root.theme.radiusMd
+                color: root.theme.glassCardSurface
+                border.width: 1
+                border.color: root.theme.borderSubtle
+                clip: true
 
                 EmptyState {
                     anchors.centerIn: parent
@@ -519,41 +702,43 @@ PopupWindow {
                 ListView {
                     id: packageList
                     anchors.fill: parent
+                    anchors.margins: 8
                     visible: root.packageRows.length > 0
                     model: root.packageRows
-                    spacing: root.theme.spacingTokens.tight
+                    spacing: 4
                     clip: true
 
                     WheelKinetic { scrollTarget: packageList }
 
-                    delegate: Row {
+                    delegate: RowLayout {
+                        id: packageRow
                         required property var modelData
                         width: ListView.view.width
-                        height: 25
-                        spacing: root.theme.spacingTokens.sm
+                        height: Math.max(24, pkgBadgeText.implicitHeight + 8)
+                        spacing: 8
 
                         Rectangle {
-                            width: 4
-                            height: 4
+                            Layout.preferredWidth: pkgBadgeText.implicitWidth + 10
+                            Layout.preferredHeight: Math.max(18, pkgBadgeText.implicitHeight + 4)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: height / 2
-                            color: modelData.accent
-                            anchors.verticalCenter: parent.verticalCenter
+                            color: root.theme.withAlpha(packageRow.modelData.accent, 0.16)
+
+                            Text {
+                                id: pkgBadgeText
+                                anchors.centerIn: parent
+                                text: packageRow.modelData.backend
+                                color: packageRow.modelData.accent
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: root.theme.typeTokens.meta
+                                font.weight: Font.Bold
+                            }
                         }
 
                         Text {
-                            width: 50
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.backend
-                            color: modelData.accent
-                            font.family: root.theme.fontFamily
-                            font.pixelSize: root.theme.typeTokens.meta
-                            font.weight: Font.DemiBold
-                        }
-
-                        Text {
-                            width: parent.width - 60
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.text
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            text: packageRow.modelData.text
                             color: root.theme.offWhite
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.meta

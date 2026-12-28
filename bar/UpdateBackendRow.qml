@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.components
 
 Rectangle {
@@ -12,103 +13,133 @@ Rectangle {
     property color accentColor: theme.accent
     property string statusText: "0"
     property color statusColor: accentColor
+    property bool statusAlert: false
+    property bool hasPending: false
     property bool actionEnabled: true
 
     signal runRequested()
 
-    height: 39
-    radius: root.theme.radiusSm
-    color: rowHover.hovered ? root.theme.glassHoverSurface : "transparent"
+    implicitHeight: Math.max(46, textColumn.implicitHeight + 14)
+    height: implicitHeight
+    radius: root.theme.radiusMd
+    color: root.actionEnabled && rowHover.hovered
+           ? root.theme.withAlpha(root.theme.surfaceHover, 0.55)
+           : "transparent"
 
-    Row {
+    RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.theme.spacingTokens.xsPlus
-        anchors.rightMargin: root.theme.spacingTokens.xsPlus
-        spacing: root.theme.spacingTokens.smPlus
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        spacing: 10
 
-        Text {
-            visible: root.tablerIcon.length === 0
-            width: 20
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.icon
-            color: root.accentColor
-            font.family: root.theme.nerdFontFamily
-            font.pixelSize: root.theme.iconTokens.mdPlus
-            horizontalAlignment: Text.AlignHCenter
-        }
+        Rectangle {
+            Layout.preferredWidth: 30
+            Layout.preferredHeight: 30
+            Layout.alignment: Qt.AlignVCenter
+            radius: root.theme.radiusSm
+            color: root.theme.withAlpha(root.accentColor, root.hasPending || root.statusAlert ? 0.16 : 0.08)
 
-        Item {
-            visible: root.tablerIcon.length > 0
-            width: 20
-            height: root.theme.iconTokens.lgPlus
-            anchors.verticalCenter: parent.verticalCenter
+            Text {
+                visible: root.tablerIcon.length === 0
+                anchors.centerIn: parent
+                text: root.icon
+                color: root.accentColor
+                font.family: root.theme.nerdFontFamily
+                font.pixelSize: root.theme.iconTokens.mdPlus
+            }
 
             TablerIcon {
+                visible: root.tablerIcon.length > 0
                 anchors.centerIn: parent
-                width: root.theme.iconTokens.lgPlus
-                height: root.theme.iconTokens.lgPlus
+                width: root.theme.iconTokens.mdPlus
+                height: root.theme.iconTokens.mdPlus
                 iconName: root.tablerIcon
-                iconColor: root.accentColor
+                iconColor: root.hasPending || root.statusAlert ? root.accentColor : root.theme.textMuted
             }
         }
 
-        Column {
-            width: parent.width - 20 - statusBlock.width - runButton.width - 21
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
+        ColumnLayout {
+            id: textColumn
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 1
 
             Text {
-                width: parent.width
+                Layout.fillWidth: true
                 text: root.title
-                color: root.theme.foreground
+                color: root.hasPending || root.statusAlert
+                       ? root.theme.foreground
+                       : root.theme.offWhite
                 font.family: root.theme.fontFamily
-                font.pixelSize: root.theme.typeTokens.subtitle
+                font.pixelSize: root.theme.typeTokens.body
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
             }
 
             Text {
-                width: parent.width
+                Layout.fillWidth: true
+                visible: root.subtitle.length > 0
                 text: root.subtitle
-                color: root.theme.surfaceVariantForeground
+                color: root.theme.textMuted
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.meta
                 elide: Text.ElideRight
             }
         }
 
-        Text {
-            id: statusBlock
-            width: 48
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.statusText
-            color: root.statusColor
-            font.family: root.theme.fontFamily
-            font.pixelSize: root.theme.typeTokens.body
-            font.weight: Font.Bold
-            horizontalAlignment: Text.AlignRight
+        Rectangle {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: Math.max(30, statusLabel.implicitWidth + 14)
+            Layout.preferredHeight: Math.max(22, statusLabel.implicitHeight + 6)
+            radius: height / 2
+            color: root.hasPending || root.statusAlert
+                   ? root.theme.withAlpha(root.statusColor, 0.16)
+                   : root.theme.withAlpha(root.theme.green, 0.12)
+            border.width: 1
+            border.color: root.hasPending || root.statusAlert
+                          ? root.theme.withAlpha(root.statusColor, 0.35)
+                          : root.theme.withAlpha(root.theme.green, 0.25)
+
+            Text {
+                id: statusLabel
+                anchors.centerIn: parent
+                text: root.statusText
+                color: root.statusColor
+                font.family: root.theme.fontFamily
+                font.pixelSize: root.theme.typeTokens.meta
+                font.weight: Font.Bold
+            }
         }
 
         Rectangle {
             id: runButton
-            width: 25
-            height: 25
-            radius: root.theme.radiusButton
-            anchors.verticalCenter: parent.verticalCenter
-            color: runHover.hovered
-                   ? root.theme.glassHoverSurface
-                   : root.theme.glassCardSurface
-            opacity: root.actionEnabled ? 1 : 0.45
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 28
+            Layout.alignment: Qt.AlignVCenter
+            radius: height / 2
+            opacity: root.actionEnabled ? 1 : 0.38
+            color: root.actionEnabled && runHover.hovered
+                   ? root.theme.withAlpha(root.accentColor, 0.24)
+                   : root.theme.surfaceContainer
+            border.width: 1
+            border.color: root.actionEnabled && runHover.hovered
+                          ? root.theme.withAlpha(root.accentColor, 0.5)
+                          : root.theme.borderSubtle
 
             TablerIcon {
                 anchors.centerIn: parent
                 width: root.theme.iconTokens.smPlus
                 height: root.theme.iconTokens.smPlus
                 iconName: "bar-play"
-                iconColor: root.accentColor
+                iconColor: root.hasPending || root.statusAlert
+                           ? root.accentColor
+                           : root.theme.textMuted
             }
 
-            HoverHandler { id: runHover }
+            HoverHandler {
+                id: runHover
+                cursorShape: root.actionEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
             TapHandler {
                 enabled: root.actionEnabled
                 onTapped: root.runRequested()
