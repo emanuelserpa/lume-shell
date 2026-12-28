@@ -11,8 +11,9 @@ Item {
 
     readonly property int updateCount: UpdateState.totalUpdates
     readonly property bool updating: UpdateState.updateRunning
+    readonly property bool rebootRequired: UpdateState.rebootRequired
     readonly property bool available: UpdateAvailability.shouldShowIndicator(
-        updateCount, updating)
+        updateCount, updating) || rebootRequired
 
     function togglePopup() {
         updatePopup.visible = !updatePopup.visible
@@ -43,7 +44,10 @@ Item {
                 ? root.updateCount + (root.updateCount === 1
                 ? " atualização disponível"
                 : " atualizações disponíveis")
-                : "Atualizações"
+                + (root.rebootRequired ? " · reinício pendente" : "")
+                : root.rebootRequired
+                    ? "Reinício pendente (kernel atualizado)"
+                    : "Atualizações"
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton)
@@ -66,8 +70,11 @@ Item {
         updateStage: UpdateState.updateStage
         updateStageCount: UpdateState.updateStageCount
         updateProgress: UpdateState.updateProgress
+        rebootRequired: UpdateState.rebootRequired
 
         onRefreshRequested: UpdateState.refreshUpdates()
+        onRefreshIfStaleRequested: UpdateState.refreshIfStale()
         onUpdateRequested: function(backend) { UpdateState.startUpdate(backend) }
+        onTerminalUpdateRequested: function(backend) { UpdateState.openInTerminal(backend) }
     }
 }
