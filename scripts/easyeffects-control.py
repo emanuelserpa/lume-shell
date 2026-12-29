@@ -45,7 +45,7 @@ def run(args):
             if not exe:
                 raise RuntimeError("EasyEffects não está instalado.")
             subprocess.Popen(
-                [exe, "--service-mode"],
+                [exe, "--service-mode", "--hide-window"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
