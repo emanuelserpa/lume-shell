@@ -7,6 +7,22 @@ function visibleWindowsets(windowsets, excludeOverview) {
         const name = String(windowset?.name ?? "")
         return windowset?.shouldDisplay !== false
             && !(excludeOverview && name.toLowerCase() === "overview")
+    }).map(function(windowset, index) {
+        return { item: windowset, index: index }
+    }).sort(function(a, b) {
+        const nameA = String(a.item?.name ?? "")
+        const nameB = String(b.item?.name ?? "")
+        const numA = /^[0-9]+$/.test(nameA) ? Number(nameA) : NaN
+        const numB = /^[0-9]+$/.test(nameB) ? Number(nameB) : NaN
+        const isNumA = Number.isFinite(numA)
+        const isNumB = Number.isFinite(numB)
+        if (isNumA && isNumB)
+            return numA - numB
+        if (isNumA !== isNumB)
+            return isNumA ? -1 : 1
+        return a.index - b.index
+    }).map(function(entry) {
+        return entry.item
     })
 }
 
