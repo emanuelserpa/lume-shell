@@ -44,20 +44,22 @@ PopupWindow {
     grabFocus: true
 
     onVisibleChanged: {
-        EasyEffectsState.popupOpen = visible
+        PipeWireEqState.popupOpen = visible
         if (visible) {
             card.forceActiveFocus()
-            EasyEffectsState.refresh()
+            PipeWireEqState.refresh()
         }
     }
 
-    function cycleEffectsPreset(pipeline, direction) {
-        const presets = pipeline === "output" ? EasyEffectsState.outputPresets : EasyEffectsState.inputPresets
-        if (!presets || presets.length === 0) return
-        const current = pipeline === "output" ? EasyEffectsState.outputPreset : EasyEffectsState.inputPreset
-        let index = presets.indexOf(current)
-        index = (index + direction + presets.length) % presets.length
-        EasyEffectsState.loadPreset(pipeline, presets[index])
+    function activeHeadphonePresetLabel() {
+        if (PipeWireEqState.activeLabel.length > 0)
+            return PipeWireEqState.activeLabel
+        const presets = PipeWireEqState.presets || []
+        for (let i = 0; i < presets.length; i++) {
+            if (String(presets[i].id || "") === PipeWireEqState.lastPreset)
+                return String(presets[i].label || presets[i].id || "")
+        }
+        return presets.length > 0 ? String(presets[0].label || presets[0].id || "") : "Nenhum perfil"
     }
 
     function rawNodeLabel(node) {
@@ -67,6 +69,9 @@ PopupWindow {
 
     function nodeName(node, fallback) {
         if (!node) return fallback
+        const rawName = String(node.name || "").toLowerCase()
+        if (rawName === "effect_input.eq_thinkpad_speakers") return "Alto-falantes"
+        if (rawName.startsWith("effect_input.eq_")) return "Fones"
         const properties = node.properties || {}
         const profile = String(properties["device.profile.description"] || "")
         const hdmiMatch = profile.match(/HDMI\s*\/\s*DisplayPort\s+(\d+)/i)
@@ -385,53 +390,52 @@ PopupWindow {
         }
     }
 
-    component EffectsPresetRow: PopupListRow {
-        id: presetRow
+    component HeadphoneEqRow: PopupListRow {
+        id: eqRow
         required property var rowTheme
-        required property string pipelineName
-        required property string pipelineLabel
-        required property string leadingIcon
-        required property color iconAccent
-        required property string activePreset
-        required property string emptyPresetText
-        required property var presetList
-        signal cycleRequested(string pipeline, int direction)
+        signal cycleRequested(int direction)
 
         theme: rowTheme
         width: parent ? parent.width : 0
         rowHeight: 38
-        leadingTablerIcon: leadingIcon
-        title: activePreset || emptyPresetText
-        subtitle: pipelineLabel + " · " + presetList.length + " presets"
+        leadingTablerIcon: "bar-controls"
+        title: root.activeHeadphonePresetLabel()
+        subtitle: PipeWireEqState.eqEnabled
+            ? ("Ativo · " + PipeWireEqState.presets.length + (PipeWireEqState.presets.length === 1 ? " perfil" : " perfis"))
+            : ("Desativado · " + PipeWireEqState.presets.length + (PipeWireEqState.presets.length === 1 ? " perfil" : " perfis"))
         titleColor: rowTheme.surfaceForeground
-        leadingIconColor: iconAccent
+        subtitleColor: PipeWireEqState.eqEnabled ? rowTheme.primary : rowTheme.surfaceVariantForeground
+        leadingIconColor: PipeWireEqState.eqEnabled ? rowTheme.primary : rowTheme.surfaceVariantForeground
         idleColor: "transparent"
         idleBorderWidth: 0
         trailing: Component {
             Row {
-                spacing: presetRow.rowTheme.spacingTokens.xs
+                spacing: eqRow.rowTheme.spacingTokens.xs
                 PopupIconButton {
-                    theme: presetRow.rowTheme
+                    theme: eqRow.rowTheme
                     width: 24
                     height: 24
                     tablerIcon: "dashboard-chevron-left"
-                    iconPixelSize: presetRow.rowTheme.iconTokens.smPlus
-                    enabled: EasyEffectsState.available && !EasyEffectsState.busy && presetRow.presetList.length > 1
-                    onClicked: presetRow.cycleRequested(presetRow.pipelineName, -1)
+                    iconPixelSize: eqRow.rowTheme.iconTokens.smPlus
+                    enabled: PipeWireEqState.available && !PipeWireEqState.busy && PipeWireEqState.presets.length > 1
+                    onClicked: eqRow.cycleRequested(-1)
                 }
                 PopupIconButton {
-                    theme: presetRow.rowTheme
+                    theme: eqRow.rowTheme
                     width: 24
                     height: 24
                     tablerIcon: "dashboard-chevron-right"
-                    iconPixelSize: presetRow.rowTheme.iconTokens.smPlus
-                    enabled: EasyEffectsState.available && !EasyEffectsState.busy && presetRow.presetList.length > 1
-                    onClicked: presetRow.cycleRequested(presetRow.pipelineName, 1)
+                    iconPixelSize: eqRow.rowTheme.iconTokens.smPlus
+                    enabled: PipeWireEqState.available && !PipeWireEqState.busy && PipeWireEqState.presets.length > 1
+                    onClicked: eqRow.cycleRequested(1)
                 }
             }
         }
         interactionHandlers: TapHandler {
-            onTapped: EasyEffectsState.openWindow()
+            onTapped: {
+                if (PipeWireEqState.available && !PipeWireEqState.busy)
+                    PipeWireEqState.setEnabled(!PipeWireEqState.eqEnabled)
+            }
         }
     }
 
@@ -747,13 +751,13 @@ PopupWindow {
                 color: root.theme.borderSubtle
             }
 
-            // 4. EASYEFFECTS ----------------------------------------------
+            // 4. EQ DE FONES (PipeWire) ------------------------------------
             Column {
                 width: parent.width
                 spacing: root.theme.spacingTokens.xs
 
                 Row {
-                    visible: EasyEffectsState.available
+                    visible: PipeWireEqState.available
                     width: parent.width
                     height: 32
                     spacing: root.theme.spacingTokens.sm
@@ -761,7 +765,7 @@ PopupWindow {
                     Text {
                         width: Math.max(0, parent.width - 58)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: EasyEffectsState.bypassed ? "EasyEffects · desativado" : "EasyEffects · ativo"
+                        text: PipeWireEqState.eqEnabled ? "EQ de fones · ativo" : "EQ de fones · desativado"
                         color: root.theme.surfaceForeground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.bodyEmphasis
@@ -770,78 +774,29 @@ PopupWindow {
                     }
 
                     MaterialSwitch {
+                        id: headphoneEqSwitch
                         width: 48
                         height: 32
                         theme: root.theme
-                        accessibleLabel: "Ativar efeitos do EasyEffects"
-                        checked: EasyEffectsState.available && !EasyEffectsState.bypassed
-                        enabled: EasyEffectsState.available && !EasyEffectsState.busy
-                        onClicked: EasyEffectsState.setBypassed(!checked)
+                        accessibleLabel: "Ativar EQ de fones"
+                        checked: PipeWireEqState.available && PipeWireEqState.eqEnabled
+                        enabled: PipeWireEqState.available && !PipeWireEqState.busy
+                        onClicked: PipeWireEqState.setEnabled(headphoneEqSwitch.checked)
                     }
                 }
 
-                PopupListRow {
-                    visible: !EasyEffectsState.available
-                    theme: root.theme
-                    width: parent.width
-                    rowHeight: 38
-                    leadingTablerIcon: "bar-controls"
-                    leadingIconColor: root.theme.surfaceVariantForeground
-                    leadingIconPixelSize: root.theme.iconTokens.md
-                    title: "EasyEffects indisponível"
-                    titleColor: root.theme.surfaceVariantForeground
-                    subtitle: "Toque para abrir o aplicativo"
-                    subtitleColor: root.theme.surfaceVariantForeground
-                    idleColor: "transparent"
-                    idleBorderWidth: 0
-                    trailing: Component {
-                        TablerIcon {
-                            width: root.theme.iconTokens.md
-                            height: root.theme.iconTokens.md
-                            iconName: "dashboard-chevron-right"
-                            iconColor: root.theme.surfaceVariantForeground
-                        }
-                    }
-                    interactionHandlers: TapHandler {
-                        onTapped: EasyEffectsState.openWindow()
-                    }
-                }
-
-                EffectsPresetRow {
-                    id: outputPresetRow
-                    visible: EasyEffectsState.available
+                HeadphoneEqRow {
+                    visible: PipeWireEqState.available
                     rowTheme: root.theme
-                    pipelineName: "output"
-                    pipelineLabel: "Saída"
-                    leadingIcon: "bar-volume"
-                    iconAccent: root.theme.primary
-                    activePreset: EasyEffectsState.outputPreset
-                    emptyPresetText: "Nenhum preset"
-                    presetList: EasyEffectsState.outputPresets
-                    onCycleRequested: function(pipeline, direction) {
-                        root.cycleEffectsPreset(pipeline, direction)
-                    }
-                }
-
-                EffectsPresetRow {
-                    visible: EasyEffectsState.available
-                    rowTheme: root.theme
-                    pipelineName: "input"
-                    pipelineLabel: "Entrada"
-                    leadingIcon: "microphone"
-                    iconAccent: root.theme.pink
-                    activePreset: EasyEffectsState.inputPreset
-                    emptyPresetText: "Padrão do microfone"
-                    presetList: EasyEffectsState.inputPresets
-                    onCycleRequested: function(pipeline, direction) {
-                        root.cycleEffectsPreset(pipeline, direction)
+                    onCycleRequested: function(direction) {
+                        PipeWireEqState.cyclePreset(direction)
                     }
                 }
 
                 Text {
-                    visible: EasyEffectsState.error.length > 0 && EasyEffectsState.available
+                    visible: PipeWireEqState.error.length > 0
                     width: parent.width
-                    text: EasyEffectsState.error
+                    text: PipeWireEqState.error
                     color: root.theme.surfaceVariantForeground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.meta

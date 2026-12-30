@@ -56,6 +56,9 @@ Item {
     }
 
     function isVirtualOutput(node) {
+        const name = String(node?.name ?? "").toLowerCase()
+        if (name.startsWith("effect_input.eq_"))
+            return true
         const s = haystack(node)
         return s.includes("easy effects")
             || s.includes("easyeffects")
@@ -173,7 +176,12 @@ Item {
         mouseArea.enabled: root.interactive
         tooltipText: {
             if (!root.sink?.audio) return "Saída de áudio indisponível"
-            const name = root.sink.description || root.sink.nickname || root.sink.name || "Saída de áudio"
+            const rawName = String(root.sink.name || "").toLowerCase()
+            const name = rawName === "effect_input.eq_thinkpad_speakers"
+                ? "Alto-falantes"
+                : (rawName.startsWith("effect_input.eq_")
+                    ? "Fones"
+                    : (root.sink.description || root.sink.nickname || root.sink.name || "Saída de áudio"))
             const volume = Math.round(root.sink.audio.volume * 100)
             return root.sink.audio.muted
                 ? name + " · Mutado"
