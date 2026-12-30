@@ -3,6 +3,40 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.3.5
+
+- **Sway / SwayFX Integration:** Add the dynamic `sway` border theme adapter
+  (`~/.cache/sway/theme.conf` + `swaymsg reload`) with inactive tab contrast and
+  divider polish (#92, #96, #97), raise `PopupWindow` opacity to `0.95` under
+  Sway/SwayFX (#91), support Sway logout and Hyprland >= 0.55 Lua/UWSM exit
+  (#93), sort numeric `ext-workspace-v1` workspaces ascending (#95), and document
+  live SwayFX 0.6.1 validation (#94).
+- **Omarchy Compatibility & Theme Adapters:** Render
+  `$XDG_CONFIG_HOME/omarchy/themed/*.tpl` (`{{ key }}`, `{{ key_strip }}`,
+  `{{ mix a b pct% }}`) and run executable `theme-set.d/*` hooks with non-fatal
+  warnings (#98), ensure the Omarchy `themed` and `hooks/theme-set.d` directories
+  exist so apps like Spotifast and ZapFast auto-integrate on first launch (#99),
+  add opt-in Fluxer CSS (#82) and Mousepad (`GtkSourceView 4`) (#77) adapters,
+  and refine GTK/light-mode styling, ANSI/Kitty contrast, theme reload bouncing,
+  and GNOME 51 Adwaita icon compatibility (#71, #72, #76, #86).
+- **Audio & PipeWire Headphone EQ:** Add a native PipeWire headphone EQ preset
+  selector list in `AudioPopup`, hide virtual EQ sinks/filter streams, highlight
+  the active physical sink (#88, #89, #90), and pass `--hide-window` with
+  `--service-mode` when launching EasyEffects (#87).
+- **System Updates:** Add smart update notifications, Arch progress reporting,
+  reboot detection, and terminal fallback (#84), plus redesigned
+  `SystemUpdatePopup` and `UpdateBackendRow` UI (#85).
+- **Shell, Spotlight, Power & Lockscreen:** Add flexible nested bar islands and
+  spacing controls (#70), UI/mono font and global scale settings with two-column
+  studio panes (#76), organized Spotlight action categories and shortcut badges
+  (#75), a Distrobox/Podman/Docker container manager (#73, #74), enhanced Ultra
+  Eco savings with automatic Hyprland blur IPC (#72), and fixes for lockscreen
+  media controls (#83) and online wallpaper panel focus (#69).
+- **Refactors & Hardening:** Replace manual D-Bus and syscall FFI in Rust with
+  `zbus` and `libc` with bounded BlueZ event queues and timeouts (#67), and
+  consolidate Python wallpaper detection, command timeouts, and theme config I/O
+  (#68).
+
 ## 0.3.0
 
 - **Theme System 2.0 & Studio:** Curate the official theme catalog (`Lume Original`
