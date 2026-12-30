@@ -20,6 +20,19 @@ TestCase {
         compare(values[1].name, "3")
     }
 
+    function test_visibleWindowsetsSortsNumericWorkspaces() {
+        const values = WorkspaceModel.visibleWindowsets([
+            { name: "2", shouldDisplay: true },
+            { name: "3", shouldDisplay: true },
+            { name: "work", shouldDisplay: true },
+            { name: "4", shouldDisplay: true },
+            { name: "1", shouldDisplay: true },
+            { name: "overview", shouldDisplay: true }
+        ], true)
+
+        compare(values.map(function(v) { return v.name }), ["1", "2", "3", "4", "work"])
+    }
+
     function test_adjacentWindowsetWrapsAcrossAvailableSet() {
         const first = { name: "1" }
         const third = { name: "3" }
