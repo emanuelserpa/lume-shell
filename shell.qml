@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.bar
 import qs.osd
 import qs.launcher
+import qs.launcher.connectivity.bluetooth
 import qs.notifications
 import qs.services
 
@@ -44,6 +45,14 @@ ShellRoot {
 
     Spotlight {
         id: spotlight
+    }
+
+    BluetoothPairingWindow {
+        id: bluetoothPairingOverlay
+        // Avoid duplicating prompts when Connectivity is already showing inline.
+        // qmllint disable unqualified
+        suppressedByInlineSurface: spotlight.visible && spotlight.connectivityMode
+        // qmllint enable unqualified
     }
 
     Variants {
