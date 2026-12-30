@@ -27,6 +27,7 @@ pub enum DesktopKind {
     Hyprland,
     Labwc,
     Mango,
+    Sway,
     Other,
 }
 
@@ -39,6 +40,8 @@ pub fn detect_desktop(desktop_env: &str, labwc_pid: &str) -> DesktopKind {
         DesktopKind::Labwc
     } else if lower.contains("mango") {
         DesktopKind::Mango
+    } else if lower.contains("sway") {
+        DesktopKind::Sway
     } else if lower.contains("hyprland") {
         DesktopKind::Hyprland
     } else {
@@ -60,7 +63,11 @@ impl CompositorClient {
     fn desktop_kind() -> DesktopKind {
         let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let labwc_pid = env::var("LABWC_PID").unwrap_or_default();
-        detect_desktop(&desktop, &labwc_pid)
+        let kind = detect_desktop(&desktop, &labwc_pid);
+        if kind == DesktopKind::Other && !env::var("SWAYSOCK").unwrap_or_default().trim().is_empty() {
+            return DesktopKind::Sway;
+        }
+        kind
     }
 
     fn hypr_socket_path() -> Option<PathBuf> {
@@ -512,6 +519,31 @@ pub fn dispatch_compositor(args: &[String]) -> Result<Option<String>, String> {
             "window" => Err("labwc: direct window focus unsupported".to_string()),
             other => Err(format!("Unknown action: {other}")),
         },
+        DesktopKind::Sway => match action {
+            "workspace" => {
+                let target = args.get(1).map(String::as_str).unwrap_or("1");
+                if !target.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(format!("sway: only numeric workspaces supported (got '{target}')"));
+                }
+                Command::new("swaymsg")
+                    .args(["workspace", "number", target])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(None)
+            }
+            "dpms" => {
+                let state = args.get(1).map(String::as_str).unwrap_or("on");
+                if state != "on" && state != "off" {
+                    return Err("sway: dpms expects on or off".to_string());
+                }
+                Command::new("swaymsg")
+                    .args(["output", "*", "dpms", state])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                Ok(None)
+            }
+            other => Err(format!("Unknown action: {other}")),
+        },
         DesktopKind::Hyprland | DesktopKind::Other => {
             if CompositorClient::hypr_socket_path().is_none() {
                 return Err("No supported compositor detected or command failed.".to_string());
@@ -630,9 +662,41 @@ pub fn run_session_action(action: Option<&str>) -> Result<(), String> {
                     .map_err(|e| e.to_string())?;
                 Ok(())
             }
-            DesktopKind::Hyprland if CompositorClient::hypr_socket_path().is_some() => {
-                CompositorClient::send_hypr("dispatch exit").map_err(|e| e.to_string())?;
+            DesktopKind::Sway => {
+                Command::new("swaymsg")
+                    .arg("exit")
+                    .status()
+                    .map_err(|e| e.to_string())?;
                 Ok(())
+            }
+            DesktopKind::Hyprland => {
+                let under_uwsm = !env::var("UWSM_FINALIZE_VARNAMES")
+                    .unwrap_or_default()
+                    .trim()
+                    .is_empty()
+                    || !env::var("UWSM_WAIT_VARNAMES")
+                        .unwrap_or_default()
+                        .trim()
+                        .is_empty();
+                if under_uwsm {
+                    let status = Command::new("uwsm")
+                        .arg("stop")
+                        .status()
+                        .map_err(|e| e.to_string())?;
+                    if status.success() {
+                        return Ok(());
+                    }
+                }
+                if CompositorClient::hypr_socket_path().is_some() {
+                    if let Ok(resp) = CompositorClient::send_hypr("eval hl.dispatch(hl.dsp.exit())") {
+                        if resp.trim() == "ok" {
+                            return Ok(());
+                        }
+                    }
+                    CompositorClient::send_hypr("dispatch exit").map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
+                Err("Compositor sem ação de saída configurada.".to_string())
             }
             _ => Err("Compositor sem ação de saída configurada.".to_string()),
         },
@@ -712,6 +776,8 @@ Monitor DP-1 (ID 1):
         assert_eq!(detect_desktop("labwc:wlroots", ""), DesktopKind::Labwc);
         assert_eq!(detect_desktop("Hyprland", "4321"), DesktopKind::Labwc);
         assert_eq!(detect_desktop("mango", ""), DesktopKind::Mango);
+        assert_eq!(detect_desktop("sway", ""), DesktopKind::Sway);
+        assert_eq!(detect_desktop("swayfx", ""), DesktopKind::Sway);
     }
 
     #[test]
