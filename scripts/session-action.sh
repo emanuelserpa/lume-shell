@@ -38,6 +38,12 @@ is_mango() {
     [[ ":${CURRENT_DESKTOP}:" == *:mango:* ]]
 }
 
+is_sway() {
+    [ -n "${SWAYSOCK:-}" ] \
+        || [[ ":${CURRENT_DESKTOP}:" == *:sway:* ]] \
+        || [[ ":${CURRENT_DESKTOP}:" == *:swayfx:* ]]
+}
+
 case "$ACTION" in
     lock)
         LUME_BIN="${LUME_SHELL_BIN:-/usr/bin/lume-shell}"
@@ -69,8 +75,17 @@ case "$ACTION" in
             exec labwc --exit
         elif is_mango && has_cmd mmsg; then
             exec mmsg dispatch quit
-        elif is_hyprland && has_cmd hyprctl; then
-            exec hyprctl dispatch exit
+        elif is_sway && has_cmd swaymsg; then
+            exec swaymsg exit
+        elif is_hyprland; then
+            if { [ -n "${UWSM_FINALIZE_VARNAMES:-}" ] || [ -n "${UWSM_WAIT_VARNAMES:-}" ]; } && has_cmd uwsm; then
+                exec uwsm stop
+            elif has_cmd hyprctl; then
+                hyprctl eval 'hl.dispatch(hl.dsp.exit())' >/dev/null 2>&1 || exec hyprctl dispatch exit
+            else
+                echo "Compositor sem ação de saída configurada." >&2
+                exit 1
+            fi
         else
             echo "Compositor sem ação de saída configurada." >&2
             exit 1
