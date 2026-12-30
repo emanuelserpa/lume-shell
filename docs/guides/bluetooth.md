@@ -1,61 +1,56 @@
-# Bluetooth
+# Bluetooth & Connectivity
 
-Lume Bluetooth is the shell's native device-management window. It stays in this
-monorepo and is opened from the Bluetooth popup or Spotlight.
+Bluetooth management is integrated directly into Lume Shell using a single
+shared source of truth across the bar indicator, quick popup, and Spotlight
+**Connectivity** pane (`:conectividade`, `:connectivity`, `:bluetooth`, `:bt`).
+The standalone `lume-bluetooth` application has been retired.
 
 ## Ownership and entry points
 
-- `apps/lume-bluetooth/` is the Rust/egui window. It uses `eframe` with the
-  `glow` renderer on Wayland and X11. `--mock` runs deterministic sample data;
-  `--mock-state=disabled|no-adapter|empty|low-battery|error|pairing` selects a
-  visual fixture. Mock mode is opt-in by argument and has its own activation
-  socket, so it cannot replace or activate the real settings window.
 - `system/lume-bluetooth-core/` owns typed BlueZ state, operations, discovery
-  leases, authentication prompts and operation confirmation.
-- The window uses a private D-Bus connection and performs BlueZ work on a
-  worker thread. It does not start a daemon. The real and mock windows each
-  have a mode-specific, permission-restricted session socket. Repeated launches
-  activate only the matching mode; the popup and Spotlight launch the real
-  binary without mock arguments.
-- `lumeshell-session bluetooth-status` exposes the core's legacy popup JSON
-  view. `lumeshell-session bluetooth-action <action> [mac]` executes the
-  popup's quick actions (`power-on`, `power-off`, `connect`, `disconnect`,
-  `trust`, `remove`, `pair`) directly through `BluetoothCore` without spawning
-  `bluetoothctl`. `lumeshell-session bluetooth-discovery` owns the popup's scan
-  until that helper exits; BlueZ releases that client's discovery when its
-  connection closes. External scans are not stopped by Lume.
-- `bar/Bluetooth.qml` keeps its quick actions (`BluetoothCore` via
-  `lumeshell-session`) and opens the native window for pairing prompts,
-  trust/rename management and diagnostics.
-  `launcher/SpotlightActions.qml` registers one localized settings result.
+  leases, authentication prompts, and operation confirmation.
+- `system/lumeshell-session/src/bluetooth_service.rs` runs
+  `lumeshell-session bluetooth-service`, a line-delimited JSON worker backed by
+  a single private D-Bus connection to `BluetoothCore`. It pushes snapshots only
+  when state changes, renews discovery leases while requested, and exits with
+  the shell (`PR_SET_PDEATHSIG`).
+- `services/BluetoothState.qml` and `services/BluetoothModel.js` provide the
+  single QML source of truth (`qs.services`), device partitioning without
+  duplicates (`connected` → `paired` → `available`), battery/category helpers,
+  and discovery lease coordination (`setScanHolder`).
+- `bar/Bluetooth.qml` and `bar/BluetoothPopup.qml` provide quick power toggle,
+  connected devices (with battery), known/paired connect/disconnect actions,
+  progress/error states, and a direct entry point into **Connectivity →
+  Bluetooth** (`quickshell ipc call spotlight bluetooth`).
+- `launcher/ConnectivityPane.qml` owns deep management: adapter switching,
+  discoverable toggle, bounded scanning (preserving external scans), inline
+  pairing/authentication prompts, explicit trust toggle, inline rename, and
+  two-step confirmed device removal.
+- `lumeshell-session bluetooth-status`, `bluetooth-action`, and
+  `bluetooth-discovery` remain available for CLI compatibility and tests.
 
 ## Behavior contracts
 
-- Pairing, connection and explicit trust are separate operations. Pairing or
+- Pairing, connection, and explicit trust are separate operations. Pairing or
   connecting never trusts a device implicitly.
-- Forget requires confirmation. Agent prompts are bounded, authenticated to the
-  current `org.bluez` owner, time-limited and rejected if another interactive
-  prompt is already active.
-- `BluetoothCore::start_discovery` leases preserve externally owned discovery
-  and coordinate clients sharing a connection. Keep discovery bounded and stop
-  only sessions Lume started.
-- Use the canonical `$XDG_STATE_HOME/lume-shell/current_palette.json`; semantic
-  defaults match `Theme.qml`. Palette changes update the window without restart.
-  Light/dark baselines follow the palette luminance. Battery is shown only for
-  connected devices with a valid BlueZ Battery1 percentage; 0% is valid. Green
-  is above 35%, yellow above 15% through 35%, and red at 15% or below. Battery
-  status includes text as well as color.
-- Keep English and Brazilian Portuguese labels together in the small native
-  translation table; honor the system `LANG`.
+- Removing/forgetting a device always requires confirmation (in Spotlight
+  `Connectivity`). The quick popup never removes devices directly.
+- Agent prompts are bounded, authenticated to the current `org.bluez` owner,
+  and time-limited. All `AuthRequestKind` variants are rendered inline.
+- `BluetoothCore::start_discovery` leases preserve externally owned discovery.
+  `ConnectivityPane` releases its scan holder when closed or switched away.
+- Battery is shown only for connected devices with a valid BlueZ `Battery1`
+  percentage (`0%` is valid): green above 35%, yellow 16–35%, red at 15% or
+  below, always accompanied by text.
+- All colors use centralized `Theme` tokens; no hardcoded hex colors are used
+  in QML surfaces.
 
 ## Validation
 
-Run `./scripts/validate.sh --scope bluetooth`. It covers Bluetooth helper
-contracts, session/core Rust tests, native app tests and QML lint for the popup.
-Use explicit mock fixtures for hardware-free visual checks. Mock and real
-activation are isolated; invoking Spotlight or the popup always targets the
-real settings window. The application does not register as the global default
-BlueZ agent, so authentication requests initiated externally may depend on the
-desktop's active agent. Rfkill soft/hard block, suspend/resume, adapter
-reinsertion, external-agent coexistence, and physical-device pairing require
-hardware/session testing and are not established by mocked tests.
+Run `./scripts/validate.sh --scope bluetooth`. It covers `bluetooth_service`,
+`bluetooth_discovery`, and `lume-bluetooth-core` Rust tests,
+`test_bluetooth_action.py`, `tst_bluetooth_model.qml`,
+`tst_spotlight_ranking.qml`, and QML checks for the Bluetooth and Connectivity
+surfaces. Physical rfkill, suspend/resume, adapter reinsertion,
+external-agent coexistence, and hardware pairing still require live session
+testing.

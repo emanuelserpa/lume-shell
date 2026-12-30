@@ -31,16 +31,17 @@ TestCase {
     function testLocalizedBluetoothAliasFindsSettingsAction() {
         const ranking = rankingFactory.createObject(testCase)
         const bluetooth = {
-            id: "action:lume-bluetooth-settings",
-            kind: "app_exec",
+            id: "config_category::conectividade ",
+            kind: "config_category",
+            prefix: ":conectividade ",
             provider: "commands",
-            title: "Bluetooth Settings",
-            subtitle: "Manage Bluetooth devices and connections",
-            aliases: ["Bluetooth", "Bluetooth settings", "Bluetooth devices", "Pair device", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo"]
+            title: "Connectivity",
+            subtitle: "Bluetooth, adaptadores, pareamento e gerenciamento de dispositivos",
+            aliases: ["Bluetooth", "Bluetooth settings", "Bluetooth devices", "Pair device", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Connectivity", "Conectividade"]
         }
         const results = ranking.merge("Parear dispositivo", [], [], [bluetooth])
         compare(results.length, 1)
-        compare(results[0].id, "action:lume-bluetooth-settings")
+        compare(results[0].id, "config_category::conectividade ")
         ranking.destroy()
     }
 }

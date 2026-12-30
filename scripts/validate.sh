@@ -165,8 +165,8 @@ if [ -n "$SCOPE" ]; then
             ;;
         bluetooth)
             python_tests=(tests.test_bluetooth_action)
-            qml_tests=(tst_spotlight_ranking.qml)
-            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml)
+            qml_tests=(tst_spotlight_ranking.qml tst_bluetooth_model.qml)
+            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml services/BluetoothState.qml launcher/ConnectivityPane.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml tests/qml/tst_bluetooth_model.qml)
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
@@ -203,19 +203,6 @@ if [ -n "$SCOPE" ]; then
         record_warn "cargo not found; Rust-backed checks may be skipped"
     fi
     [ -z "$rust_out" ] || rm -f "$rust_out"
-
-    if [ "$SCOPE" = bluetooth ] && command -v cargo >/dev/null 2>&1; then
-        rust_app_out="$(mktemp)"
-        if CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --manifest-path "$REPO_ROOT/apps/lume-bluetooth/Cargo.toml" >"$rust_app_out" 2>&1; then
-            record_ok "Native Bluetooth UI tests"
-        else
-            record_fail "Native Bluetooth UI tests failed; reproduce with cargo test --locked --offline --manifest-path apps/lume-bluetooth/Cargo.toml:"
-            tail -n 40 "$rust_app_out" >&2
-            echo "Full Rust log: $rust_app_out" >&2
-            rust_app_out=""
-        fi
-        [ -z "$rust_app_out" ] || rm -f "$rust_app_out"
-    fi
 
     common_python_tests=(tests.test_contracts tests.test_bounded_command tests.test_command_utils tests.test_lume_paths)
     python_out="$(mktemp)"
@@ -747,8 +734,7 @@ if command -v cargo >/dev/null 2>&1; then
     rust_test_out="$(mktemp)"
     if cargo build --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" --bin lumeshell-session >"$rust_test_out" 2>&1 \
         && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lumeshell-session/Cargo.toml" >>"$rust_test_out" 2>&1 \
-        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_test_out" 2>&1 \
-        && CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --manifest-path "$REPO_ROOT/apps/lume-bluetooth/Cargo.toml" >>"$rust_test_out" 2>&1; then
+        && cargo test --locked --offline --manifest-path "$REPO_ROOT/system/lume-bluetooth-core/Cargo.toml" >>"$rust_test_out" 2>&1; then
         rust_passed="$(grep -Eo '[0-9]+ passed' "$rust_test_out" | awk '{s+=$1} END {print s+0}')"
         record_ok "Rust unit/integration tests (${rust_passed} passed)"
         export LUMESHELL_PREBUILT_SESSION=1

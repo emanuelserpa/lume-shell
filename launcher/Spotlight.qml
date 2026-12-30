@@ -145,6 +145,8 @@ PanelWindow {
             return displayEnergyPane.studioSection === "display" ? "Alternar aba · Tela & Conforto" : "Alternar aba · Energia"
         if (root.containersMode)
             return containersPane.primaryHint
+        if (root.connectivityMode)
+            return connectivityPane.primaryHint
         if (root.themeMode) {
             return themePane.kbZone === "studioTab" ? "Alternar aba"
                 : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
@@ -228,7 +230,8 @@ PanelWindow {
     readonly property bool themeMode: queryMode === "themes"
     readonly property bool displayEnergyMode: queryMode === "display-energy"
     readonly property bool containersMode: queryMode === "containers"
-    readonly property bool studioMode: root.themeMode || root.displayEnergyMode || root.containersMode
+    readonly property bool connectivityMode: queryMode === "connectivity"
+    readonly property bool studioMode: root.themeMode || root.displayEnergyMode || root.containersMode || root.connectivityMode
     readonly property bool emojiMode: queryMode === "emoji"
     readonly property bool killMode: queryMode === "kill"
     readonly property bool windowMode: queryMode === "windows"
@@ -270,6 +273,8 @@ PanelWindow {
         function workspaces(): void { root.openWithPrefix(":barra ") }
         function displayEnergy(): void { root.openWithPrefix(":tela ") }
         function energy(): void { root.openWithPrefix(":energia ") }
+        function connectivity(): void { root.openWithPrefix(":conectividade ") }
+        function bluetooth(): void { root.openWithPrefix(":conectividade ") }
         function emoji(): void { root.openWithPrefix(";") }
         function kill(): void { root.openWithPrefix("!") }
         function windows(): void { root.openWithPrefix("~") }
@@ -782,6 +787,9 @@ PanelWindow {
         } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.containersMode) {
             containersPane.cycleView()
             event.accepted = true
+        } else if ((event.key === Qt.Key_F6 || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && root.connectivityMode) {
+            connectivityPane.cycleSection()
+            event.accepted = true
         } else if (event.key === Qt.Key_K
                    && (event.modifiers & Qt.ControlModifier)
                    && root.resultHasActionPanel
@@ -917,6 +925,8 @@ PanelWindow {
                     themePane.wpMoveGrid(0, 1)
             } else if (root.containersMode) {
                 containersPane.moveSelection(1)
+            } else if (root.connectivityMode) {
+                connectivityPane.moveSelection(1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -957,6 +967,8 @@ PanelWindow {
                     themePane.wpMoveGrid(0, -1)
             } else if (root.containersMode) {
                 containersPane.moveSelection(-1)
+            } else if (root.connectivityMode) {
+                connectivityPane.moveSelection(-1)
             } else if (root.results.length > 0) {
                 const current = root.selectedIndex >= 0
                     ? root.selectedIndex : resultList.currentIndex
@@ -1030,6 +1042,9 @@ PanelWindow {
                 event.accepted = true
             } else if (root.containersMode) {
                 containersPane.activatePrimary()
+                event.accepted = true
+            } else if (root.connectivityMode) {
+                connectivityPane.activatePrimary()
                 event.accepted = true
             } else {
                 root.activate(root.selectedIndex)
@@ -1302,6 +1317,7 @@ PanelWindow {
                     : root.themeMode ? Math.min(Math.max(460, themePane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.displayEnergyMode ? Math.min(Math.max(320, displayEnergyPane.preferredHeight + 114), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.containersMode ? Math.min(Math.max(540, containersPane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
+                    : root.connectivityMode ? Math.min(Math.max(500, connectivityPane.preferredHeight + 104), root.height - centerAnchor.anchors.topMargin - 32)
                     : root.clipboardMode ? 500
                     : root.appBrowserMode ? root.appBrowserHeight
                     : (root.actionPanelOpen && root.resultHasActionPanel) ? 480
@@ -1393,6 +1409,7 @@ PanelWindow {
                                 if (root.themeMode) return "palette"
                                 if (root.displayEnergyMode) return "bolt"
                                 if (root.containersMode) return "package"
+                                if (root.connectivityMode) return "bluetooth"
                                 if (root.commandMode) return "bar-terminal"
                                 if (root.calcMode) return "calculator"
                                 if (root.fileMode) return "bar-file"
@@ -1487,6 +1504,9 @@ PanelWindow {
                                 } else if (root.containersMode) {
                                     containersPane.cycleView()
                                     event.accepted = true
+                                } else if (root.connectivityMode) {
+                                    connectivityPane.cycleSection()
+                                    event.accepted = true
                                 }
                             }
 
@@ -1499,6 +1519,9 @@ PanelWindow {
                                     event.accepted = true
                                 } else if (root.containersMode) {
                                     containersPane.cycleView()
+                                    event.accepted = true
+                                } else if (root.connectivityMode) {
+                                    connectivityPane.cycleSection()
                                     event.accepted = true
                                 }
                             }
@@ -2066,6 +2089,27 @@ PanelWindow {
                         }
                     }
 
+                    // RIGHT PANE: Connectivity Manager Studio
+                    ConnectivityPane {
+                        id: connectivityPane
+                        visible: root.connectivityMode
+                        anchors.left: clipboardDivider.right
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: palette.spacingTokens.hero
+                        anchors.rightMargin: palette.spacingTokens.hero
+                        anchors.topMargin: palette.spacingTokens.lg
+                        anchors.bottomMargin: palette.spacingTokens.lg
+                        themeColors: palette
+                        active: root.connectivityMode && root.visible
+                        filterText: root.query
+                        onSearchFocusRequested: {
+                            searchInput.forceActiveFocus()
+                            searchInput.cursorPosition = searchInput.text.length
+                        }
+                    }
+
                     // RIGHT PANE: Detalhes & Ações Contextuais (Raycast Detail & Actions, Ctrl+K)
                     SpotlightActionPanel {
                         id: actionPanel
@@ -2120,6 +2164,8 @@ PanelWindow {
                         }
                         if (root.containersMode)
                             return containersPane.contextSummary
+                        if (root.connectivityMode)
+                            return connectivityPane.contextSummary
                         if (root.themeMode) {
                             const name = palette.palette?.name ?? palette.currentTheme
                             return "󰔎 " + name + " · " + WallpaperState.wpItems.length + " papéis de parede"
@@ -2164,6 +2210,10 @@ PanelWindow {
                         }
                         if (root.containersMode) {
                             containersPane.activatePrimary()
+                            return
+                        }
+                        if (root.connectivityMode) {
+                            connectivityPane.activatePrimary()
                             return
                         }
                         if (root.themeMode) {

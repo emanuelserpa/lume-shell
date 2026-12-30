@@ -6,7 +6,8 @@ var actionRoutes = [
     {id: "nightlight", prefixes: [":luz", ":night", ":display"], title: "Luz Noturna", sources: ["nightlightActions"]},
     {id: "energy", prefixes: [":energia", ":power", ":bateria"], title: "Energia", sources: ["energyActions"]},
     {id: "capture", prefixes: [":captura", ":capture", ":qr"], title: "Captura e compartilhamento", sources: ["captureActions"]},
-    {id: "connections", prefixes: [":conexoes", ":conex", ":rede", ":net"], title: "Conexões", sources: ["connectionActions"]},
+    {id: "connectivity", prefixes: [":conectividade", ":connectivity", ":conexoes", ":conex", ":bluetooth", ":bt"], title: "Connectivity", sources: []},
+    {id: "connections", prefixes: [":rede", ":net"], title: "Rede & Conexões", sources: ["connectionActions"]},
     {id: "system", prefixes: [":sistema", ":system"], title: "Sistema & Sessão", sources: ["systemActionsList", "sessionActions"]},
     {id: "session", prefixes: [":sessao", ":session"], title: "Sessão", sources: ["sessionActions"]},
     {id: "containers", prefixes: [":containers", ":container", ":box", ":distrobox"], title: "Containers & Distrobox", sources: []}
@@ -50,6 +51,8 @@ function modeForQuery(query) {
             return "display-energy"
         if (routeId === "containers")
             return "containers"
+        if (routeId === "connectivity")
+            return "connectivity"
         return "actions"
     }
     return "universal"

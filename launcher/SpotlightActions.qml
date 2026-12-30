@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.services
 
 // Etapa 1 do fatiamento do Spotlight: construção das ações de `:`.
@@ -18,17 +17,6 @@ QtObject {
     readonly property color cOrange: palette.orange
     readonly property color cRed: palette.red
     readonly property color cSecondary: palette.offWhite
-    property bool bluetoothAvailable: false
-
-    readonly property Process bluetoothAvailabilityProbe: Process {
-        id: bluetoothAvailabilityProbe
-        command: ["/usr/bin/test", "-x", "/usr/bin/lume-bluetooth"]
-        onExited: function(exitCode) {
-            root.bluetoothAvailable = exitCode === 0
-        }
-    }
-
-    Component.onCompleted: bluetoothAvailabilityProbe.running = true
 
     function configCategories() {
         const themeName = ThemeState.currentPalette?.name ?? ThemeState.currentTheme
@@ -85,13 +73,13 @@ QtObject {
             },
             {
                 kind: "config_category",
-                prefix: ":conexoes ",
+                prefix: ":conectividade ",
                 section: "Utilitários",
-                title: "Conexões e Áudio",
-                subtitle: "Bluetooth e mixer de áudio",
-                aliases: ["conexoes", "bluetooth", "audio", "som", "mixer"],
-                icon: "󰤨",
-                tablerIcon: "bar-wifi",
+                title: "Connectivity",
+                subtitle: "Bluetooth, adaptadores, pareamento e gerenciamento de dispositivos",
+                aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "parear", "dispositivos bluetooth"],
+                icon: "󰂯",
+                tablerIcon: "bluetooth",
                 color: root.cCyan
             },
             {
@@ -248,20 +236,17 @@ QtObject {
     function connectionActions() {
         const locale = Qt.locale().name.toLowerCase().replace("-", "_")
         const ptBr = locale.startsWith("pt_br")
-        const actions = []
-        if (root.bluetoothAvailable) {
-            actions.push({
-                kind: "app_exec",
-                command: ["lume-bluetooth"],
-                title: ptBr ? "Configurações Bluetooth" : "Bluetooth Settings",
-                subtitle: ptBr ? "Gerenciar dispositivos e conexões Bluetooth" : "Manage Bluetooth devices and connections",
-                aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device"],
+        return [
+            {
+                kind: "config_category",
+                prefix: ":conectividade ",
+                title: ptBr ? "Connectivity — Bluetooth" : "Connectivity — Bluetooth",
+                subtitle: ptBr ? "Gerenciar adaptadores, pareamento e dispositivos Bluetooth" : "Manage Bluetooth adapters, pairing and devices",
+                aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device", "Connectivity", "Conectividade"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan
-            })
-        }
-        actions.push(
+            },
             {
                 kind: "app_exec",
                 command: ["pwvucontrol"],
@@ -271,8 +256,7 @@ QtObject {
                 tablerIcon: "bar-volume",
                 color: root.cCyan
             }
-        )
-        return actions
+        ]
     }
 
     function systemActionsList() {

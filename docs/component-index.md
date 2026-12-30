@@ -46,29 +46,24 @@ PopupCard {
 
 ## Command and state interfaces
 
-### Bluetooth core and native window
+### Bluetooth core and shell service
 
 - Rust API: `lume_bluetooth_core::{BluetoothCore, ZbusTransport,
-  CoreSnapshot}`. Keep BlueZ work off the UI thread; pass typed commands and
-  snapshots across the worker channel. A snapshot can be adapted to the
-  existing popup contract with `snapshot.to_legacy_popup_value()`.
+  CoreSnapshot}`. Keep BlueZ work off the UI thread; `lumeshell-session
+  bluetooth-service` hosts `BluetoothCore` over one private D-Bus connection and
+  streams newline-delimited JSON snapshots/errors to `services/BluetoothState.qml`.
 - Minimal backend setup: `let mut core = BluetoothCore::new(
   ZbusTransport::connect()?, AgentConfig::default());` then
   `core.register_client("client-id")` and `core.init(now_ms)`.
 - Discovery: `core.start_discovery(client_id, adapter_path, now_ms,
-  Some(30_000))`; renew the lease while the UI is active and call
-  `core.stop_discovery(client_id, now_ms)` when it closes. It will not stop an
-  external session it did not start.
-- The `apps/lume-bluetooth` window consumes `current_palette.json`; use
-  `lume-bluetooth --mock` for hardware-free UI checks, or
-  `lume-bluetooth --mock-state=low-battery` for a deterministic low-battery
-  fixture. Mock mode requires an explicit argument and uses a separate
-  `lume-bluetooth-mock.sock`; the real popup/Spotlight launch uses
-  `lume-bluetooth.sock`. Repeated activation only focuses a window of the same
-  mode.
-- `lumeshell-session bluetooth-discovery` is the popup's long-running discovery
-  owner. Let the Quickshell `Process` lifetime own it; do not add a direct
-  `bluetoothctl scan off` that could stop another client.
+  Some(30_000))`; `BluetoothState.setScanHolder(holderId, active)` coordinates
+  the discovery lease and stops only sessions Lume started.
+- UI surfaces: `bar/Bluetooth.qml` + `bar/BluetoothPopup.qml` handle quick
+  power/connect/disconnect actions; `launcher/ConnectivityPane.qml` handles
+  adapters, discoverable, scanning, pairing prompts, trust, rename, and
+  confirmed removal.
+- CLI compatibility: `lumeshell-session bluetooth-status`, `bluetooth-action`,
+  and `bluetooth-discovery` remain available for scripts and validation.
 
 | API | Use it for | Contract |
 | --- | --- | --- |

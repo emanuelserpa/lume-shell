@@ -1,5 +1,6 @@
 mod bounded;
 mod bluetooth_discovery;
+mod bluetooth_service;
 mod clipboard_daemon;
 mod clipboard_store;
 mod compositor;
@@ -46,6 +47,7 @@ USAGE:
   lumeshell-session bluetooth-status              Print BlueZ adapter and devices JSON via D-Bus
   lumeshell-session bluetooth-action <act> [mac]  Execute quick Bluetooth action JSON via D-Bus
   lumeshell-session bluetooth-discovery           Own popup discovery until this process exits
+  lumeshell-session bluetooth-service             Run line-delimited JSON BluetoothCore worker
   lumeshell-session brightness-status             Print active backlight brightness JSON
   lumeshell-session brightness-action <args...>   Set/dim/restore backlight brightness JSON
   lumeshell-session battery-health                Print battery health JSON from sysfs
@@ -209,6 +211,12 @@ fn main() -> ExitCode {
         "bluetooth-discovery" => {
             if let Err(err) = bluetooth_discovery::run() {
                 eprintln!("Bluetooth discovery stopped: {err}");
+                return ExitCode::from(1);
+            }
+        }
+        "bluetooth-service" => {
+            if let Err(err) = bluetooth_service::run() {
+                eprintln!("Bluetooth service failed: {err}");
                 return ExitCode::from(1);
             }
         }

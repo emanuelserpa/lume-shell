@@ -8,6 +8,7 @@ AppsProvider 1.0 AppsProvider.qml
 ClipboardPreview 1.0 ClipboardPreview.qml
 CommandsProvider 1.0 CommandsProvider.qml
 ContainersPane 1.0 ContainersPane.qml
+ConnectivityPane 1.0 ConnectivityPane.qml
 DisplayEnergyPane 1.0 DisplayEnergyPane.qml
 DownloadPanel 1.0 DownloadPanel.qml
 LauncherItemDelegate 1.0 LauncherItemDelegate.qml

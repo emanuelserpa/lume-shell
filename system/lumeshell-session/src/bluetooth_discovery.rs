@@ -140,7 +140,7 @@ fn map_bt_error(action: &str, code: ErrorCode, detail: &str) -> &'static str {
     }
 }
 
-fn map_core_error(action: &str, err: &CoreError) -> &'static str {
+pub(crate) fn map_core_error(action: &str, err: &CoreError) -> &'static str {
     map_bt_error(action, err.code, &err.detail)
 }
 
