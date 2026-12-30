@@ -51,17 +51,6 @@ PopupWindow {
         }
     }
 
-    function activeHeadphonePresetLabel() {
-        if (PipeWireEqState.activeLabel.length > 0)
-            return PipeWireEqState.activeLabel
-        const presets = PipeWireEqState.presets || []
-        for (let i = 0; i < presets.length; i++) {
-            if (String(presets[i].id || "") === PipeWireEqState.lastPreset)
-                return String(presets[i].label || presets[i].id || "")
-        }
-        return presets.length > 0 ? String(presets[0].label || presets[0].id || "") : "Nenhum perfil"
-    }
-
     function rawNodeLabel(node) {
         if (!node) return ""
         return String(node.description || node.nickname || node.name || "").trim()
@@ -390,51 +379,79 @@ PopupWindow {
         }
     }
 
-    component HeadphoneEqRow: PopupListRow {
-        id: eqRow
-        required property var rowTheme
-        signal cycleRequested(int direction)
+    component HeadphoneEqSelector: Column {
+        id: eqSelector
+        required property var selectorTheme
+        required property color activeAccent
 
-        theme: rowTheme
-        width: parent ? parent.width : 0
-        rowHeight: 38
-        leadingTablerIcon: "bar-controls"
-        title: root.activeHeadphonePresetLabel()
-        subtitle: PipeWireEqState.eqEnabled
-            ? ("Ativo · " + PipeWireEqState.presets.length + (PipeWireEqState.presets.length === 1 ? " perfil" : " perfis"))
-            : ("Desativado · " + PipeWireEqState.presets.length + (PipeWireEqState.presets.length === 1 ? " perfil" : " perfis"))
-        titleColor: rowTheme.surfaceForeground
-        subtitleColor: PipeWireEqState.eqEnabled ? rowTheme.primary : rowTheme.surfaceVariantForeground
-        leadingIconColor: PipeWireEqState.eqEnabled ? rowTheme.primary : rowTheme.surfaceVariantForeground
-        idleColor: "transparent"
-        idleBorderWidth: 0
-        trailing: Component {
-            Row {
-                spacing: eqRow.rowTheme.spacingTokens.xs
-                PopupIconButton {
-                    theme: eqRow.rowTheme
-                    width: 24
-                    height: 24
-                    tablerIcon: "dashboard-chevron-left"
-                    iconPixelSize: eqRow.rowTheme.iconTokens.smPlus
-                    enabled: PipeWireEqState.available && !PipeWireEqState.busy && PipeWireEqState.presets.length > 1
-                    onClicked: eqRow.cycleRequested(-1)
-                }
-                PopupIconButton {
-                    theme: eqRow.rowTheme
-                    width: 24
-                    height: 24
-                    tablerIcon: "dashboard-chevron-right"
-                    iconPixelSize: eqRow.rowTheme.iconTokens.smPlus
-                    enabled: PipeWireEqState.available && !PipeWireEqState.busy && PipeWireEqState.presets.length > 1
-                    onClicked: eqRow.cycleRequested(1)
-                }
+        readonly property var options: {
+            const list = [{ id: "", label: "Desligado", off: true }]
+            const presets = PipeWireEqState.presets || []
+            for (let i = 0; i < presets.length; i++) {
+                const p = presets[i]
+                if (p && p.id) list.push({ id: String(p.id), label: String(p.label || p.id), off: false })
             }
+            return list
         }
-        interactionHandlers: TapHandler {
-            onTapped: {
-                if (PipeWireEqState.available && !PipeWireEqState.busy)
-                    PipeWireEqState.setEnabled(!PipeWireEqState.eqEnabled)
+
+        width: parent ? parent.width : 0
+        spacing: selectorTheme.spacingTokens.xs
+        visible: PipeWireEqState.available
+
+        Text {
+            text: "EQ DE FONES · " + (PipeWireEqState.presets ? PipeWireEqState.presets.length : 0)
+            color: eqSelector.selectorTheme.surfaceVariantForeground
+            font.family: eqSelector.selectorTheme.fontFamily
+            font.pixelSize: eqSelector.selectorTheme.typeTokens.meta
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.5
+        }
+
+        Column {
+            width: parent.width
+            spacing: eqSelector.selectorTheme.spacingTokens.tight
+
+            Repeater {
+                model: eqSelector.options
+
+                delegate: PopupListRow {
+                    id: eqDelegate
+                    required property var modelData
+
+                    readonly property bool isOff: Boolean(modelData.off)
+                    readonly property bool isSelected: isOff
+                        ? !PipeWireEqState.eqEnabled
+                        : (PipeWireEqState.eqEnabled && PipeWireEqState.active === String(modelData.id || ""))
+
+                    theme: eqSelector.selectorTheme
+                    rowHeight: 38
+                    cornerRadius: eqSelector.selectorTheme.radiusMd
+                    active: isSelected
+                    idleColor: "transparent"
+                    idleBorderWidth: 0
+                    activeBorderWidth: 1
+                    activeBorderColor: eqSelector.selectorTheme.withAlpha(eqSelector.activeAccent, 0.38)
+                    leadingTablerIcon: isSelected ? "dashboard-check" : "bar-controls"
+                    leadingIconColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceForeground
+                    leadingIconPixelSize: eqSelector.selectorTheme.iconTokens.md
+                    title: String(modelData.label || "")
+                    titleColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceForeground
+                    subtitle: isOff
+                        ? (isSelected ? "Em uso · sem EQ" : "Sem EQ")
+                        : (isSelected ? "Em uso" : "")
+                    subtitleColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceVariantForeground
+
+                    interactionHandlers: TapHandler {
+                        onTapped: {
+                            if (PipeWireEqState.busy || !PipeWireEqState.available) return
+                            if (eqDelegate.isOff) {
+                                if (PipeWireEqState.eqEnabled) PipeWireEqState.setEnabled(false)
+                            } else {
+                                PipeWireEqState.selectPreset(eqDelegate.modelData.id)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -756,41 +773,9 @@ PopupWindow {
                 width: parent.width
                 spacing: root.theme.spacingTokens.xs
 
-                Row {
-                    visible: PipeWireEqState.available
-                    width: parent.width
-                    height: 32
-                    spacing: root.theme.spacingTokens.sm
-
-                    Text {
-                        width: Math.max(0, parent.width - 58)
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: PipeWireEqState.eqEnabled ? "EQ de fones · ativo" : "EQ de fones · desativado"
-                        color: root.theme.surfaceForeground
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: root.theme.typeTokens.bodyEmphasis
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-
-                    MaterialSwitch {
-                        id: headphoneEqSwitch
-                        width: 48
-                        height: 32
-                        theme: root.theme
-                        accessibleLabel: "Ativar EQ de fones"
-                        checked: PipeWireEqState.available && PipeWireEqState.eqEnabled
-                        enabled: PipeWireEqState.available && !PipeWireEqState.busy
-                        onClicked: PipeWireEqState.setEnabled(headphoneEqSwitch.checked)
-                    }
-                }
-
-                HeadphoneEqRow {
-                    visible: PipeWireEqState.available
-                    rowTheme: root.theme
-                    onCycleRequested: function(direction) {
-                        PipeWireEqState.cyclePreset(direction)
-                    }
+                HeadphoneEqSelector {
+                    selectorTheme: root.theme
+                    activeAccent: root.theme.primary
                 }
 
                 Text {
