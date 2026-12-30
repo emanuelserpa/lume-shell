@@ -343,6 +343,23 @@ class TestThemeManager(unittest.TestCase):
         # Sem paleta não escreve nem registra ok.
         self.assertFalse(tm.sync_labwc_theme(palette=None, config_home=cfg_home))
 
+    def test_sync_sway_theme(self):
+        sample = tm.THEMES["catppuccin-mocha"]
+        cache_dir = Path(os.environ["XDG_CACHE_HOME"]) / "sway"
+        with patch.object(tm, "is_sway_session", return_value=True), \
+             patch.object(tm, "reload_sway", return_value=True) as mock_reload:
+            ok = tm.sync_sway_theme(palette=sample, cache_dir=cache_dir)
+        self.assertTrue(ok)
+        mock_reload.assert_called_once()
+        target = cache_dir / "theme.conf"
+        content = target.read_text(encoding="utf-8")
+        self.assertIn("client.focused", content)
+        self.assertIn("#89b4fa", content)
+        self.assertIn("client.unfocused", content)
+        self.assertIn("client.urgent", content)
+        self.assertTrue(tm.adapter_in_sync("sway", "catppuccin-mocha", sample))
+        self.assertFalse(tm.sync_sway_theme(palette=None, cache_dir=cache_dir))
+
     def test_labwc_write_failure_preserves_previous_file_and_retry_recovers(self):
         sample = tm.THEMES["catppuccin-mocha"]
         cfg_home = Path(os.environ["XDG_CONFIG_HOME"])
