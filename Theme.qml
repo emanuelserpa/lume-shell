@@ -31,6 +31,12 @@ QtObject {
         const desktop = (Quickshell.env("XDG_CURRENT_DESKTOP") ?? "").toLowerCase()
         return desktop.split(":").some(name => name === "mango" || name === "mangowc")
     }
+    readonly property bool swaySession: {
+        if ((Quickshell.env("SWAYSOCK") ?? "") !== "")
+            return true
+        const desktop = (Quickshell.env("XDG_CURRENT_DESKTOP") ?? "").toLowerCase()
+        return desktop.split(":").some(name => name === "sway" || name === "swayfx")
+    }
     readonly property real backgroundAlpha: {
         const base = root.requestedGlassAlpha
         // Keep all shell surfaces within readable bounds on blur compositors,
@@ -39,13 +45,14 @@ QtObject {
     }
     readonly property color backgroundOpaque: palette.backgroundOpaque ?? (isLight ? "#eff1f5" : "#1e1e2e")
     readonly property color background: Qt.rgba(backgroundOpaque.r, backgroundOpaque.g, backgroundOpaque.b, backgroundAlpha)
-    // Mango does not blur xdg-popup surfaces yet. Keep only PopupWindow cards
-    // nearly opaque there; layer surfaces retain the normal translucent token.
+    // Mango and Sway/SwayFX do not blur xdg-popup surfaces. Keep PopupWindow
+    // cards nearly opaque there while layer surfaces retain the normal token.
     readonly property color popupBackground: Qt.rgba(
         backgroundOpaque.r,
         backgroundOpaque.g,
         backgroundOpaque.b,
-        mangoSession ? Math.max(backgroundAlpha, 0.92) : backgroundAlpha
+        swaySession ? Math.max(backgroundAlpha, 0.95)
+            : (mangoSession ? Math.max(backgroundAlpha, 0.92) : backgroundAlpha)
     )
     readonly property color notificationBackground: background
     readonly property color surface: palette.surface ?? (isLight ? "#e6e9ef" : "#313244")
