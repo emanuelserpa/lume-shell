@@ -4073,6 +4073,10 @@ def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
         _commit_owned_text_file("omarchy", target, content, orig1)
         _commit_owned_text_file("omarchy", qtengine_target, qtengine_content, orig2)
         cfg_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        omarchy_cfg = cfg_home / "omarchy"
+        if colors_path is None and not omarchy_cfg.is_symlink():
+            (omarchy_cfg / "themed").mkdir(parents=True, exist_ok=True)
+            (omarchy_cfg / "hooks" / "theme-set.d").mkdir(parents=True, exist_ok=True)
         rendered, tpl_warnings = _render_omarchy_templates(content, target.parent, cfg_home)
         hooks_run, hook_warnings = _run_omarchy_hooks(cfg_home, target.parent, tid)
         warnings = [*tpl_warnings, *hook_warnings]
