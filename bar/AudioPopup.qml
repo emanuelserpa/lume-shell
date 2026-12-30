@@ -76,10 +76,29 @@ PopupWindow {
     }
 
     function nodeDetail(node, primaryTitle) {
+        const rawName = String(node?.name || "").toLowerCase()
+        if (rawName === "effect_input.eq_thinkpad_speakers") return "Áudio interno Speaker"
+        if (rawName.startsWith("effect_input.eq_")) return "Áudio interno Headphones"
         const raw = rawNodeLabel(node)
         if (!raw || raw.toLowerCase() === String(primaryTitle || "").trim().toLowerCase())
             return ""
         return raw
+    }
+
+    function effectiveActiveOutput(activeSink, outputsList) {
+        if (!activeSink) return null
+        const list = outputsList || []
+        if (list.includes(activeSink)) return activeSink
+        const rawName = String(activeSink.name || "").toLowerCase()
+        const targetToken = rawName === "effect_input.eq_thinkpad_speakers"
+            ? "hifi__speaker__sink"
+            : (rawName.startsWith("effect_input.eq_") ? "hifi__headphones__sink" : "")
+        if (!targetToken) return activeSink
+        for (let i = 0; i < list.length; i++) {
+            const candidate = String(list[i]?.name || "").toLowerCase()
+            if (candidate.includes(targetToken)) return list[i]
+        }
+        return activeSink
     }
 
     function streamName(node) {
@@ -432,10 +451,14 @@ PopupWindow {
                     activeBorderWidth: 1
                     activeBorderColor: eqSelector.selectorTheme.withAlpha(eqSelector.activeAccent, 0.38)
                     leadingTablerIcon: isSelected ? "dashboard-check" : "bar-controls"
-                    leadingIconColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceForeground
+                    leadingIconColor: isSelected
+                        ? eqSelector.activeAccent
+                        : (isOff ? eqSelector.selectorTheme.surfaceVariantForeground : eqSelector.selectorTheme.surfaceForeground)
                     leadingIconPixelSize: eqSelector.selectorTheme.iconTokens.md
                     title: String(modelData.label || "")
-                    titleColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceForeground
+                    titleColor: isSelected
+                        ? eqSelector.activeAccent
+                        : (isOff ? eqSelector.selectorTheme.surfaceVariantForeground : eqSelector.selectorTheme.surfaceForeground)
                     subtitle: isOff
                         ? (isSelected ? "Em uso · sem EQ" : "Sem EQ")
                         : (isSelected ? "Em uso" : "")
@@ -547,7 +570,7 @@ PopupWindow {
                 selectorTheme: root.theme
                 sectionTitle: "SAÍDAS"
                 devices: root.outputs
-                activeDevice: root.sink
+                activeDevice: root.effectiveActiveOutput(root.sink, root.outputs)
                 defaultTitle: "Saída"
                 itemIcon: "bar-volume"
                 activeAccent: root.theme.primary
@@ -763,6 +786,13 @@ PopupWindow {
             }
 
             Rectangle {
+                width: parent.width
+                height: 1
+                color: root.theme.borderSubtle
+            }
+
+            Rectangle {
+                visible: PipeWireEqState.available
                 width: parent.width
                 height: 1
                 color: root.theme.borderSubtle
