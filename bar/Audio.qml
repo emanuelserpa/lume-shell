@@ -57,7 +57,7 @@ Item {
 
     function isVirtualOutput(node) {
         const name = String(node?.name ?? "").toLowerCase()
-        if (name.startsWith("effect_input.eq_"))
+        if (name.startsWith("effect_input.eq_") || name.includes("spotifast.soloist"))
             return true
         const s = haystack(node)
         return s.includes("easy effects")
@@ -121,16 +121,35 @@ Item {
             if (!node.isSink && !mediaClass.includes("Output") && !mediaClass.includes("Stream/Output/Audio"))
                 continue
             const name = String(node.name || "")
-            if (name.includes("quickshell") || name.includes("lume-shell") || name.includes("speaker_tuning"))
+            const lowerName = name.toLowerCase()
+            if (lowerName.includes("quickshell") || lowerName.includes("lume-shell")
+                    || lowerName.includes("speaker_tuning")
+                    || lowerName.startsWith("effect_output.eq_"))
                 continue
             result.push(node)
         }
         return result
     }
 
+    function effectiveActiveNode(activeNode, nodes) {
+        if (!activeNode) return null
+        if (nodes.includes(activeNode)) return activeNode
+        const rawName = String(activeNode.name || "").toLowerCase()
+        const targetToken = rawName === "effect_input.eq_thinkpad_speakers"
+            ? "hifi__speaker__sink"
+            : (rawName.startsWith("effect_input.eq_") ? "hifi__headphones__sink" : "")
+        if (!targetToken) return activeNode
+        for (let i = 0; i < nodes.length; i++) {
+            const candidate = String(nodes[i]?.name || "").toLowerCase()
+            if (candidate.includes(targetToken)) return nodes[i]
+        }
+        return activeNode
+    }
+
     function refreshModels() {
         const nodes = root.nodeValues || []
-        root.outputs = activeFirst(availableOutputs(nodes), root.sink)
+        const outs = availableOutputs(nodes)
+        root.outputs = activeFirst(outs, effectiveActiveNode(root.sink, outs))
         root.inputs = activeFirst(availableInputs(nodes), root.source)
         root.streams = availableStreams(nodes)
     }
