@@ -3,6 +3,25 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.3.6
+
+- **Connectivity Architecture Consolidation (#100):** Retire the standalone
+  `lume-bluetooth` desktop application (-4,485 net lines) and consolidate
+  Bluetooth management into native Lume Shell surfaces sharing one source of
+  truth:
+  - Add `lumeshell-session bluetooth-service`, a newline-delimited JSON worker
+    backed by `lume-bluetooth-core` over one private D-Bus connection with push
+    snapshots, bounded discovery leases, and `PR_SET_PDEATHSIG` lifecycle.
+  - Add `services/BluetoothState.qml` and pure `services/BluetoothModel.js`
+    with duplicate-free device partitioning, battery thresholds (including
+    `0%`), and shared scan lease coordination.
+  - Streamline `bar/Bluetooth.qml` and `bar/BluetoothPopup.qml` to eliminate
+    polling and unconfirmed device removal, linking directly to Spotlight.
+  - Add `launcher/ConnectivityPane.qml` (`:conectividade`, `:connectivity`,
+    `:bluetooth`, `:bt`) with adapter switching, discoverable toggle, scan lease
+    control, inline auth prompts for all `AuthRequestKind` variants, explicit
+    trust toggle, inline rename, and two-step confirmed device removal.
+
 ## 0.3.5
 
 - **Sway / SwayFX Integration:** Add the dynamic `sway` border theme adapter
