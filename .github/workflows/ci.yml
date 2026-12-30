@@ -23,7 +23,6 @@ jobs:
           pacman -Syu --needed --noconfirm \
             git python python-pillow sqlite qt6-declarative rust dbus
           cargo fetch --locked --manifest-path system/lumeshell-session/Cargo.toml
-          cargo fetch --locked --manifest-path apps/lume-bluetooth/Cargo.toml
 
       - name: Run offline validation suite
         env:

@@ -22,6 +22,7 @@ singleton DownloadState 1.0 DownloadState.qml
 ClipboardService 1.0 ClipboardService.qml
 singleton EasyEffectsState 1.0 EasyEffectsState.qml
 singleton PipeWireEqState 1.0 PipeWireEqState.qml
+singleton BluetoothState 1.0 BluetoothState.qml
 singleton ScreenRecordingState 1.0 ScreenRecordingState.qml
 singleton WeatherState 1.0 WeatherState.qml
 singleton ShellPaths 1.0 ShellPaths.qml

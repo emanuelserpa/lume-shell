@@ -122,7 +122,7 @@ class TestActionCatalog(unittest.TestCase):
         prefixes = re.findall(r'prefix:\s*"([^"]+)"', block.group(1))
         self.assertEqual(
             prefixes,
-            [":tema ", ":tela ", ":containers ", ":captura ", ":conexoes ", ":sistema "],
+            [":tema ", ":tela ", ":containers ", ":captura ", ":conectividade ", ":sistema "],
         )
         self.assertIn("withSection(", text)
 

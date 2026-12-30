@@ -25,4 +25,3 @@ workspaces.json
 /packaging/arch/pkg/
 /system/lume-bluetooth-core/target/
 /system/lumeshell-session/target/
-/apps/lume-bluetooth/target/
