@@ -2490,6 +2490,7 @@ def sync_sway_theme(palette: dict | None = None, cache_dir: Path | None = None) 
         on_accent = colors.get("onPrimary") or _readable_contrast_on(accent)
         on_red = _readable_contrast_on(red)
         inactive_bg = surface_hover
+        inactive_border = colors.get("outlineVariant") or colors.get("borderSubtle") or bg
         inactive_text = foreground if foreground else grey
 
         theme_content = (
@@ -2498,8 +2499,8 @@ def sync_sway_theme(palette: dict | None = None, cache_dir: Path | None = None) 
             "# ~/.config/sway/config (ex.: `include ~/.cache/sway/theme*.conf`).\n"
             "# class                 border      background  text          indicator   child_border\n"
             f"client.focused          {accent} {accent} {on_accent} {accent} {accent}\n"
-            f"client.focused_inactive {inactive_bg} {inactive_bg} {inactive_text} {inactive_bg} {inactive_bg}\n"
-            f"client.unfocused        {inactive_bg} {inactive_bg} {inactive_text} {inactive_bg} {inactive_bg}\n"
+            f"client.focused_inactive {inactive_border} {inactive_bg} {inactive_text} {inactive_border} {inactive_border}\n"
+            f"client.unfocused        {inactive_border} {inactive_bg} {inactive_text} {inactive_border} {inactive_border}\n"
             f"client.urgent           {red} {red} {on_red} {red} {red}\n"
         )
 
