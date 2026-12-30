@@ -91,12 +91,34 @@ for locking.
 
 | Capability | Hyprland | Sway | niri | Mango | labwc | dwl upstream |
 | --- | --- | --- | --- | --- | --- | --- |
-| Layer surfaces, popups, notifications | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell |
-| Workspace list and activation | Native model; protocol where available | `ext-workspace-v1` (1.12+) | `ext-workspace-v1` (25.08+) | `ext-workspace-v1` | `ext-workspace-v1` | Native build-specific integration required |
+| Layer surfaces, popups, notifications | Wayland / Quickshell | Wayland / Quickshell (SwayFX popup opacity floor `0.95`) | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell | Wayland / Quickshell |
+| Workspace list and activation | Native model; protocol where available | `ext-workspace-v1` (1.12+, validated on SwayFX 0.6.1) | `ext-workspace-v1` (25.08+) | `ext-workspace-v1` | `ext-workspace-v1` | Native build-specific integration required |
 | Window list, activate and close | Native metadata + protocol fallback | `wlr-foreign-toplevel-management` | `wlr-foreign-toplevel-management` | `wlr-foreign-toplevel-management` | `wlr-foreign-toplevel-management` | `ext-foreign-toplevel-list` provides listing; control not confirmed |
 | Focused-monitor OSD placement | Quickshell Hyprland API | first output | first output | Mango IPC in auto mode | first output | first output |
+| Dynamic border theme adapter | `theme.lua` + `hyprctl eval` | `~/.cache/sway/theme.conf` + `swaymsg reload` | Not integrated | `mango/config.conf` | `themerc-override` | Not integrated |
+| Logout action | `uwsm stop` / Lua `hl.dsp.exit()` | `swaymsg exit` | Not integrated | `mmsg dispatch quit` | `labwc --exit` | Not integrated |
 | Display projection (`SUPER+P`) | Hyprland Lua monitor API | Not integrated | Not integrated | Not integrated | Not integrated | Not integrated |
 | Modal submap indicator | Hyprland-only | Unavailable | Unavailable | Unavailable | Unavailable | Unavailable |
+
+## Sway / SwayFX live notes (validated on SwayFX 0.6.1 / Sway 1.12.0)
+
+- Start the shell after exporting the session environment (`DISPLAY`,
+  `WAYLAND_DISPLAY`, `SWAYSOCK`, `XDG_CURRENT_DESKTOP=sway`) and starting
+  `gvfs-daemon` and `hyprpolkitagent` (so `pkexec` prompts appear graphically).
+- Use `lume-shell spotlight <command>` in keybindings (for example
+  `lume-shell spotlight toggle`), not `lume-shell toggle`.
+- `swayfx 0.6.1` (`scenefx 0.5`) does not blur `xdg_popup` surfaces. `Theme.qml`
+  automatically floors `popupBackground` alpha at `0.95` under Sway/SwayFX while
+  keeping normal translucent layer surfaces and Hyprland's blur look unchanged.
+- `swayfx 0.6.1` parses `output <name> color_profile icc <file>` without error,
+  but `scenefx 0.5`'s `fx_renderer` sets
+  `features.output_color_transform = false`, so ICC profiles are not applied by
+  SwayFX (use vanilla Sway 1.12 with `WLR_RENDERER=vulkan` if ICC is required).
+- The `sway` theme adapter writes `~/.cache/sway/theme.conf` and calls
+  `swaymsg reload`. Add `include ~/.cache/sway/theme*.conf` after any static
+  `client.*` rules in `~/.config/sway/config`.
+- Bind lid switches with `bindswitch --reload --locked lid:on exec "lume-shell lid close"`
+  and `lid:off exec "lume-shell lid open"` (verified with `lume-shell lid status`).
 
 Protocol availability is versioned. The table describes upstream versions
 checked in `wayland-compositor-research.md`, not a guarantee for older releases
