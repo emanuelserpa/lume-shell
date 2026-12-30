@@ -1255,6 +1255,95 @@ class TestThemeManager(unittest.TestCase):
         self.assertEqual(colors_file.read_text(encoding="utf-8"), external)
         self.assertFalse(tm.adapter_in_sync("omarchy", "tokyo-night", tm.THEMES["tokyo-night"]))
 
+    def test_sync_omarchy_renders_templates_and_runs_hooks(self):
+        import json
+        import stat
+
+        cfg_home = Path(os.environ["XDG_CONFIG_HOME"])
+        themed_dir = cfg_home / "omarchy" / "themed"
+        themed_dir.mkdir(parents=True, exist_ok=True)
+        (themed_dir / "spotifast.json.tpl").write_text(
+            json.dumps({
+                "base": "{{ mode }}",
+                "window": "{{ background }}",
+                "surface": "{{ mix background foreground 50% }}",
+                "strip": "{{ accent_strip }}",
+                "shadow": "{{ darker_background }}80",
+                "unknown": "{{ does_not_exist }}",
+            }),
+            encoding="utf-8",
+        )
+        # Symlinked template must be skipped.
+        real_outside = Path(self._tmpdir.name) / "outside.tpl"
+        real_outside.write_text("ignored", encoding="utf-8")
+        (themed_dir / "skip.tpl").symlink_to(real_outside)
+
+        hooks_dir = cfg_home / "omarchy" / "hooks" / "theme-set.d"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        marker = Path(self._tmpdir.name) / "hook-ran.txt"
+        ok_hook = hooks_dir / "01-copy"
+        ok_hook.write_text(
+            f'#!/bin/sh\necho "$1|$OMARCHY_THEME_DIR" > "{marker}"\n',
+            encoding="utf-8",
+        )
+        ok_hook.chmod(ok_hook.stat().st_mode | stat.S_IXUSR)
+
+        non_exec = hooks_dir / "02-skip"
+        non_exec.write_text('#!/bin/sh\nexit 1\n', encoding="utf-8")
+
+        fail_hook = hooks_dir / "03-fail"
+        fail_hook.write_text('#!/bin/sh\necho "boom" >&2\nexit 1\n', encoding="utf-8")
+        fail_hook.chmod(fail_hook.stat().st_mode | stat.S_IXUSR)
+
+        palette = {
+            "id": "custom",
+            "category": "dark",
+            "colors": {
+                **tm.THEMES["tokyo-night"]["colors"],
+                "backgroundOpaque": "#000000",
+                "foreground": "#ffffff",
+                "accent": "#112233",
+            },
+        }
+        self.assertTrue(tm.sync_omarchy_theme("custom", palette))
+
+        rendered_path = tm.OMARCHY_COLORS_PATH.with_name("spotifast.json")
+        self.assertTrue(rendered_path.is_file())
+        self.assertFalse(tm.OMARCHY_COLORS_PATH.with_name("skip").exists())
+        rendered = json.loads(rendered_path.read_text(encoding="utf-8"))
+        self.assertEqual(rendered["base"], "dark")
+        self.assertEqual(rendered["window"], "#000000")
+        self.assertEqual(rendered["surface"], "#808080")
+        self.assertEqual(rendered["strip"], "112233")
+        self.assertTrue(rendered["shadow"].endswith("80"))
+        self.assertEqual(rendered["unknown"], "{{ does_not_exist }}")
+
+        self.assertTrue(marker.is_file())
+        self.assertEqual(
+            marker.read_text(encoding="utf-8").strip(),
+            f"custom|{tm.OMARCHY_COLORS_PATH.parent}",
+        )
+        details = tm.adapter_details_snapshot("custom", palette)["omarchy"]
+        self.assertEqual(details["metadata"], {"templates_rendered": 1, "hooks_run": 2})
+        self.assertEqual(details["steps"]["reload"], "unverified")
+        self.assertTrue(any("03-fail" in w and "boom" in w for w in details["warnings"]))
+        self.assertFalse(any("02-skip" in w for w in details["warnings"]))
+
+    def test_sync_omarchy_hook_success_marks_reload_success(self):
+        import stat
+
+        cfg_home = Path(os.environ["XDG_CONFIG_HOME"])
+        hooks_dir = cfg_home / "omarchy" / "hooks" / "theme-set.d"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        ok_hook = hooks_dir / "01-ok"
+        ok_hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        ok_hook.chmod(ok_hook.stat().st_mode | stat.S_IXUSR)
+
+        self.assertTrue(tm.sync_omarchy_theme("tokyo-night", tm.THEMES["tokyo-night"]))
+        details = tm.adapter_details_snapshot("tokyo-night", tm.THEMES["tokyo-night"])["omarchy"]
+        self.assertEqual(details["steps"]["reload"], "success")
+        self.assertEqual(details["warnings"], [])
+
     def test_batch_a_curated_official_catalog_and_origin_separation(self):
         self.assertEqual(len(tc.OFFICIAL_THEMES), 17)
         self.assertEqual(len(tc.LEGACY_THEMES), 4)

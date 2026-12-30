@@ -3919,6 +3919,125 @@ def _is_external_omarchy_active(target: Path, explicit_path: Path | None) -> boo
     return False
 
 
+_OMARCHY_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_OMARCHY_PLACEHOLDER_RE = re.compile(r"\{\{\s*([^}]+?)\s*\}\}")
+_OMARCHY_MIX_RE = re.compile(r"^mix\s+(\S+)\s+(\S+)\s+([0-9]+(?:\.[0-9]+)?)%$")
+
+
+def _omarchy_mix_hex(hex_a: str, hex_b: str, pct: float) -> str:
+    w = max(0.0, min(1.0, pct / 100.0))
+    r1, g1, b1 = hex_to_rgb(hex_a)
+    r2, g2, b2 = hex_to_rgb(hex_b)
+    return rgb_to_hex(
+        r1 * (1.0 - w) + r2 * w,
+        g1 * (1.0 - w) + g2 * w,
+        b1 * (1.0 - w) + b2 * w,
+    )
+
+
+def _render_omarchy_template(template_text: str, values: dict[str, str]) -> str:
+    def _resolve_color(token: str) -> str | None:
+        raw = values.get(token, token)
+        return raw if isinstance(raw, str) and _OMARCHY_HEX_RE.match(raw) else None
+
+    def _replace(match: re.Match[str]) -> str:
+        expr = match.group(1).strip()
+        mix_match = _OMARCHY_MIX_RE.match(expr)
+        if mix_match:
+            c1 = _resolve_color(mix_match.group(1))
+            c2 = _resolve_color(mix_match.group(2))
+            if c1 and c2:
+                return _omarchy_mix_hex(c1, c2, float(mix_match.group(3)))
+            return match.group(0)
+        if expr in values:
+            return values[expr]
+        if expr.endswith("_strip") and expr[:-6] in values:
+            return values[expr[:-6]].lstrip("#")
+        return match.group(0)
+
+    return _OMARCHY_PLACEHOLDER_RE.sub(_replace, template_text)
+
+
+def _render_omarchy_templates(colors_content: str, theme_dir: Path, config_home: Path) -> tuple[int, list[str]]:
+    templates_dir = config_home / "omarchy" / "themed"
+    if not templates_dir.is_dir() or templates_dir.is_symlink():
+        return 0, []
+
+    import tempfile
+    import tomllib
+
+    parsed = tomllib.loads(colors_content)
+    values = {k: v for k, v in parsed.items() if isinstance(v, str)}
+    rendered = 0
+    warnings: list[str] = []
+
+    for entry in sorted(templates_dir.iterdir(), key=lambda p: p.name):
+        if not entry.name.endswith(".tpl") or entry.is_symlink() or not entry.is_file():
+            continue
+        out_name = entry.name[:-4]
+        if not out_name or out_name in (".", "..") or "/" in out_name or "\\" in out_name:
+            warnings.append(f"Template Omarchy ignorado (nome inválido): {entry.name}")
+            continue
+        out_path = theme_dir / out_name
+        if out_path.is_symlink():
+            warnings.append(f"Destino de template Omarchy é symlink e foi preservado: {out_name}")
+            continue
+        try:
+            rendered_text = _render_omarchy_template(entry.read_text(encoding="utf-8"), values)
+            theme_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{out_name}.", dir=str(theme_dir))
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(rendered_text)
+                os.chmod(tmp_path, 0o644)
+                tmp_path.replace(out_path)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            rendered += 1
+        except Exception as exc:
+            warnings.append(f"Falha ao renderizar template Omarchy '{entry.name}': {exc}")
+
+    return rendered, warnings
+
+
+def _run_omarchy_hooks(config_home: Path, theme_dir: Path, theme_id: str) -> tuple[int, list[str]]:
+    hooks_dir = config_home / "omarchy" / "hooks" / "theme-set.d"
+    if not hooks_dir.is_dir() or hooks_dir.is_symlink():
+        return 0, []
+
+    executed = 0
+    warnings: list[str] = []
+    hook_env = dict(os.environ)
+    hook_env["OMARCHY_THEME_DIR"] = str(theme_dir)
+
+    for entry in sorted(hooks_dir.iterdir(), key=lambda p: p.name):
+        if entry.is_symlink() or not entry.is_file() or not os.access(entry, os.X_OK):
+            continue
+        try:
+            proc = subprocess.run(
+                [str(entry), theme_id],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=5,
+                check=False,
+                env=hook_env,
+            )
+            executed += 1
+            if proc.returncode != 0:
+                detail = (proc.stderr or "").strip().splitlines()
+                msg = detail[-1] if detail else f"código {proc.returncode}"
+                warnings.append(f"Hook Omarchy '{entry.name}' falhou: {msg}")
+        except subprocess.TimeoutExpired:
+            warnings.append(f"Hook Omarchy '{entry.name}' expirou após 5s.")
+        except Exception as exc:
+            warnings.append(f"Falha ao executar hook Omarchy '{entry.name}': {exc}")
+
+    return executed, warnings
+
+
 def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
                        colors_path: Path | None = None) -> bool:
     """Export active Lume colors to Omarchy's runtime colors.toml and qtengine.colors."""
@@ -3953,9 +4072,17 @@ def sync_omarchy_theme(theme_id: str, theme_dict: dict | None = None,
     try:
         _commit_owned_text_file("omarchy", target, content, orig1)
         _commit_owned_text_file("omarchy", qtengine_target, qtengine_content, orig2)
+        cfg_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        rendered, tpl_warnings = _render_omarchy_templates(content, target.parent, cfg_home)
+        hooks_run, hook_warnings = _run_omarchy_hooks(cfg_home, target.parent, tid)
+        warnings = [*tpl_warnings, *hook_warnings]
+        reload_step = "success" if hooks_run > 0 and not hook_warnings else "unverified"
+        metadata = {"templates_rendered": rendered, "hooks_run": hooks_run} if (rendered or hooks_run) else None
         record_adapter("omarchy", True, tid, info, details=make_adapter_status(
             "omarchy", available=True, status="configured",
-            steps={"generate": "success", "configure": "success", "verify": "success", "reload": "unverified"},
+            steps={"generate": "success", "configure": "success", "verify": "success", "reload": reload_step},
+            warnings=warnings,
+            metadata=metadata,
         ))
         return True
     except Exception as exc:
