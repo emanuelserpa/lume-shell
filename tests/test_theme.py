@@ -1344,6 +1344,14 @@ class TestThemeManager(unittest.TestCase):
         self.assertEqual(details["steps"]["reload"], "success")
         self.assertEqual(details["warnings"], [])
 
+    def test_sync_omarchy_creates_config_directories(self):
+        cfg_home = Path(os.environ["XDG_CONFIG_HOME"])
+        self.assertFalse((cfg_home / "omarchy").exists())
+
+        self.assertTrue(tm.sync_omarchy_theme("tokyo-night", tm.THEMES["tokyo-night"]))
+        self.assertTrue((cfg_home / "omarchy" / "themed").is_dir())
+        self.assertTrue((cfg_home / "omarchy" / "hooks" / "theme-set.d").is_dir())
+
     def test_batch_a_curated_official_catalog_and_origin_separation(self):
         self.assertEqual(len(tc.OFFICIAL_THEMES), 17)
         self.assertEqual(len(tc.LEGACY_THEMES), 4)
