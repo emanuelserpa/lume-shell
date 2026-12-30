@@ -38,6 +38,8 @@ def detect_compositor_info() -> dict:
         detected = "hyprland"
     elif os.environ.get("MANGO_INSTANCE_SIGNATURE") or "mango" in desktop_parts or "mangowc" in desktop_parts:
         detected = "mango"
+    elif os.environ.get("SWAYSOCK") or "sway" in desktop_parts or "swayfx" in desktop_parts:
+        detected = "sway"
     elif desktop_parts:
         detected = desktop_parts[0]
     return {
@@ -163,6 +165,15 @@ def adapter_destination_and_ownership(
         own = "lume-managed" if (p.is_file() and allowed) else ("user" if p.exists() else "none")
         avail = (cfg_home / "labwc").is_dir() or shutil.which("labwc") is not None
         return str(p), own, bool(avail), ("themerc-override present" if txt else "missing"), missing, conflicts
+    if adapter_id == "sway":
+        p = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sway" / "theme.conf"
+        allowed, _, reason = check_standalone_write_permission(state_dir, "sway", p)
+        txt = _read_text_quiet(p)
+        if p.exists() and not allowed and reason:
+            conflicts.append(reason)
+        own = "lume-managed" if (p.is_file() and allowed) else ("user" if p.exists() else "none")
+        avail = (cfg_home / "sway").is_dir() or shutil.which("sway") is not None
+        return str(p), own, bool(avail), ("theme.conf present" if txt else "missing"), missing, conflicts
     if adapter_id == "regreet":
         writable = regreet_share_dir.is_dir() and os.access(regreet_share_dir, os.W_OK | os.X_OK)
         has_css = (regreet_share_dir / "regreet.css").is_file()
