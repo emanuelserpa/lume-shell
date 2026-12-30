@@ -858,10 +858,14 @@ impl<T: BluezTransport> BluetoothCore<T> {
 
         let transport_reply: Result<AgentMethodReply, ErrorCode> = match (&auth_kind, reply) {
             (AuthRequestKind::RequestPinCode, AgentReply::PinCode(pin)) => {
-                if pin.is_empty() || pin.len() > 16 || pin.contains('\0') {
+                if pin.is_empty()
+                    || pin.len() > 16
+                    || pin.contains('\0')
+                    || pin.chars().any(|c| c.is_control())
+                {
                     return Err(CoreError {
                         code: ErrorCode::InvalidInput,
-                        detail: "PIN length must be 1..=16".to_string(),
+                        detail: "PIN must be 1..=16 non-control characters".to_string(),
                         target_path: Some(dev_path),
                         at_ms: now_ms,
                     });

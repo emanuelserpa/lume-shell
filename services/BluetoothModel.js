@@ -21,19 +21,26 @@ function isNamedDiscoveryDevice(device) {
     const mac = String(device.address ?? "").trim()
     if (mac.length > 0 && raw.toLowerCase() === mac.toLowerCase())
         return false
-    if (/^[0-9a-f]{2}([-:][0-9a-f]{2}){5}$/i.test(raw))
+    if (/^[0-9a-f]{2}([-_:][0-9a-f]{2}){5}$/i.test(raw))
         return false
     return true
 }
 
-function compareByName(a, b) {
-    return displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase())
+function compareByIdentity(a, b) {
+    const byName = displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase())
+    if (byName !== 0)
+        return byName
+    const byAddr = String(a?.address ?? "").toLowerCase().localeCompare(String(b?.address ?? "").toLowerCase())
+    if (byAddr !== 0)
+        return byAddr
+    return String(a?.path ?? "").localeCompare(String(b?.path ?? ""))
 }
 
 function partitionDevices(devices, activeAdapterPath) {
     const connected = []
     const paired = []
     const available = []
+    const unnamed = []
     const seen = {}
     const list = Array.isArray(devices) ? devices : []
     const adapter = String(activeAdapterPath ?? "")
@@ -45,7 +52,7 @@ function partitionDevices(devices, activeAdapterPath) {
         const devAdapter = String(dev.adapter_path ?? "")
         if (adapter.length > 0 && devAdapter.length > 0 && devAdapter !== adapter)
             continue
-        const key = String(dev.path || dev.address || "")
+        const key = String(dev.path || "")
         if (key.length > 0) {
             if (seen[key])
                 continue
@@ -57,24 +64,65 @@ function partitionDevices(devices, activeAdapterPath) {
             paired.push(dev)
         } else if (isNamedDiscoveryDevice(dev)) {
             available.push(dev)
+        } else {
+            unnamed.push(dev)
         }
     }
 
-    connected.sort(compareByName)
-    paired.sort(compareByName)
-    available.sort(function(a, b) {
-        const ra = (a.rssi !== undefined && a.rssi !== null) ? Number(a.rssi) : -999
-        const rb = (b.rssi !== undefined && b.rssi !== null) ? Number(b.rssi) : -999
-        if (ra !== rb)
-            return rb - ra
-        return compareByName(a, b)
-    })
+    // Stable identity sort avoids rows jumping on minor RSSI fluctuations.
+    connected.sort(compareByIdentity)
+    paired.sort(compareByIdentity)
+    available.sort(compareByIdentity)
+    unnamed.sort(compareByIdentity)
 
     return {
         connected: connected,
         paired: paired,
-        available: available
+        available: available,
+        unnamed: unnamed
     }
+}
+
+function validateAuthInput(kind, rawValue) {
+    const k = String(kind ?? "")
+    const raw = String(rawValue ?? "")
+
+    if (k === "request_pin_code") {
+        // Preserve leading zeros and exact string semantics required by BlueZ.
+        if (raw.length === 0)
+            return { valid: false, error: "Informe o código PIN (1 a 16 caracteres).", value: "" }
+        if (raw.length > 16)
+            return { valid: false, error: "O PIN deve ter no máximo 16 caracteres.", value: "" }
+        if (/[\x00-\x1f\x7f]/.test(raw))
+            return { valid: false, error: "O PIN não pode conter caracteres de controle.", value: "" }
+        return { valid: true, error: "", value: raw }
+    }
+
+    if (k === "request_passkey") {
+        if (raw.length === 0)
+            return { valid: false, error: "Informe uma passkey numérica (000000 a 999999).", value: null }
+        if (!/^\d{1,6}$/.test(raw))
+            return { valid: false, error: "Use apenas dígitos (1 a 6 números, entre 000000 e 999999).", value: null }
+        const parsed = Number(raw)
+        if (!isFinite(parsed) || parsed < 0 || parsed > 999999)
+            return { valid: false, error: "A passkey deve estar entre 000000 e 999999.", value: null }
+        return { valid: true, error: "", value: parsed }
+    }
+
+    return { valid: true, error: "", value: undefined }
+}
+
+function formatPasskey(val) {
+    const s = String(val ?? "")
+    if (!/^\d+$/.test(s))
+        return s
+    return s.length >= 6 ? s : ("000000" + s).slice(-6)
+}
+
+function nextRestartDelayMs(attempt) {
+    const n = Math.max(0, Number(attempt) || 0)
+    const steps = [2000, 4000, 8000, 16000, 30000]
+    return steps[Math.min(n, steps.length - 1)]
 }
 
 function iconFor(category, iconName, deviceName) {
@@ -190,7 +238,9 @@ function opStatusLabel(kind) {
     }
 }
 
-function tooltipFor(bluezAvailable, adapter, connectedDevices) {
+function tooltipFor(backendReady, bluezAvailable, adapter, connectedDevices) {
+    if (!backendReady)
+        return "Bluetooth reconectando…"
     if (!bluezAvailable || !adapter)
         return "Bluetooth indisponível"
     if (!adapter.powered)

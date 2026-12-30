@@ -1,0 +1,7 @@
+module qs.launcher.connectivity.bluetooth
+BluetoothPane 1.0 BluetoothPane.qml
+BluetoothDeviceList 1.0 BluetoothDeviceList.qml
+BluetoothDeviceRow 1.0 BluetoothDeviceRow.qml
+BluetoothDeviceDetails 1.0 BluetoothDeviceDetails.qml
+BluetoothPairingPrompt 1.0 BluetoothPairingPrompt.qml
+BluetoothPairingWindow 1.0 BluetoothPairingWindow.qml

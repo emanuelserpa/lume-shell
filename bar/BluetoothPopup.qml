@@ -15,6 +15,7 @@ PopupWindow {
     signal openedChanged(bool opened)
     signal manageRequested()
 
+    readonly property bool backendReady: BluetoothState.backendReady
     readonly property bool powered: BluetoothState.powered
     readonly property bool available: BluetoothState.available
     readonly property var connectedDevices: BluetoothState.connectedDevices
@@ -80,6 +81,8 @@ PopupWindow {
                 : (root.connectedDevices.length > 0 ? root.theme.primary : root.theme.secondary)
             title: "Bluetooth"
             subtitle: {
+                if (!root.backendReady)
+                    return "Reconectando…"
                 if (root.powerBusy)
                     return "Aplicando alteração…"
                 if (root.hasAdapterError)
@@ -108,7 +111,7 @@ PopupWindow {
             PopupIconButton {
                 width: 26
                 height: 26
-                visible: root.available
+                visible: root.backendReady && root.available
                 anchors.verticalCenter: parent.verticalCenter
                 theme: root.theme
                 tablerIcon: "bar-refresh"
@@ -127,7 +130,7 @@ PopupWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 theme: root.theme
                 checked: root.powered
-                enabled: root.available && !root.powerBusy
+                enabled: root.backendReady && root.available && !root.powerBusy
                 accessibleLabel: "Bluetooth"
                 onClicked: BluetoothState.setPowered(checked)
             }
@@ -168,7 +171,16 @@ PopupWindow {
                 spacing: root.theme.spacingTokens.lg
 
                 EmptyState {
-                    visible: !root.available
+                    visible: !root.backendReady
+                    width: parent.width
+                    height: 52
+                    theme: root.theme
+                    tablerIcon: "bluetooth-off"
+                    title: "Reconectando serviço Bluetooth…"
+                }
+
+                EmptyState {
+                    visible: root.backendReady && !root.available
                     width: parent.width
                     height: 52
                     theme: root.theme
@@ -177,7 +189,7 @@ PopupWindow {
                 }
 
                 EmptyState {
-                    visible: root.available && !root.powered
+                    visible: root.backendReady && root.available && !root.powered
                     width: parent.width
                     height: 52
                     theme: root.theme
@@ -186,7 +198,8 @@ PopupWindow {
                 }
 
                 EmptyState {
-                    visible: root.available
+                    visible: root.backendReady
+                        && root.available
                         && root.powered
                         && root.connectedDevices.length === 0
                         && root.pairedDevices.length === 0
@@ -284,7 +297,7 @@ PopupWindow {
 
                                         HoverHandler { id: discHover }
                                         TapHandler {
-                                            enabled: connRow.op === null
+                                            enabled: root.backendReady && connRow.op === null
                                             onTapped: BluetoothState.disconnect(connRow.devPath)
                                         }
                                     }
@@ -369,7 +382,7 @@ PopupWindow {
 
                                     HoverHandler { id: connHover }
                                     TapHandler {
-                                        enabled: pairedRow.modelData.pairing || pairedRow.op === null
+                                        enabled: root.backendReady && (pairedRow.modelData.pairing || pairedRow.op === null)
                                         onTapped: {
                                             if (pairedRow.modelData.pairing)
                                                 BluetoothState.cancelPair(pairedRow.devPath)

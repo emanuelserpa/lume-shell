@@ -166,7 +166,7 @@ if [ -n "$SCOPE" ]; then
         bluetooth)
             python_tests=(tests.test_bluetooth_action)
             qml_tests=(tst_spotlight_ranking.qml tst_bluetooth_model.qml)
-            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml services/BluetoothState.qml launcher/ConnectivityPane.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml tests/qml/tst_bluetooth_model.qml)
+            qml_files=(bar/Bluetooth.qml bar/BluetoothPopup.qml services/BluetoothState.qml launcher/ConnectivityPane.qml launcher/connectivity/bluetooth/BluetoothPane.qml launcher/connectivity/bluetooth/BluetoothDeviceList.qml launcher/connectivity/bluetooth/BluetoothDeviceRow.qml launcher/connectivity/bluetooth/BluetoothDeviceDetails.qml launcher/connectivity/bluetooth/BluetoothPairingPrompt.qml launcher/connectivity/bluetooth/BluetoothPairingWindow.qml launcher/SpotlightActions.qml launcher/CommandsProvider.qml launcher/SpotlightRanking.qml tests/qml/tst_spotlight_ranking.qml tests/qml/tst_bluetooth_model.qml)
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
