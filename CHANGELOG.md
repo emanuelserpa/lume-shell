@@ -3,6 +3,26 @@
 The numbered entries below record functional milestones; they are not the
 package version. Public package releases are defined by Git tags.
 
+## 0.3.7
+
+- **Connectivity Hardening & Modularization (#101):**
+  - Strictly validate PIN (`1..=16` non-control characters, preserving leading
+    zeros) and passkey (`/^\d{1,6}$/`, `0..=999999`) in both QML and Rust with
+    zero silent coercion, redact auth parse errors, prevent duplicate auth
+    submissions, and cancel/redact active pairing prompts while locked.
+  - Separate `backendState`, `stale`, `bluezAvailable`, `available`, `powered`,
+    and `scanOwnedByLume` in `BluetoothState`, add optional command correlation
+    `id` (`ack`/`error`), reject commands while disconnected instead of dropping
+    them, invalidate transient state on backend loss, and apply bounded
+    exponential restart backoff (`2s → 30s`).
+  - Reconcile discovery leases against confirmed `scanOwnedByLume` with
+    renewal-failure suppression and safe transfer across adapter switches.
+  - Add single-instance global `BluetoothPairingWindow` in `shell.qml`
+    (suppressed while Spotlight Connectivity is visible), switch device sorting
+    to stable identity order, expose unnamed devices in a collapsible group, and
+    split `ConnectivityPane.qml` (1,245 → 129 lines) into cohesive modules under
+    `launcher/connectivity/bluetooth/`.
+
 ## 0.3.6
 
 - **Connectivity Architecture Consolidation (#100):** Retire the standalone
