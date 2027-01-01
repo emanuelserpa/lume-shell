@@ -1,0 +1,2 @@
+module GlassStateUnderTest
+singleton GlassState 1.0 GlassState.qml

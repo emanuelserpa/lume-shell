@@ -43,6 +43,22 @@ because it has no background blur. Mango popup cards keep their near-opaque
 fallback. Text and icons remain opaque. The slider works with mouse, wheel and
 the Spotlight arrow keys; Enter restores its default value.
 
+In **Temas → Aparência → Transparência e desfoque**, **Desfoque do Lume**
+enables or disables background blur independently of the opacity slider.
+The choice is saved as `blur` in the same `glass.json`, applies across themes,
+and is reapplied when the shell starts. Hyprland uses the existing native
+glass-settings layer rules; SwayFX uses bounded `compositor-dispatch.sh
+shell-blur on|off` IPC for the `quickshell` namespace. Neither path changes the
+compositor-wide blur preference. The transparent bar scrim stays unblurred.
+Unsupported Sway IPC responses are shown as an inline error rather than reported
+as an applied effect; labwc continues to hide the blur control.
+
+`GlassState` serializes alpha, blur and resync requests through `SettingsBinding`
+so rapid toggles and simultaneous opacity changes preserve the latest choices.
+`tst_glass_state.qml` covers saved-state restoration, rapid changes, errors and
+retry; `test_compositor_dispatch.py` checks the isolated SwayFX commands with a
+fake IPC executable, without changing the live desktop.
+
 For clean-install portability work on Fedora Silverblue/Ublue with Hyprland,
 see [Portabilidade de temas — Hyprland Atomic](theme-portability.md).
 That guide describes proposed improvements, not completed setup automation.
