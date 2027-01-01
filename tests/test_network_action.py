@@ -9,6 +9,19 @@ network_action = import_script("network_action_qr", "network-action.py")
 
 
 class WifiQrTest(unittest.TestCase):
+    def test_forget_deletes_connection_profile_by_uuid(self):
+        uuid = "wifi-profile-uuid"
+        with patch.object(
+            network_action.sys,
+            "argv",
+            ["network-action.py", "forget", uuid],
+        ), patch.object(network_action, "run_nmcli", return_value=0) as run_nmcli:
+            self.assertEqual(network_action.main(), 0)
+        run_nmcli.assert_called_once_with(
+            "forget",
+            ["nmcli", "connection", "delete", "uuid", uuid],
+        )
+
     def test_vpn_command_uses_requested_enabled_state(self):
         uuid = "vpn-profile-uuid"
         self.assertEqual(

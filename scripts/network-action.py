@@ -269,6 +269,11 @@ def main():
             return result(False, action, "Perfil de conexão inválido.")
         return run_nmcli(action, ["nmcli", "connection", "up", "uuid", sys.argv[2]])
 
+    if action == "forget":
+        if len(sys.argv) < 3 or not sys.argv[2]:
+            return result(False, action, "Perfil de conexão inválido.")
+        return run_nmcli(action, ["nmcli", "connection", "delete", "uuid", sys.argv[2]])
+
     if action == "connect-open":
         if len(sys.argv) < 3:
             return result(False, action, "SSID inválida.")

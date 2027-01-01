@@ -161,7 +161,7 @@ if [ -n "$SCOPE" ]; then
         network)
             python_tests=(tests.test_network_action tests.test_network_ping)
             qml_tests=(tst_network_action_logic.qml tst_network_ping_logic.qml)
-            qml_files=(bar/Network.qml bar/NetworkPopup.qml bar/NetworkPasswordDialog.qml tests/qml/tst_network_action_logic.qml tests/qml/tst_network_ping_logic.qml)
+            qml_files=(services/NetworkState.qml bar/Network.qml bar/NetworkPopup.qml bar/NetworkPasswordDialog.qml launcher/ConnectivityPane.qml launcher/connectivity/network/NetworkPane.qml tests/qml/tst_network_action_logic.qml tests/qml/tst_network_ping_logic.qml)
             ;;
         bluetooth)
             python_tests=(tests.test_bluetooth_action)
