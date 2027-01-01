@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import qs.components
 import qs.services
 import "connectivity/bluetooth" as BluetoothUi
+import "connectivity/network" as NetworkUi
 
 Item {
     id: root
@@ -12,17 +13,41 @@ Item {
     required property var themeColors
     property bool active: false
     property string filterText: ""
-    property string section: "bluetooth"
+    property string section: "bluetooth" // "bluetooth" | "network"
+    property string lastSyncedPrefix: ""
 
-    readonly property real preferredHeight: Math.max(520, headerRow.implicitHeight + bluetoothPane.preferredHeight + 28)
+    readonly property real preferredHeight: Math.max(
+        520,
+        headerRow.implicitHeight + (root.section === "network" ? networkPane.preferredHeight : bluetoothPane.preferredHeight) + 28
+    )
+
+    readonly property string routePrefix: {
+        const raw = String(root.filterText ?? "").trim().toLowerCase()
+        const match = raw.match(/^:(conectividade|connectivity|conexoes|conex|bluetooth|bt|rede|wifi|vpn|net)\b/)
+        return match ? match[1] : ""
+    }
+
     readonly property string searchFilter: {
         const raw = String(root.filterText ?? "").trim()
-        const match = raw.match(/^:(conectividade|connectivity|conexoes|conex|bluetooth|bt|rede|net)\s*(.*)$/i)
+        const match = raw.match(/^:(conectividade|connectivity|conexoes|conex|bluetooth|bt|rede|wifi|vpn|net)\s*(.*)$/i)
         return match ? String(match[2] ?? "").trim().toLowerCase() : ""
     }
 
-    readonly property string primaryHint: bluetoothPane.primaryHint
+    readonly property string primaryHint: root.section === "network"
+        ? networkPane.primaryHint
+        : bluetoothPane.primaryHint
+
     readonly property string contextSummary: {
+        if (root.section === "network") {
+            if (!NetworkState.wifiStateReady)
+                return "Carregando estado de rede…"
+            const base = NetworkState.activeType === "ethernet"
+                ? "Ethernet conectado"
+                : (NetworkState.activeSsid.length > 0
+                   ? "Wi-Fi: " + NetworkState.activeSsid
+                   : (NetworkState.wifiEnabled ? "Wi-Fi ligado" : "Wi-Fi desligado"))
+            return base + (NetworkState.vpnActive ? " · VPN ativa" : "") + " · Tab troca aba"
+        }
         if (!BluetoothState.backendReady)
             return "Reconectando serviço Bluetooth…"
         if (!BluetoothState.bluezAvailable)
@@ -35,21 +60,41 @@ Item {
             : "busca pausada"
         return (adapter.alias || adapter.name)
             + " · " + BluetoothState.connectedCount + " conectado(s)"
-            + " · " + scanText
+            + " · " + scanText + " · Tab troca aba"
     }
 
     signal searchFocusRequested()
 
+    onRoutePrefixChanged: root.syncSectionFromPrefix()
+    onActiveChanged: if (root.active) root.syncSectionFromPrefix()
+
+    function syncSectionFromPrefix() {
+        const p = root.routePrefix
+        if (p.length === 0 || p === root.lastSyncedPrefix)
+            return
+        root.lastSyncedPrefix = p
+        if (p === "rede" || p === "wifi" || p === "vpn" || p === "net")
+            root.section = "network"
+        else if (p === "bluetooth" || p === "bt")
+            root.section = "bluetooth"
+    }
+
     function cycleSection() {
-        bluetoothPane.toggleScan()
+        root.section = root.section === "bluetooth" ? "network" : "bluetooth"
     }
 
     function moveSelection(delta) {
-        bluetoothPane.moveSelection(delta)
+        if (root.section === "network")
+            networkPane.moveSelection(delta)
+        else
+            bluetoothPane.moveSelection(delta)
     }
 
     function activatePrimary() {
-        bluetoothPane.activatePrimary()
+        if (root.section === "network")
+            networkPane.activatePrimary()
+        else
+            bluetoothPane.activatePrimary()
     }
 
     ColumnLayout {
@@ -71,10 +116,8 @@ Item {
                     TablerIcon {
                         width: root.themeColors.iconTokens.lg
                         height: root.themeColors.iconTokens.lg
-                        iconName: BluetoothState.powered ? "bluetooth" : "bluetooth-off"
-                        iconColor: BluetoothState.powered
-                            ? (root.themeColors.accent ?? root.themeColors.primary)
-                            : root.themeColors.surfaceVariantForeground
+                        iconName: root.section === "network" ? "bar-wifi" : (BluetoothState.powered ? "bluetooth" : "bluetooth-off")
+                        iconColor: (root.themeColors.accent ?? root.themeColors.primary)
                     }
 
                     Text {
@@ -85,22 +128,42 @@ Item {
                         font.weight: Font.DemiBold
                     }
 
-                    Rectangle {
-                        height: 22
-                        implicitWidth: sectionLabel.implicitWidth + 16
-                        radius: root.themeColors.radiusSm
-                        color: root.themeColors.withAlpha(root.themeColors.accent ?? root.themeColors.primary, 0.16)
-                        border.width: 1
-                        border.color: root.themeColors.withAlpha(root.themeColors.accent ?? root.themeColors.primary, 0.35)
+                    // Tab switcher: Bluetooth | Rede
+                    Repeater {
+                        model: [
+                            { id: "bluetooth", label: "Bluetooth" },
+                            { id: "network", label: "Rede" }
+                        ]
 
-                        Text {
-                            id: sectionLabel
-                            anchors.centerIn: parent
-                            text: "Bluetooth"
-                            color: root.themeColors.accent ?? root.themeColors.primary
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.caption
-                            font.weight: Font.DemiBold
+                        delegate: Rectangle {
+                            id: tabChip
+                            required property var modelData
+                            readonly property bool selected: root.section === modelData.id
+                            height: 24
+                            implicitWidth: tabLabel.implicitWidth + 16
+                            radius: root.themeColors.radiusSm
+                            color: selected
+                                ? root.themeColors.withAlpha(root.themeColors.accent ?? root.themeColors.primary, 0.20)
+                                : (tabHover.hovered ? root.themeColors.adaptiveCardHoverSurface : "transparent")
+                            border.width: 1
+                            border.color: selected
+                                ? (root.themeColors.accent ?? root.themeColors.primary)
+                                : root.themeColors.adaptiveCardBorder
+
+                            Text {
+                                id: tabLabel
+                                anchors.centerIn: parent
+                                text: tabChip.modelData.label
+                                color: tabChip.selected
+                                    ? (root.themeColors.accent ?? root.themeColors.primary)
+                                    : root.themeColors.surfaceVariantForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.caption
+                                font.weight: tabChip.selected ? Font.DemiBold : Font.Medium
+                            }
+
+                            HoverHandler { id: tabHover }
+                            TapHandler { onTapped: root.section = String(tabChip.modelData.id) }
                         }
                     }
                 }
@@ -118,10 +181,22 @@ Item {
 
         BluetoothUi.BluetoothPane {
             id: bluetoothPane
+            visible: root.section === "bluetooth"
             Layout.fillWidth: true
             Layout.fillHeight: true
             themeColors: root.themeColors
             active: root.active && root.section === "bluetooth"
+            searchFilter: root.searchFilter
+            onSearchFocusRequested: root.searchFocusRequested()
+        }
+
+        NetworkUi.NetworkPane {
+            id: networkPane
+            visible: root.section === "network"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            themeColors: root.themeColors
+            active: root.active && root.section === "network"
             searchFilter: root.searchFilter
             onSearchFocusRequested: root.searchFocusRequested()
         }

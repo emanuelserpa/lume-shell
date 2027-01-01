@@ -172,6 +172,8 @@ TestCase {
         compare(ModeLogic.modeForQuery(":bluetooth phones"), "connectivity")
         compare(ModeLogic.modeForQuery(":bt "), "connectivity")
         compare(ModeLogic.modeForQuery(":conexoes "), "connectivity")
-        compare(ModeLogic.modeForQuery(":rede "), "actions")
+        compare(ModeLogic.modeForQuery(":rede "), "connectivity")
+        compare(ModeLogic.modeForQuery(":wifi "), "connectivity")
+        compare(ModeLogic.modeForQuery(":vpn "), "connectivity")
     }
 }

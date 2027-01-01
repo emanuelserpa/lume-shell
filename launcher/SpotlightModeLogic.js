@@ -6,8 +6,7 @@ var actionRoutes = [
     {id: "nightlight", prefixes: [":luz", ":night", ":display"], title: "Luz Noturna", sources: ["nightlightActions"]},
     {id: "energy", prefixes: [":energia", ":power", ":bateria"], title: "Energia", sources: ["energyActions"]},
     {id: "capture", prefixes: [":captura", ":capture", ":qr"], title: "Captura e compartilhamento", sources: ["captureActions"]},
-    {id: "connectivity", prefixes: [":conectividade", ":connectivity", ":conexoes", ":conex", ":bluetooth", ":bt"], title: "Conectividade", sources: []},
-    {id: "connections", prefixes: [":rede", ":net"], title: "Rede & Conexões", sources: ["connectionActions"]},
+    {id: "connectivity", prefixes: [":conectividade", ":connectivity", ":conexoes", ":conex", ":bluetooth", ":bt", ":rede", ":wifi", ":vpn", ":net"], title: "Conectividade", sources: []},
     {id: "system", prefixes: [":sistema", ":system"], title: "Sistema & Sessão", sources: ["systemActionsList", "sessionActions"]},
     {id: "session", prefixes: [":sessao", ":session"], title: "Sessão", sources: ["sessionActions"]},
     {id: "containers", prefixes: [":containers", ":container", ":box", ":distrobox"], title: "Containers & Distrobox", sources: []}

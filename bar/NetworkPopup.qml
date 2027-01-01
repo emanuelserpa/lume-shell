@@ -368,8 +368,8 @@ PopupWindow {
             anchors.leftMargin: root.theme.popupInsets.outer
             anchors.right: parent.right
             anchors.rightMargin: root.theme.popupInsets.outer
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.theme.popupInsets.outer
+            anchors.bottom: footerDivider.top
+            anchors.bottomMargin: root.theme.spacingTokens.sm
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
@@ -1417,6 +1417,57 @@ PopupWindow {
             radius: 1.5
             color: root.theme.withAlpha(root.theme.foreground, 0.35)
             visible: scrollArea.contentHeight > scrollArea.height
+        }
+
+        Rectangle {
+            id: footerDivider
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: footerRow.top
+            anchors.leftMargin: root.theme.popupInsets.outer
+            anchors.rightMargin: root.theme.popupInsets.outer
+            height: 1
+            color: root.theme.outlineVariant
+        }
+
+        Item {
+            id: footerRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 36
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: root.theme.spacingTokens.xs
+                radius: root.theme.radiusSm
+                color: manageNetHover.hovered ? root.theme.glassHoverSurface : "transparent"
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: root.theme.spacingTokens.xsPlus
+
+                    TablerIcon {
+                        width: root.theme.iconTokens.smPlus
+                        height: root.theme.iconTokens.smPlus
+                        iconName: "bar-wifi"
+                        iconColor: manageNetHover.hovered ? root.theme.primary : root.theme.offWhite
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Text {
+                        text: "Gerenciar em Conectividade"
+                        color: manageNetHover.hovered ? root.theme.primary : root.theme.offWhite
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: root.theme.typeTokens.meta
+                        font.weight: Font.Medium
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                HoverHandler { id: manageNetHover }
+                TapHandler { onTapped: root.settingsRequested() }
+            }
         }
     }
 

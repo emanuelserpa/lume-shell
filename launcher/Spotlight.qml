@@ -274,7 +274,8 @@ PanelWindow {
         function displayEnergy(): void { root.openWithPrefix(":tela ") }
         function energy(): void { root.openWithPrefix(":energia ") }
         function connectivity(): void { root.openWithPrefix(":conectividade ") }
-        function bluetooth(): void { root.openWithPrefix(":conectividade ") }
+        function bluetooth(): void { root.openWithPrefix(":bluetooth ") }
+        function network(): void { root.openWithPrefix(":rede ") }
         function emoji(): void { root.openWithPrefix(";") }
         function kill(): void { root.openWithPrefix("!") }
         function windows(): void { root.openWithPrefix("~") }

@@ -1,0 +1,2 @@
+module qs.launcher.connectivity.network
+NetworkPane 1.0 NetworkPane.qml

@@ -76,8 +76,8 @@ QtObject {
                 prefix: ":conectividade ",
                 section: "Utilitários",
                 title: "Conectividade",
-                subtitle: "Bluetooth, adaptadores, pareamento e gerenciamento de dispositivos",
-                aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "parear", "dispositivos bluetooth"],
+                subtitle: "Bluetooth, Wi-Fi, Ethernet, VPN e gerenciamento de dispositivos",
+                aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "rede", "wifi", "vpn", "parear", "dispositivos bluetooth"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan
