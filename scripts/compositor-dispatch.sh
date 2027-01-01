@@ -12,8 +12,60 @@ CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-}"
 CURRENT_DESKTOP="${CURRENT_DESKTOP,,}"
 
 if [ -z "$ACTION" ]; then
-    echo "Usage: compositor-dispatch.sh <workspace|window|close-window|submap|display-projection|dpms> [args...]" >&2
+    echo "Usage: compositor-dispatch.sh <workspace|window|close-window|submap|display-projection|dpms|shell-blur> [args...]" >&2
     exit 1
+fi
+
+# Apply only Lume's layer effects; never change the compositor-wide blur setting.
+# Hyprland's existing glass-settings backend handles its native layer rules.
+if [ "$ACTION" = "shell-blur" ]; then
+    BLUR_STATE="${2:-}"
+    if [ "$BLUR_STATE" != "on" ] && [ "$BLUR_STATE" != "off" ]; then
+        printf '%s\n' '{"ok":false,"version":1,"error":"O desfoque aceita on ou off."}'
+        exit 2
+    fi
+    if [[ ":${CURRENT_DESKTOP}:" != *:sway:* && ":${CURRENT_DESKTOP}:" != *:swayfx:* && -z "${SWAYSOCK:-}" ]]; then
+        printf '%s\n' '{"ok":false,"version":1,"error":"Este controle requer uma sessão SwayFX."}'
+        exit 1
+    fi
+    if ! command -v swaymsg >/dev/null 2>&1; then
+        printf '%s\n' '{"ok":false,"version":1,"error":"Não foi possível acessar o SwayFX."}'
+        exit 1
+    fi
+    BLUR_EFFECT=disable
+    BLUR_JSON=false
+    if [ "$BLUR_STATE" = "on" ]; then
+        BLUR_EFFECT=enable
+        BLUR_JSON=true
+    fi
+    layer_commands=(
+        "layer_effects \"quickshell\" blur $BLUR_EFFECT"
+        'layer_effects "lume-shell-transparent-bar" blur disable'
+    )
+    if [ "$BLUR_STATE" = "on" ]; then
+        layer_commands=('layer_effects "quickshell" blur_ignore_transparent enable' "${layer_commands[@]}")
+    fi
+    for layer_command in "${layer_commands[@]}"; do
+        if ! layer_response=$(swaymsg -r -- "$layer_command" 2>/dev/null); then
+            printf '%s\n' '{"ok":false,"version":1,"error":"Não foi possível aplicar o desfoque no SwayFX."}'
+            exit 1
+        fi
+        if ! python3 -B -c '
+import json, sys
+try:
+    reply = json.loads(sys.argv[1])
+    valid = isinstance(reply, list) and len(reply) > 0 and all(
+        isinstance(item, dict) and item.get("success") is True for item in reply)
+except (ValueError, TypeError):
+    valid = False
+sys.exit(0 if valid else 1)
+' "$layer_response"; then
+            printf '%s\n' '{"ok":false,"version":1,"error":"O compositor não aceitou o controle de desfoque do Lume."}'
+            exit 1
+        fi
+    done
+    printf '{"ok":true,"version":1,"error":null,"blur":%s}\n' "$BLUR_JSON"
+    exit 0
 fi
 
 # Mango uses numeric tags rather than the ext-workspace protocol. Keep its

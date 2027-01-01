@@ -9,4 +9,10 @@ QtObject {
     property int networkStatusExitCode: 0
     property int networkStatusRequests: 0
     property int networkScanRequests: 0
+    property real glassAlpha: 0.68
+    property bool glassBlur: true
+    property var glassCommands: []
+    property var shellBlurCalls: []
+    property bool shellBlurFailure: false
+    property int glassDelayMs: 30
 }

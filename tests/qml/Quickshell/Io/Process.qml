@@ -14,6 +14,8 @@ QtObject {
     readonly property int fixtureIndex: command.indexOf("fixture")
     readonly property int workspaceSettingsIndex: command.indexOf("workspace-settings")
     readonly property int networkStatusIndex: command.indexOf("network-status")
+    readonly property int glassSettingsIndex: command.indexOf("glass-settings")
+    readonly property int shellBlurIndex: command.indexOf("shell-blur")
 
     onRunningChanged: {
         if (!running)
@@ -29,6 +31,8 @@ QtObject {
 
     property Timer responseTimer: Timer {
         interval: {
+            if (root.glassSettingsIndex >= 0 || root.shellBlurIndex >= 0)
+                return ProcessFixtureState.glassDelayMs
             if (root.workspaceSettingsIndex >= 0)
                 return 100
             const operation = String(root.command[root.fixtureIndex + 3] ?? "load")
@@ -38,6 +42,31 @@ QtObject {
         }
         repeat: false
         onTriggered: {
+            if (root.glassSettingsIndex >= 0 || root.shellBlurIndex >= 0) {
+                let response
+                if (root.glassSettingsIndex >= 0) {
+                    const operation = root.command[root.glassSettingsIndex + 1]
+                    ProcessFixtureState.glassCommands = ProcessFixtureState.glassCommands.concat([Array.from(root.command)])
+                    if (operation === "set")
+                        ProcessFixtureState.glassAlpha = Number(root.command[root.glassSettingsIndex + 2])
+                    if (operation === "set-blur")
+                        ProcessFixtureState.glassBlur = root.command[root.glassSettingsIndex + 2] === "1"
+                    response = { ok: true, alpha: ProcessFixtureState.glassAlpha, blur: ProcessFixtureState.glassBlur }
+                } else {
+                    ProcessFixtureState.shellBlurCalls = ProcessFixtureState.shellBlurCalls.concat([root.command[root.shellBlurIndex + 1]])
+                    response = ProcessFixtureState.shellBlurFailure
+                        ? { ok: false, error: "Falha ao aplicar desfoque no SwayFX." } : { ok: true }
+                }
+                root.stdout.text = JSON.stringify(response)
+                root.stderr.text = ""
+                root.running = false
+                root.exited(response.ok ? 0 : 1, 0)
+                Qt.callLater(function() {
+                    root.stdout.streamFinished()
+                    root.stderr.streamFinished()
+                })
+                return
+            }
             if (root.networkStatusIndex >= 0) {
                 const scan = root.command.indexOf("--scan") >= 0
                 const response = scan ? ProcessFixtureState.networkScanResponse : ProcessFixtureState.networkStatusResponse

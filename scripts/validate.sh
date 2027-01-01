@@ -139,9 +139,9 @@ if [ -n "$SCOPE" ]; then
             while IFS= read -r -d '' f; do qml_tests+=("${f##*/}"); done < <(find tests/qml -maxdepth 1 -name 'tst_*.qml' -print0 | sort -z)
             ;;
         themes)
-            python_tests=(tests.test_theme tests.test_wallpaper_action tests.test_wallpaper_online)
-            qml_tests=(tst_theme_request.qml tst_theme_state_logic.qml tst_gallery_nav.qml tst_appearance_settings_panel.qml tst_wallpaper_online_panel.qml)
-            qml_files=(Theme.qml launcher/ThemePreviewPane.qml launcher/AppearanceSettingsPanel.qml launcher/WallpaperLocalPanel.qml launcher/WallpaperOnlinePanel.qml services/ThemeState.qml services/GlassState.qml services/FontPreferenceState.qml services/WallpaperState.qml tests/qml/tst_theme_request.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_gallery_nav.qml tests/qml/tst_appearance_settings_panel.qml tests/qml/tst_wallpaper_online_panel.qml)
+            python_tests=(tests.test_theme tests.test_wallpaper_action tests.test_wallpaper_online tests.test_compositor_dispatch)
+            qml_tests=(tst_theme_request.qml tst_theme_state_logic.qml tst_gallery_nav.qml tst_appearance_settings_panel.qml tst_wallpaper_online_panel.qml tst_glass_state.qml)
+            qml_files=(Theme.qml launcher/ThemePreviewPane.qml launcher/AppearanceSettingsPanel.qml launcher/WallpaperLocalPanel.qml launcher/WallpaperOnlinePanel.qml services/ThemeState.qml services/GlassState.qml services/FontPreferenceState.qml services/WallpaperState.qml tests/qml/tst_theme_request.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_gallery_nav.qml tests/qml/tst_appearance_settings_panel.qml tests/qml/tst_wallpaper_online_panel.qml tests/qml/tst_glass_state.qml)
             ;;
         spotlight)
             python_tests=(tests.test_spotlight_actions tests.test_emoji_ranking tests.test_system_info)

@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 Item {
     id: root
@@ -11,8 +10,12 @@ Item {
 
     property real alpha: 0.68
     property bool blurEnabled: true
-    property string blurError: ""
+    property bool _blurPending: false
+    readonly property string blurError: swayBlurSettings.error
     readonly property string error: blurError.length > 0 ? blurError : settings.error
+    readonly property bool swaySession: (Quickshell.env("SWAYSOCK") ?? "").length > 0
+        || (Quickshell.env("XDG_CURRENT_DESKTOP") ?? "").toLowerCase()
+            .split(":").some(name => name === "sway" || name === "swayfx")
     readonly property bool loaded: settings.loaded
 
     function setAlpha(value) {
@@ -22,71 +25,75 @@ Item {
     }
 
     function setBlurEnabled(enabled) {
-        const next = Boolean(enabled)
-        root.blurEnabled = next
-        root.blurError = ""
-        blurActionProc.command = [
-            Quickshell.shellDir + "/scripts/session-daemon.sh",
-            "glass-settings",
-            "set-blur",
-            next ? "1" : "0"
-        ]
-        if (blurActionProc.running)
-            blurActionProc.running = false
-        blurActionProc.running = true
+        root.blurEnabled = Boolean(enabled)
+        root._blurPending = true
+        settings.scheduleSave("blur")
     }
 
     function syncCompositor() {
-        if (blurActionProc.running)
-            return
-        blurActionProc.command = [
-            Quickshell.shellDir + "/scripts/session-daemon.sh",
-            "glass-settings",
-            "sync"
-        ]
-        blurActionProc.running = true
+        // The initial load already synchronizes the persisted preference.
+        if (settings.loaded)
+            settings.scheduleSave("sync")
     }
 
-    Process {
-        id: blurActionProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const res = JSON.parse(this.text)
-                    if (!res || !res.ok) {
-                        root.blurError = String(res?.error || "Falha ao aplicar desfoque.")
-                        return
-                    }
-                    root.blurError = ""
-                    if (res.blur !== undefined)
-                        root.blurEnabled = Boolean(res.blur)
-                } catch (e) {
-                    root.blurError = "Resposta inválida ao aplicar desfoque"
+    function applySwayBlur() {
+        if (root.swaySession)
+            swayBlurSettings.scheduleSave("blur")
+    }
+
+    SettingsBinding {
+        id: settings
+        objectName: "glass-settings-binding"
+        loadCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "sync"]
+        value: ({ alpha: root.alpha, blur: root.blurEnabled })
+        debounceInterval: 250
+        fallbackErrors: ({
+            load: "Resposta inválida ao carregar aparência",
+            "save:alpha": "Resposta inválida ao salvar aparência",
+            "save:blur": "Não foi possível salvar o desfoque.",
+            "save:sync": "Não foi possível reaplicar o desfoque."
+        })
+        saveCommandFactory: function(snapshot, kind) {
+            const command = [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings"]
+            if (kind === "sync")
+                return command.concat(["sync"])
+            if (kind === "blur")
+                return command.concat(["set-blur", snapshot.blur ? "1" : "0"])
+            return command.concat(["set", String(snapshot.alpha)])
+        }
+        onOperationFinished: function(operation, kind, response, snapshot, revision,
+                                      success, current, changedKinds) {
+            if (operation === "save" && kind === "blur" && current)
+                root._blurPending = false
+            if (!success)
+                return
+            if (operation === "load") {
+                if (!changedKinds.includes("alpha") && Number.isFinite(Number(response.alpha)))
+                    root.alpha = Math.max(0.35, Math.min(0.90, Number(response.alpha)))
+                if (!changedKinds.includes("blur") && response.blur !== undefined) {
+                    root.blurEnabled = Boolean(response.blur)
+                    root.applySwayBlur()
                 }
+            } else if ((kind === "blur" || kind === "sync") && current) {
+                if (kind === "sync" && !root._blurPending && response.blur !== undefined)
+                    root.blurEnabled = Boolean(response.blur)
+                root.applySwayBlur()
             }
         }
     }
 
     SettingsBinding {
-        id: settings
-        loadCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "get"]
-        value: root.alpha
-        debounceInterval: 250
-        fallbackErrors: ({
-            load: "Resposta inválida ao carregar aparência",
-            "save:alpha": "Resposta inválida ao salvar aparência"
-        })
+        id: swayBlurSettings
+        objectName: "glass-compositor-binding"
+        autoLoad: false
+        loaded: true
+        timeoutMs: 5000
+        debounceInterval: 0
+        value: root.blurEnabled
+        fallbackErrors: ({ save: "Não foi possível aplicar o desfoque no SwayFX." })
         saveCommandFactory: function(snapshot) {
-            return [Quickshell.shellDir + "/scripts/session-daemon.sh", "glass-settings", "set", String(snapshot)]
-        }
-        onOperationFinished: function(operation, kind, response, snapshot, revision,
-                                      success, current, changedKinds) {
-            if (operation !== "load" || !success)
-                return
-            if (!changedKinds.includes("alpha") && response.ok && Number.isFinite(Number(response.alpha)))
-                root.alpha = Math.max(0.35, Math.min(0.90, Number(response.alpha)))
-            if (response.ok && response.blur !== undefined)
-                root.blurEnabled = Boolean(response.blur)
+            return [Quickshell.shellDir + "/scripts/compositor-dispatch.sh",
+                    "shell-blur", snapshot ? "on" : "off"]
         }
     }
 }

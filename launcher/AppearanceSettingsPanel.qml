@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.controlcenter
+import qs.components
 
 // shared-ui-guard: allow — appearance controls combine swatches and opacity, not a popup list row.
 
@@ -309,7 +310,7 @@ Item {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: ((root.glassExpanded || root.kbZone === "glass") ? "▾ " : "▸ ") + "Transparência das superfícies"
+                        text: ((root.glassExpanded || root.kbZone === "glass") ? "▾ " : "▸ ") + "Transparência e desfoque"
                         color: root.kbZone === "glass" ? root.cAccent : root.cSecondary
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -394,7 +395,7 @@ Item {
                         spacing: 2
 
                         Text {
-                            text: "Desfoque do shell (Hyprland)"
+                            text: "Desfoque do Lume"
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption
@@ -403,7 +404,7 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: "Aplica blur nas janelas e popups do shell via IPC"
+                            text: "Desfoca o fundo da barra e dos popups; mantém a transparência."
                             color: root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -411,33 +412,12 @@ Item {
                         }
                     }
 
-                    Rectangle {
-                        id: blurTogglePill
+                    MaterialSwitch {
                         objectName: "glass-blur-toggle"
-                        Layout.preferredWidth: blurToggleLabel.implicitWidth + 24
-                        Layout.preferredHeight: 26
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: 13
-                        color: root.glassBlurEnabled
-                               ? root.themeColors.withAlpha(root.cAccent, 0.22)
-                               : (blurHov.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
-                        border.width: 1
-                        border.color: root.glassBlurEnabled ? root.cAccent : root.themeColors.adaptiveCardBorder
-
-                        Text {
-                            id: blurToggleLabel
-                            anchors.centerIn: parent
-                            text: root.glassBlurEnabled ? "Ativado" : "Desativado"
-                            color: root.glassBlurEnabled ? root.cAccent : root.cSecondary
-                            font.family: root.themeColors.fontFamily
-                            font.pixelSize: root.themeColors.typeTokens.meta
-                            font.weight: Font.DemiBold
-                        }
-
-                        HoverHandler { id: blurHov; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: root.blurToggleRequested(!root.glassBlurEnabled)
-                        }
+                        theme: root.themeColors
+                        checked: root.glassBlurEnabled
+                        accessibleLabel: "Desfoque do Lume"
+                        onClicked: root.blurToggleRequested(checked)
                     }
                 }
             }

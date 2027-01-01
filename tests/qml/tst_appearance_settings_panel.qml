@@ -24,6 +24,11 @@ TestCase {
 
     readonly property var testTheme: ({
         accent: "#89b4fa",
+        primary: "#89b4fa",
+        primaryForeground: "#1e1e2e",
+        outline: "#585b70",
+        motionStandard: 0,
+        stateLayer: function(color, state) { return "transparent" },
         foreground: "#cdd6f4",
         offWhite: "#bac2de",
         textMuted: "#a6adc8",
@@ -38,7 +43,7 @@ TestCase {
         qmlAnimationsEnabled: false,
         motionFast: 120,
         motionEasing: Easing.OutCubic,
-        spacingTokens: ({sm: 6, md: 10}),
+        spacingTokens: ({xs: 4, sm: 6, md: 10, xl: 20}),
         typeTokens: ({meta: 9, body: 12, caption: 10}),
         fontFamily: "Sans",
         nerdFontFamily: "Sans",
@@ -141,6 +146,23 @@ TestCase {
         verify(blurToggle !== null)
         mouseClick(blurToggle, blurToggle.width / 2, blurToggle.height / 2)
         compare(blurToggleRequests, [false])
+    }
+
+    function test_blurSwitchEnablesAndStaysUnavailableOnLabwc() {
+        panel.glassExpanded = true
+        panel.glassBlurEnabled = false
+        testCase.blurToggleRequests = []
+        waitForRendering(panel)
+        const toggle = findChild(panel, "glass-blur-toggle")
+        verify(toggle.visible)
+        compare(toggle.checked, false)
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2)
+        compare(testCase.blurToggleRequests, [true])
+        panel.labwcSession = true
+        verify(!toggle.visible)
+        panel.labwcSession = false
+        panel.glassBlurEnabled = true
+        testCase.blurToggleRequests = []
     }
 
     function test_typographyControlsAndFilter() {

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import os
+import json
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -146,6 +148,88 @@ class TestHyprlandDispatch(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0, f"Unexpectedly succeeded: {args}")
             self.assertFalse(self.capture.exists(), f"hyprctl called for invalid args: {args}")
+
+
+class TestShellBlurDispatch(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.temp_path = Path(self.temp_dir.name)
+        self.capture = self.temp_path / "swaymsg.jsonl"
+        fake_swaymsg = self.temp_path / "swaymsg"
+        fake_swaymsg.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, sys\n"
+            "with open(os.environ['SWAY_CAPTURE'], 'a') as target:\n"
+            "    target.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "print(os.environ.get('SWAY_REPLY', '[{\"success\":true}]'))\n"
+            "sys.exit(int(os.environ.get('SWAY_EXIT', '0')))\n"
+        )
+        fake_swaymsg.chmod(0o755)
+        self.env = os.environ.copy()
+        self.env.update({
+            "PATH": f"{self.temp_path}:{self.env.get('PATH', '')}",
+            "XDG_CURRENT_DESKTOP": "swayfx:Wayland",
+            "SWAYSOCK": "/fake-sway.sock",
+            "SWAY_CAPTURE": str(self.capture),
+        })
+
+    def run_blur(self, state):
+        result = subprocess.run([str(DISPATCH), "shell-blur", state],
+                                env=self.env, capture_output=True, text=True, check=False)
+        return result, json.loads(result.stdout)
+
+    def commands(self):
+        return [json.loads(line)[-1] for line in self.capture.read_text().splitlines()]
+
+    def test_disables_only_shell_layers(self):
+        result, payload = self.run_blur("off")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(payload["blur"])
+        self.assertEqual(self.commands(), [
+            'layer_effects "quickshell" blur disable',
+            'layer_effects "lume-shell-transparent-bar" blur disable',
+        ])
+
+    def test_enables_popup_blur_without_blurring_transparent_scrim(self):
+        result, payload = self.run_blur("on")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(payload["blur"])
+        self.assertEqual(self.commands(), [
+            'layer_effects "quickshell" blur_ignore_transparent enable',
+            'layer_effects "quickshell" blur enable',
+            'layer_effects "lume-shell-transparent-bar" blur disable',
+        ])
+
+    def test_detects_sway_socket_without_desktop_name(self):
+        self.env["XDG_CURRENT_DESKTOP"] = ""
+        result, payload = self.run_blur("off")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(payload["ok"])
+
+    def test_rejects_invalid_state_without_ipc(self):
+        result, payload = self.run_blur("off; blur disable")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(payload["ok"])
+        self.assertFalse(self.capture.exists())
+
+    def test_rejects_unsupported_desktop_without_ipc(self):
+        self.env["XDG_CURRENT_DESKTOP"] = "labwc"
+        self.env.pop("SWAYSOCK", None)
+        result, payload = self.run_blur("off")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(payload["ok"])
+        self.assertFalse(self.capture.exists())
+
+    def test_reports_rejected_malformed_and_failed_ipc(self):
+        for reply, exit_code in (("[{\"success\":false}]", "0"),
+                                 ("invalid JSON", "0"), ("[]", "0"),
+                                 ("[{\"success\":true}]", "1")):
+            with self.subTest(reply=reply, exit_code=exit_code):
+                self.env.update(SWAY_REPLY=reply, SWAY_EXIT=exit_code)
+                result, payload = self.run_blur("off")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(payload["ok"])
 
 
 if __name__ == "__main__":
