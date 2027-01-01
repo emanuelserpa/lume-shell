@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "pt-BR"
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!packaging/arch/src/**"
+    - "!packaging/arch/pkg/**"
+    - "!assets/**"
+    - "!**/*.lock"
+  path_instructions:
+    - path: "**/*.qml"
+      instructions: |
+        Verifique aderência ao AGENTS.md: reutilizar tokens de Theme.qml e
+        componentes compartilhados (BarPopupWindow, PopupCard, MaterialSwitch).
+        Evitar animações infinitas a 60 FPS na barra, lógica de sistema em QML
+        ou segredos em argv.
+    - path: "scripts/**"
+      instructions: |
+        Comandos de compositor devem ficar em scripts/compositor-dispatch.sh.
+        Garantir subprocessos com timeout/limites, caminhos XDG e que senhas
+        Wi-Fi vão ao nmcli --ask via stdin (nunca em argv).
+    - path: "system/**"
+      instructions: |
+        Revisar segurança (validação de PIN/passkey, redação de dados sensíveis
+        em logs/erros), ciclo de vida de IPC/D-Bus e regressões de concorrência.
+
+chat:
+  auto_reply: true
