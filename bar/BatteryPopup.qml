@@ -555,7 +555,7 @@ PopupWindow {
                         TapHandler {
                             onTapped: {
                                 root.visible = false
-                                Quickshell.execDetached(["quickshell", "ipc", "call", "spotlight", "energy"])
+                                Quickshell.execDetached(["quickshell", "ipc", "--path", Quickshell.shellDir, "call", "spotlight", "energy"])
                             }
                         }
                     }

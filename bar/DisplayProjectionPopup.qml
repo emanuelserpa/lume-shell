@@ -242,7 +242,7 @@ PopupWindow {
                 TapHandler {
                     onTapped: {
                         DisplayProjectionState.close()
-                        Quickshell.execDetached(["quickshell", "ipc", "call", "spotlight", "displayEnergy"])
+                        Quickshell.execDetached(["quickshell", "ipc", "--path", Quickshell.shellDir, "call", "spotlight", "displayEnergy"])
                     }
                 }
             }

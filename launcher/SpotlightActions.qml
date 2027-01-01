@@ -75,7 +75,7 @@ QtObject {
                 kind: "config_category",
                 prefix: ":conectividade ",
                 section: "Utilitários",
-                title: "Connectivity",
+                title: "Conectividade",
                 subtitle: "Bluetooth, adaptadores, pareamento e gerenciamento de dispositivos",
                 aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "parear", "dispositivos bluetooth"],
                 icon: "󰂯",
@@ -240,7 +240,7 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":conectividade ",
-                title: ptBr ? "Connectivity — Bluetooth" : "Connectivity — Bluetooth",
+                title: ptBr ? "Conectividade — Bluetooth" : "Connectivity — Bluetooth",
                 subtitle: ptBr ? "Gerenciar adaptadores, pareamento e dispositivos Bluetooth" : "Manage Bluetooth adapters, pairing and devices",
                 aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device", "Connectivity", "Conectividade"],
                 icon: "󰂯",

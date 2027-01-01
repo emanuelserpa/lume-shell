@@ -208,7 +208,7 @@ PopupWindow {
                     theme: root.theme
                     tablerIcon: "bluetooth"
                     title: "Nenhum dispositivo salvo"
-                    subtitle: "Abra Connectivity para procurar e parear"
+                    subtitle: "Abra Conectividade para procurar e parear"
                 }
 
                 // Conectados
@@ -435,7 +435,7 @@ PopupWindow {
                     }
 
                     Text {
-                        text: "Gerenciar em Connectivity"
+                        text: "Gerenciar em Conectividade"
                         color: manageHover.hovered ? root.theme.primary : root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
