@@ -100,6 +100,10 @@ Item {
         highlighted: popup.visible
 
         tooltipText: {
+            if (NetworkState.statusError.length > 0)
+                return NetworkState.statusError
+            if (!NetworkState.wifiStateReady)
+                return "Carregando estado da rede…"
             const baseTooltip = root.networkType === "ethernet"
                                 ? "Conectado por cabo"
                                 : (root.activeSsid.length > 0
@@ -135,6 +139,7 @@ Item {
             networkData: NetworkState.popupData
             wifiStateReady: NetworkState.wifiStateReady
             wifiScanLoading: NetworkState.wifiScanLoading
+            queryError: NetworkState.statusError || NetworkState.scanError
             errorText: NetworkState.errorText
             errorTarget: NetworkState.errorTarget
             busy: NetworkState.busy

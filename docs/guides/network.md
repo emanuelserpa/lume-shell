@@ -6,6 +6,24 @@ Quickshell UI -> helper scripts -> `nmcli` -> NetworkManager.
 
 This architecture is intentionally pragmatic.
 
+`services/NetworkState.qml` shares status, explicit scans and serialized actions
+between the bar popup and Spotlight's `Conectividade → Rede` pane. Open surfaces
+hold the cheap status polling interval at 2 seconds; it returns to 8 seconds
+after the last surface closes. Holder changes never request a radio scan.
+Failed status/scan queries have separate, retryable errors; a failed query is
+not a successful report that the Wi-Fi radio is off.
+
+The Spotlight pane receives its shared state from `ConnectivityPane`. Row taps
+use `PopupListRow.interactionHandlers`. A password prompt pins the selected
+SSID/profile, focuses its input, and clears the input if the target disappears,
+changes profile, connects, or the pane closes. Connection state comes from the
+latest cheap status, rather than an old scan's `active` flag.
+
+Offline QML regressions in `tst_network_pane.qml` exercise real row taps, keyboard
+password entry, target changes and stale scans with an injected backend.
+`tst_network_state.qml` uses mocked processes for query failures, recovery and
+shared polling holders; neither test requires a live NetworkManager session.
+
 ## Secret handling
 
 Wi-Fi passwords are not passed via command-line argv. Manual password entry,
@@ -49,8 +67,8 @@ opens Quickshell's password dialog, which sends the password to
   is unsupported;
 - Contextual activity, inline errors, and captive portal detection.
 - Busy state, contextual error target, and timed error dismissal use the shared
-  `ActionFeedback.qml`; Wi-Fi input and action process handling remain local to
-  the network module.
+  `ActionFeedback.qml` owned by `NetworkState`; password entry remains local to
+  each UI, while the shared service owns the action process.
 - The title, connection status, and leading icon layout use
   `components/PopupHeader.qml`; theme-tinted local vector icons identify Wi-Fi
   signal, Ethernet, security, search, transfer, QR, and speed-test actions.

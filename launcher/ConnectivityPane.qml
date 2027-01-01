@@ -39,6 +39,8 @@ Item {
 
     readonly property string contextSummary: {
         if (root.section === "network") {
+            if (NetworkState.statusError.length > 0)
+                return "Estado de rede indisponível · Tab troca aba"
             if (!NetworkState.wifiStateReady)
                 return "Carregando estado de rede…"
             const base = NetworkState.activeType === "ethernet"
@@ -196,6 +198,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             themeColors: root.themeColors
+            networkState: NetworkState
             active: root.active && root.section === "network"
             searchFilter: root.searchFilter
             onSearchFocusRequested: root.searchFocusRequested()

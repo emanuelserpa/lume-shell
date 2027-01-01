@@ -11,6 +11,7 @@ BarPopupWindow {
 
     property var networkData: ({})
     property bool wifiStateReady: false
+    property string queryError: ""
     property bool wifiScanLoading: false
     property string errorText: ""
     property string errorTarget: ""
@@ -239,7 +240,7 @@ BarPopupWindow {
             title: root.activeSsid.length > 0
                    ? root.activeSsid
                    : (root.networkData?.active_type === "ethernet" ? "Ethernet" : "Sem conexão")
-            subtitle: !root.wifiStateReady
+            subtitle: root.queryError.length > 0 ? root.queryError : !root.wifiStateReady
                       ? "Carregando estado da rede…"
                       : (root.busyTarget === "__wifi__"
                       ? "Aplicando alteração…"
@@ -251,7 +252,7 @@ BarPopupWindow {
                                ? ((root.networkData?.active_freq ? root.networkData.active_freq + " • " : "") +
                                   (root.networkData?.active_ip ? root.networkData.active_ip : "Conectado"))
                                : "Nenhuma rede conectada"))))
-            subtitleColor: root.errorTarget === "__wifi__" && root.errorText.length > 0
+            subtitleColor: root.queryError.length > 0 || (root.errorTarget === "__wifi__" && root.errorText.length > 0)
                            ? root.theme.red
                            : (root.busyTarget === "__wifi__"
                               ? root.theme.primary
@@ -338,6 +339,7 @@ BarPopupWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 theme: root.theme
                 checked: root.wifiEnabled
+                enabled: root.wifiStateReady && !root.busy
                 accessibleLabel: "Wi-Fi"
                 onClicked: root.wifiToggleRequested(checked)
             }

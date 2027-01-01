@@ -5,6 +5,7 @@ QtObject {
     id: root
     property list<string> command: []
     property bool running: false
+    property bool stdinEnabled: false
     property StdioCollector stdout: StdioCollector {}
     property StdioCollector stderr: StdioCollector {}
     signal started()
@@ -12,11 +13,14 @@ QtObject {
 
     readonly property int fixtureIndex: command.indexOf("fixture")
     readonly property int workspaceSettingsIndex: command.indexOf("workspace-settings")
+    readonly property int networkStatusIndex: command.indexOf("network-status")
 
     onRunningChanged: {
         if (!running)
             return
         Quickshell.lastProcessCommand = root.command
+        if (root.networkStatusIndex >= 0 && ProcessFixtureState.networkStartupFailure)
+            return
         if (String(command[fixtureIndex + 3] ?? "") === "startup-fail")
             return
         root.started()
@@ -34,6 +38,23 @@ QtObject {
         }
         repeat: false
         onTriggered: {
+            if (root.networkStatusIndex >= 0) {
+                const scan = root.command.indexOf("--scan") >= 0
+                const response = scan ? ProcessFixtureState.networkScanResponse : ProcessFixtureState.networkStatusResponse
+                if (scan)
+                    ProcessFixtureState.networkScanRequests++
+                else
+                    ProcessFixtureState.networkStatusRequests++
+                root.stdout.text = typeof response === "string" ? response : JSON.stringify(response)
+                root.stderr.text = ""
+                root.running = false
+                root.exited(response?.ok === false ? 1 : (scan ? 0 : ProcessFixtureState.networkStatusExitCode), 0)
+                Qt.callLater(function() {
+                    root.stdout.streamFinished()
+                    root.stderr.streamFinished()
+                })
+                return
+            }
             if (root.workspaceSettingsIndex >= 0) {
                 const operation = String(root.command[root.workspaceSettingsIndex + 1] ?? "")
                 let result
