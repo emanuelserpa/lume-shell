@@ -112,10 +112,7 @@ Item {
         }
 
         tooltipText: BarPreferenceState.formatClockFullDate(clock.date)
-            + "\n"
-            + (IdleState.inhibited
-               ? "Calendário e clima • Tela mantida acesa (botão direito)"
-               : "Calendário e clima • Botão direito: manter tela acesa")
+            + (IdleState.inhibited ? "\nTela mantida acesa" : "")
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {
