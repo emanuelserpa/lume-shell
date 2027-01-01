@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import qs.components
 import qs.services
@@ -56,6 +57,16 @@ Pill {
 
     onCatModeChanged: catFrame = 0
 
+    readonly property var catFrames: [
+        "bar-cat-idle",
+        "bar-cat-walk-0", "bar-cat-walk-1", "bar-cat-walk-2", "bar-cat-walk-3",
+        "bar-cat-walk-4", "bar-cat-walk-5", "bar-cat-walk-6", "bar-cat-walk-7",
+        "bar-cat-run-0", "bar-cat-run-1", "bar-cat-run-2", "bar-cat-run-3",
+        "bar-cat-run-4", "bar-cat-run-5"
+    ]
+    readonly property string activeCatFrameName: RunnerLogic.frameIconName(root.cpuPercent, root.catFrame)
+    readonly property int activeCatFrameIndex: Math.max(0, root.catFrames.indexOf(root.activeCatFrameName))
+
     Item {
         id: catRunnerBox
         z: 1
@@ -63,33 +74,32 @@ Pill {
         height: root.iconSize + 1
         width: Math.round(height * 24 / 22)
 
-        TablerIcon {
-            anchors.fill: parent
-            iconName: RunnerLogic.frameIconName(root.cpuPercent, root.catFrame)
-            iconColor: root.iconColor
-        }
-
-        // Pre-warm Qt's pixmap cache so frame transitions stay flicker-free with a single TablerIcon.
+        // Keep every cat SVG pre-loaded with matching mipmap settings so ticks
+        // only swap the texture reference instead of re-decoding SVGs.
         Repeater {
-            model: [
-                "bar-cat-idle",
-                "bar-cat-walk-0", "bar-cat-walk-1", "bar-cat-walk-2", "bar-cat-walk-3",
-                "bar-cat-walk-4", "bar-cat-walk-5", "bar-cat-walk-6", "bar-cat-walk-7",
-                "bar-cat-run-0", "bar-cat-run-1", "bar-cat-run-2", "bar-cat-run-3",
-                "bar-cat-run-4", "bar-cat-run-5"
-            ]
+            id: catFrameRepeater
+            model: root.catFrames
 
             delegate: Image {
                 required property string modelData
-                width: 1
-                height: 1
+                anchors.fill: parent
                 visible: false
                 source: Qt.resolvedUrl("../assets/tabler/" + modelData + ".svg")
                 sourceSize.width: Math.max(24, Math.round(catRunnerBox.width * 2))
                 sourceSize.height: Math.max(24, Math.round(catRunnerBox.height * 2))
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
+                smooth: true
+                mipmap: true
             }
+        }
+
+        MultiEffect {
+            anchors.fill: parent
+            source: catFrameRepeater.itemAt(root.activeCatFrameIndex)
+            visible: source !== null
+            colorization: 1.0
+            colorizationColor: root.iconColor
         }
     }
 

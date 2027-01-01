@@ -56,8 +56,6 @@ Item {
                 readonly property bool selected: index === root.selectedIndex
                 readonly property bool playingInactive:
                     root.indicatePlaying && !selected && Boolean(playerData?.isPlaying)
-                property real playingPulse: 0.32
-                property real playingScale: 0.94
                 width: playerData !== null ? (root.compact ? 14 : 28) : 0
                 height: root.compact ? 20 : 24
                 activeFocusOnTab: playerData !== null
@@ -79,43 +77,6 @@ Item {
                 Keys.onReturnPressed: root.playerSelected(playerData)
                 Keys.onSpacePressed: root.playerSelected(playerData)
 
-                SequentialAnimation {
-                    running: dotDelegate.playingInactive && root.theme.qmlAnimationsEnabled
-                    loops: Animation.Infinite
-                    ParallelAnimation {
-                        NumberAnimation {
-                            target: dotDelegate
-                            property: "playingPulse"
-                            to: 0.58
-                            duration: 900
-                            easing.type: Easing.InOutSine
-                        }
-                        NumberAnimation {
-                            target: dotDelegate
-                            property: "playingScale"
-                            to: 1.08
-                            duration: 900
-                            easing.type: Easing.InOutSine
-                        }
-                    }
-                    ParallelAnimation {
-                        NumberAnimation {
-                            target: dotDelegate
-                            property: "playingPulse"
-                            to: 0.32
-                            duration: 900
-                            easing.type: Easing.InOutSine
-                        }
-                        NumberAnimation {
-                            target: dotDelegate
-                            property: "playingScale"
-                            to: 0.94
-                            duration: 900
-                            easing.type: Easing.InOutSine
-                        }
-                    }
-                }
-
                 Rectangle {
                     anchors.centerIn: parent
                     width: dotDelegate.selected
@@ -123,11 +84,13 @@ Item {
                         : (root.compact ? 4 : 6)
                     height: root.compact ? 5 : 6
                     radius: height / 2
+                    // Steady neutral contrast instead of reusing the selected
+                    // player's accent color or running a 60 FPS pulse.
                     color: dotDelegate.selected
                         ? root.accent
-                        : root.theme.withAlpha(root.theme.surfaceVariantForeground, 0.65)
-                    opacity: dotDelegate.playingInactive ? dotDelegate.playingPulse : 1
-                    scale: dotDelegate.playingInactive ? dotDelegate.playingScale : 1
+                        : (dotDelegate.playingInactive
+                           ? root.theme.withAlpha(root.theme.foreground, 0.85)
+                           : root.theme.withAlpha(root.theme.surfaceVariantForeground, 0.45))
 
                     Behavior on width {
                         enabled: root.theme.qmlAnimationsEnabled

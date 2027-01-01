@@ -159,77 +159,16 @@ Item {
                         font.pixelSize: 13
                     }
 
-                    // Subtle border overlay
+                    // Subtle border tint while playing instead of a 60 FPS
+                    // equalizer animation or thick neon outline.
                     Rectangle {
                         anchors.fill: parent
                         radius: 4
                         color: "transparent"
                         border.width: 1
-                        border.color: root.theme.withAlpha(root.theme.outline, 0.18)
-                    }
-                }
-            }
-
-            // Live mini audio visualizer bars (anchored to bottom, growing upwards)
-            Item {
-                width: 10
-                height: 12
-                anchors.verticalCenter: parent.verticalCenter
-                visible: Boolean(root.currentPlayer?.isPlaying)
-
-                Row {
-                    anchors.bottom: parent.bottom
-                    spacing: 2
-
-                    Item {
-                        width: 2
-                        height: 12
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            width: 2
-                            radius: 1
-                            color: root.playerAccent
-                            SequentialAnimation on height {
-                                running: Boolean(root.currentPlayer?.isPlaying)
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 3; to: 11; duration: 400; easing.type: Easing.InOutQuad }
-                                NumberAnimation { from: 11; to: 3; duration: 400; easing.type: Easing.InOutQuad }
-                            }
-                        }
-                    }
-
-                    Item {
-                        width: 2
-                        height: 12
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            width: 2
-                            radius: 1
-                            color: root.playerAccent
-                            SequentialAnimation on height {
-                                running: Boolean(root.currentPlayer?.isPlaying)
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 10; to: 4; duration: 320; easing.type: Easing.InOutQuad }
-                                NumberAnimation { from: 4; to: 10; duration: 320; easing.type: Easing.InOutQuad }
-                            }
-                        }
-                    }
-
-                    Item {
-                        width: 2
-                        height: 12
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            width: 2
-                            radius: 1
-                            color: root.playerAccent
-                            SequentialAnimation on height {
-                                running: Boolean(root.currentPlayer?.isPlaying)
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 4; to: 12; duration: 480; easing.type: Easing.InOutQuad }
-                                NumberAnimation { from: 12; to: 4; duration: 480; easing.type: Easing.InOutQuad }
-                            }
-                        }
+                        border.color: Boolean(root.currentPlayer?.isPlaying)
+                            ? root.theme.withAlpha(root.playerAccent, 0.38)
+                            : root.theme.withAlpha(root.theme.outline, 0.18)
                     }
                 }
             }
