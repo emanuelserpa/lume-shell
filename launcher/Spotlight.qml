@@ -76,7 +76,7 @@ PanelWindow {
     readonly property color launcherForeground: palette.surfaceForeground
     readonly property color launcherSecondary: palette.surfaceVariantForeground
     readonly property color launcherMuted: palette.surfaceVariantForeground
-    readonly property color launcherBackground: palette.popupBackground
+    readonly property color launcherBackground: palette.background
     readonly property color launcherSurface: palette.surface
     readonly property color launcherSurfaceHover: palette.surfaceHover
     readonly property color launcherPrimary: palette.primary

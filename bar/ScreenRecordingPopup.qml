@@ -4,11 +4,8 @@ import QtQuick
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     property bool recording: false
     property bool hasAudio: false
     property string audioMode: "none"
@@ -35,19 +32,10 @@ PopupWindow {
                 : (nextSystem ? "system" : "none")
     }
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-    implicitWidth: 302
-    implicitHeight: popupContent.implicitHeight + root.theme.popupInsets.outer * 2
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: 302
+    popupHeight: popupContent.implicitHeight + root.theme.popupInsets.outer * 2
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -59,6 +47,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         Keys.onEscapePressed: root.visible = false

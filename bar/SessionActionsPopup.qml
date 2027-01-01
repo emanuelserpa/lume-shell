@@ -4,11 +4,8 @@ import QtQuick
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     property bool ownerActive: false
     property bool confirmationOnly: false
     property bool confirming: false
@@ -36,20 +33,10 @@ PopupWindow {
           ? "Reiniciar"
           : "Desligar"
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: 232
-    implicitHeight: confirming ? 176 : 236
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: 232
+    popupHeight: confirming ? 176 : 236
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -118,6 +105,7 @@ PopupWindow {
     PopupCard {
         id: menuCard
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         focus: true

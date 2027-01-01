@@ -43,6 +43,7 @@ PanelWindow {
     PopupCard {
         id: card
         theme: palette
+        cardColor: palette.background
         opened: root.visible
         width: parent.width
         implicitHeight: promptContent.implicitHeight + 16

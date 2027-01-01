@@ -2,11 +2,8 @@ import QtQuick
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     property string ssid: ""
     property string uuid: ""
     property string errorText: ""
@@ -15,20 +12,10 @@ PopupWindow {
 
     signal connectRequested(string ssid, string password)
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: root.theme.popupWidths.medium
-    implicitHeight: 184
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.medium
+    popupHeight: 184
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -67,6 +54,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         focus: true

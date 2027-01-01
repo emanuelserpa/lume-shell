@@ -5,11 +5,8 @@ import QtQuick.Layouts
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     property var repoData: ({})
     property var aurData: ({})
@@ -141,21 +138,10 @@ PopupWindow {
         return rows
     }
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom
-    anchor.gravity: Edges.Bottom
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.smallPlus
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: 348
-    implicitHeight: contentColumn.implicitHeight + root.theme.popupInsets.standard * 2
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: 348
+    popupHeight: contentColumn.implicitHeight + root.theme.popupInsets.standard * 2
+    topGap: root.theme.popupInsets.smallPlus
+    align: "center"
     visible: false
     grabFocus: true
 
@@ -187,6 +173,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
 

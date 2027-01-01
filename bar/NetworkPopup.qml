@@ -6,11 +6,8 @@ import Quickshell.Io
 import qs.components
 import "../services/NetworkPingLogic.js" as NetworkPingLogic
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     property var networkData: ({})
     property bool wifiStateReady: false
@@ -65,22 +62,21 @@ PopupWindow {
     readonly property string activeDevice: String(networkData?.active_device ?? "")
     readonly property bool hasActiveConnection: root.activeSsid.length > 0 || root.networkData?.active_type === "ethernet"
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    readonly property real fixedHeaderHeight: 14 + 38 + 10 + 1 + 10 + 14 // 87px
-    implicitWidth: root.theme.popupWidths.large
-    implicitHeight: Math.min(560, fixedHeaderHeight + Math.min(440, scrollContent.implicitHeight))
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    readonly property real footerHeight: 36
+    readonly property real fixedChromeHeight: (
+        root.theme.popupInsets.outer
+        + 38
+        + root.theme.popupInsets.standard
+        + 1
+        + root.theme.popupInsets.standard
+        + root.theme.spacingTokens.sm
+        + 1
+        + root.footerHeight
+    ) // 116px
+    popupWidth: root.theme.popupWidths.large
+    popupHeight: Math.min(560, fixedChromeHeight + Math.min(440, scrollContent.implicitHeight))
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -226,6 +222,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         cardClip: true
@@ -1435,7 +1432,7 @@ PopupWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 36
+            height: root.footerHeight
 
             Rectangle {
                 anchors.fill: parent

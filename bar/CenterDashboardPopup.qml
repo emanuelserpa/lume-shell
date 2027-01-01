@@ -6,12 +6,8 @@ import Quickshell
 import qs.components
 import qs.services
 
-PopupWindow {
-
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     // Weather properties
     property var weatherData: WeatherState.weatherData
@@ -39,15 +35,8 @@ PopupWindow {
     signal cityAdded(string id, string name, string region, string country,
                      real latitude, real longitude)
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom
-    anchor.gravity: Edges.Bottom
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
+    topGap: root.theme.popupInsets.small
+    align: "center"
 
     readonly property real screenWidth: target?.Screen?.width ?? 1600
     readonly property real screenHeight: target?.Screen?.height ?? 900
@@ -69,11 +58,8 @@ PopupWindow {
         return progress < 0.5 ? 0 : 1
     }
 
-    implicitWidth: Math.min(700, maxAllowedWidth)
-    implicitHeight: Math.min(needsScroll ? 438 : 426, maxAllowedHeight)
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: Math.min(700, maxAllowedWidth)
+    popupHeight: Math.min(needsScroll ? 438 : 426, maxAllowedHeight)
     visible: false
     grabFocus: true
 
@@ -121,6 +107,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         Keys.onEscapePressed: root.visible = false

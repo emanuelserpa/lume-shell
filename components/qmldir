@@ -4,6 +4,7 @@ MaterialSwitch 1.0 MaterialSwitch.qml
 SettingToggleRow 1.0 SettingToggleRow.qml
 Pill 1.0 Pill.qml
 BarIslandSurface 1.0 BarIslandSurface.qml
+BarPopupWindow 1.0 BarPopupWindow.qml
 HolidayPill 1.0 HolidayPill.qml
 PopupCard 1.0 PopupCard.qml
 PopupHeader 1.0 PopupHeader.qml

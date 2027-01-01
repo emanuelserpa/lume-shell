@@ -5,11 +5,8 @@ import Quickshell
 import qs.components
 import qs.services
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     required property bool ownerActive
 
     property int selectedIndex: 0
@@ -21,22 +18,14 @@ PopupWindow {
     }
     readonly property int connectedMonitorCount: DisplayProjectionState.statusData.monitors?.length ?? 0
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: root.theme.popupWidths.medium
-    implicitHeight: 318
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.medium
+    popupHeight: 318
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: root.ownerActive && DisplayProjectionState.opened
     grabFocus: true
+    dismissOnBackdropClick: false
+    onDismissRequested: DisplayProjectionState.close()
 
     function activate(index) {
         if (index < 0 || index >= root.modes.length || DisplayProjectionState.busy)
@@ -56,6 +45,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         cardClip: true

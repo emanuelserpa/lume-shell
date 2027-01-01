@@ -7,11 +7,8 @@ import qs.components
 import qs.controlcenter
 import qs.services
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     property var sink: null
     property var source: null
@@ -25,21 +22,11 @@ PopupWindow {
 
     readonly property real maxAllowedHeight: Math.max(300, (target?.Screen?.height ?? 900) - 60)
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: root.theme.popupWidths.large
-    implicitHeight: Math.min(820, maxAllowedHeight,
-                             audioContentList.contentHeight + root.theme.popupInsets.large * 2)
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.large
+    popupHeight: Math.min(820, maxAllowedHeight,
+                          audioContentList.contentHeight + root.theme.popupInsets.large * 2)
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -482,6 +469,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
 
