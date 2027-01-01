@@ -10,6 +10,7 @@ PopupWindow {
     property bool openLeft: false
     property bool requestedVisible: false
     property int showDelay: 500
+    property int autoHideDelay: 5000
     property int maximumTextWidth: 244
     property bool tooltipShown: false
 
@@ -50,10 +51,11 @@ PopupWindow {
     visible: root.tooltipShown && root.text.length > 0
 
     onRequestedVisibleChanged: {
-        if (requestedVisible && text.length > 0) {
+        if (requestedVisible && text.length > 0 && (!target || target.visible)) {
             showTimer.restart()
         } else {
             showTimer.stop()
+            autoHideTimer.stop()
             tooltipShown = false
         }
     }
@@ -61,7 +63,26 @@ PopupWindow {
     onTextChanged: {
         if (text.length === 0) {
             showTimer.stop()
+            autoHideTimer.stop()
             tooltipShown = false
+        }
+    }
+
+    onTooltipShownChanged: {
+        if (tooltipShown && root.autoHideDelay > 0)
+            autoHideTimer.restart()
+        else
+            autoHideTimer.stop()
+    }
+
+    Connections {
+        target: root.target
+        function onVisibleChanged() {
+            if (root.target && !root.target.visible) {
+                showTimer.stop()
+                autoHideTimer.stop()
+                root.tooltipShown = false
+            }
         }
     }
 
@@ -70,9 +91,18 @@ PopupWindow {
         interval: root.showDelay
         repeat: false
         onTriggered: {
-            if (root.requestedVisible && root.text.length > 0)
+            if (root.requestedVisible && root.text.length > 0 && (!root.target || root.target.visible))
                 root.tooltipShown = true
         }
+    }
+
+    // Safety net for wlroots/SwayFX compositors that can drop pointer-leave
+    // events on layer-shell items when sibling xdg_popups open or close.
+    Timer {
+        id: autoHideTimer
+        interval: root.autoHideDelay
+        repeat: false
+        onTriggered: root.tooltipShown = false
     }
 
     Rectangle {

@@ -112,6 +112,6 @@ Rectangle {
         target: root
         text: root.tooltipText
         openLeft: root.tooltipOpenLeft
-        requestedVisible: (mouse.containsMouse || root.activeFocus) && !mouse.pressed
+        requestedVisible: (mouse.containsMouse || root.activeFocus) && !mouse.pressed && !root.highlighted
     }
 }
