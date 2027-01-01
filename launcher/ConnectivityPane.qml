@@ -78,7 +78,7 @@ Item {
                     }
 
                     Text {
-                        text: "Connectivity"
+                        text: "Conectividade"
                         color: root.themeColors.surfaceForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.title

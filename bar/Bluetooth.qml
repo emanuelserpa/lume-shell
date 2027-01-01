@@ -8,6 +8,7 @@ Item {
 
     required property var theme
     property bool plain: false
+    property var launcherController: null
 
     visible: BluetoothState.available || !BluetoothState.initialized
     implicitWidth: visible ? (root.theme ? root.theme.barIndicatorSize : pill.implicitWidth) : 0
@@ -66,7 +67,10 @@ Item {
 
             onManageRequested: {
                 popup.visible = false
-                Quickshell.execDetached(["quickshell", "ipc", "call", "spotlight", "bluetooth"])
+                if (root.launcherController && typeof root.launcherController.openWithPrefix === "function")
+                    root.launcherController.openWithPrefix(":conectividade ")
+                else
+                    Quickshell.execDetached(["quickshell", "ipc", "--path", Quickshell.shellDir, "call", "spotlight", "bluetooth"])
             }
         }
 

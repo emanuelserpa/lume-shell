@@ -35,7 +35,7 @@ TestCase {
             kind: "config_category",
             prefix: ":conectividade ",
             provider: "commands",
-            title: "Connectivity",
+            title: "Conectividade",
             subtitle: "Bluetooth, adaptadores, pareamento e gerenciamento de dispositivos",
             aliases: ["Bluetooth", "Bluetooth settings", "Bluetooth devices", "Pair device", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Connectivity", "Conectividade"]
         }

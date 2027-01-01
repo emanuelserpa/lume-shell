@@ -108,6 +108,7 @@ Row {
         Bluetooth {
             theme: root.theme
             plain: true
+            launcherController: root.launcherController
         }
     }
     Component {
