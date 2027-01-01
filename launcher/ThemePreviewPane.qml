@@ -1840,6 +1840,11 @@ Item {
                 installedMonoFonts: FontPreferenceState.installedMonoFonts
                 fontsLoading: FontPreferenceState.fontsLoading
                 fontError: FontPreferenceState.error
+                languagePreference: I18n.preference
+                languageOptions: I18n.options
+                languageTitle: I18n.t("settings.language.title")
+                languageSubtitle: I18n.t("settings.language.subtitle")
+                languageError: I18n.error
                 onVariantRequested: function(index, themeId) {
                     root.appearanceVariantIndex = index
                     root.kbZone = "variant"
@@ -1869,6 +1874,7 @@ Item {
                 onFontScaleRequested: function(scale) { FontPreferenceState.setScale(scale) }
                 onResetTypographyRequested: FontPreferenceState.resetAll()
                 onFontInputFocusReleased: root.onlineKeywordFocusReleased()
+                onLanguageRequested: function(preference) { I18n.setPreference(preference) }
             }
             } // end left column
 

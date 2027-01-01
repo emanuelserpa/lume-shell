@@ -5,6 +5,7 @@ singleton MediaState 1.0 MediaState.qml
 singleton NotificationState 1.0 NotificationState.qml
 singleton BatteryAlertState 1.0 BatteryAlertState.qml
 singleton ThemeState 1.0 ThemeState.qml
+singleton I18n 1.0 I18n.qml
 singleton GlassState 1.0 GlassState.qml
 singleton FontPreferenceState 1.0 FontPreferenceState.qml
 SettingsBinding 1.0 SettingsBinding.qml

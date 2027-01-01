@@ -112,7 +112,7 @@ Item {
         }
 
         tooltipText: BarPreferenceState.formatClockFullDate(clock.date)
-            + (IdleState.inhibited ? "\nTela mantida acesa" : "")
+            + (IdleState.inhibited ? "\n" + I18n.t("clock.idle_inhibited") : "")
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {

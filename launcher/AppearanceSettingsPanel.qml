@@ -39,6 +39,15 @@ Item {
     property var installedMonoFonts: []
     property bool fontsLoading: false
     property string fontError: ""
+    property string languagePreference: "auto"
+    property var languageOptions: [
+        { id: "auto", label: "Automático" },
+        { id: "pt_BR", label: "Português" },
+        { id: "en_US", label: "English" }
+    ]
+    property string languageTitle: "Idioma / Language"
+    property string languageSubtitle: "Aplica imediatamente em todas as superfícies migradas."
+    property string languageError: ""
     property string activeFontPicker: ""
     readonly property bool fontInputFocused: uiFontSearchInput.activeFocus || monoFontSearchInput.activeFocus
     readonly property color cForeground: root.themeColors.foreground
@@ -59,6 +68,7 @@ Item {
     signal fontScaleRequested(real scale)
     signal resetTypographyRequested()
     signal fontInputFocusReleased()
+    signal languageRequested(string preference)
 
     function filteredFonts(list, query, currentFamily) {
         const source = Array.isArray(list) ? list : []
@@ -976,6 +986,96 @@ Item {
                         font.pixelSize: root.themeColors.typeTokens.meta
                         wrapMode: Text.Wrap
                     }
+                }
+            }
+        }
+
+        // Interface language (Auto / Português / English)
+        Rectangle {
+            objectName: "language-card"
+            width: parent.width
+            height: languageColumn.implicitHeight + 30
+            radius: root.themeColors.radiusLg
+            color: root.themeColors.adaptiveCardSurface
+            border.width: 1
+            border.color: root.themeColors.adaptiveCardBorder
+
+            Column {
+                id: languageColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 15
+                spacing: root.themeColors.spacingTokens.md
+
+                Column {
+                    width: parent.width
+                    spacing: 2
+
+                    Text {
+                        text: root.languageTitle
+                        color: root.cSecondary
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.caption
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: root.languageSubtitle
+                        color: root.cMuted
+                        font.family: root.themeColors.fontFamily
+                        font.pixelSize: root.themeColors.typeTokens.meta
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                RowLayout {
+                    width: parent.width
+                    spacing: root.themeColors.spacingTokens.xs
+
+                    Repeater {
+                        model: root.languageOptions
+
+                        delegate: Rectangle {
+                            id: langOption
+                            required property var modelData
+                            readonly property bool selected: root.languagePreference === String(modelData.id)
+
+                            objectName: "language-option-" + String(modelData.id)
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 30
+                            radius: root.themeColors.radiusLg
+                            color: selected
+                                ? root.cAccent
+                                : (langHover.hovered ? root.cCardHover : root.themeColors.surfaceElevated)
+                            border.width: 1
+                            border.color: selected ? root.cAccent : root.themeColors.glassBorderSubtle
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: String(langOption.modelData.label)
+                                color: langOption.selected ? root.themeColors.primaryForeground : root.cForeground
+                                font.family: root.themeColors.fontFamily
+                                font.pixelSize: root.themeColors.typeTokens.meta
+                                font.weight: langOption.selected ? Font.Bold : Font.Medium
+                                elide: Text.ElideRight
+                            }
+
+                            HoverHandler { id: langHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.languageRequested(String(langOption.modelData.id)) }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: root.languageError.length > 0
+                    width: parent.width
+                    text: root.languageError
+                    color: root.themeColors.red
+                    font.family: root.themeColors.fontFamily
+                    font.pixelSize: root.themeColors.typeTokens.meta
+                    wrapMode: Text.Wrap
                 }
             }
         }

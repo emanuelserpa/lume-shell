@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -16,22 +17,22 @@ BarPopupWindow {
     signal actionRequested(string action)
 
     readonly property var actions: [
-        { id: "lock", title: "Bloquear", tablerIcon: "bar-lock", color: root.theme.primary, confirm: false },
-        { id: "suspend", title: "Suspender", tablerIcon: "bar-moon", color: root.theme.cyan, confirm: false },
-        { id: "logout", title: "Encerrar sessão", tablerIcon: "logout", color: root.theme.yellow, confirm: true },
-        { id: "reboot", title: "Reiniciar", tablerIcon: "bar-refresh", color: root.theme.orange, confirm: true },
-        { id: "poweroff", title: "Desligar", tablerIcon: "power", color: root.theme.red, confirm: true }
+        { id: "lock", title: I18n.t("session.action.lock"), tablerIcon: "bar-lock", color: root.theme.primary, confirm: false },
+        { id: "suspend", title: I18n.t("session.action.suspend"), tablerIcon: "bar-moon", color: root.theme.cyan, confirm: false },
+        { id: "logout", title: I18n.t("session.action.logout"), tablerIcon: "logout", color: root.theme.yellow, confirm: true },
+        { id: "reboot", title: I18n.t("session.action.reboot"), tablerIcon: "bar-refresh", color: root.theme.orange, confirm: true },
+        { id: "poweroff", title: I18n.t("session.action.poweroff"), tablerIcon: "power", color: root.theme.red, confirm: true }
     ]
     readonly property string confirmationTitle: root.pendingAction === "logout"
-        ? "Encerrar sessão?"
+        ? I18n.t("session.confirm.logout.title")
         : root.pendingAction === "reboot"
-          ? "Reiniciar o computador?"
-          : "Desligar o computador?"
+          ? I18n.t("session.confirm.reboot.title")
+          : I18n.t("session.confirm.poweroff.title")
     readonly property string confirmationButton: root.pendingAction === "logout"
-        ? "Encerrar sessão"
+        ? I18n.t("session.action.logout")
         : root.pendingAction === "reboot"
-          ? "Reiniciar"
-          : "Desligar"
+          ? I18n.t("session.action.reboot")
+          : I18n.t("session.action.poweroff")
 
     popupWidth: 232
     popupHeight: confirming ? 176 : 236
@@ -152,7 +153,7 @@ BarPopupWindow {
                 iconPixelSize: root.theme.iconTokens.mdPlus
                 contentGap: root.theme.spacingTokens.sm
                 headerHeight: 28
-                title: root.confirming ? root.confirmationTitle : "Sessão"
+                title: root.confirming ? root.confirmationTitle : I18n.t("session.title")
                 titlePixelSize: root.theme.typeTokens.title
                 titleWeight: Font.DemiBold
             }
@@ -203,10 +204,10 @@ BarPopupWindow {
                     width: parent.width
                     height: 48
                     text: root.pendingAction === "logout"
-                          ? "Você será desconectado e os aplicativos serão encerrados."
+                          ? I18n.t("session.confirm.logout.body")
                           : root.pendingAction === "reboot"
-                            ? "O computador será reiniciado."
-                            : "O computador será desligado."
+                            ? I18n.t("session.confirm.reboot.body")
+                            : I18n.t("session.confirm.poweroff.body")
                     color: root.theme.offWhite
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.subtitle
@@ -221,7 +222,7 @@ BarPopupWindow {
 
                     Repeater {
                         model: [
-                            { title: "Cancelar", destructive: false },
+                            { title: I18n.t("common.cancel"), destructive: false },
                             { title: root.confirmationButton, destructive: true }
                         ]
 

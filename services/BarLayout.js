@@ -40,6 +40,11 @@ var PT_WEEKDAYS_FULL = ["domingo", "segunda-feira", "terça-feira", "quarta-feir
 var PT_MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 var PT_MONTHS_FULL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
+var EN_WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+var EN_WEEKDAYS_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+var EN_MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+var EN_MONTHS_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
 var _KNOWN_BY_ID = (function() {
     const map = ({})
     for (let i = 0; i < MODULES.length; i++)
@@ -117,14 +122,15 @@ function _pad2(value) {
     return value < 10 ? "0" + String(value) : String(value)
 }
 
-function formatClockDate(date, formatId) {
+function formatClockDate(date, formatId, lang) {
     const d = date instanceof Date ? date : new Date(date)
     if (isNaN(d.getTime()))
         return ""
+    const isEn = String(lang ?? "pt_BR") === "en_US"
     const day = _pad2(d.getDate())
     const monthNum = _pad2(d.getMonth() + 1)
-    const weekday = PT_WEEKDAYS_SHORT[d.getDay()] ?? ""
-    const monthName = PT_MONTHS_SHORT[d.getMonth()] ?? ""
+    const weekday = (isEn ? EN_WEEKDAYS_SHORT : PT_WEEKDAYS_SHORT)[d.getDay()] ?? ""
+    const monthName = (isEn ? EN_MONTHS_SHORT : PT_MONTHS_SHORT)[d.getMonth()] ?? ""
     switch (String(formatId ?? "dd/MM")) {
     case "ddd dd/MM":
         return weekday + " " + day + "/" + monthNum
@@ -138,12 +144,15 @@ function formatClockDate(date, formatId) {
     }
 }
 
-function formatClockFullDate(date) {
+function formatClockFullDate(date, lang) {
     const d = date instanceof Date ? date : new Date(date)
     if (isNaN(d.getTime()))
         return ""
-    const weekday = PT_WEEKDAYS_FULL[d.getDay()] ?? ""
-    const monthName = PT_MONTHS_FULL[d.getMonth()] ?? ""
+    const isEn = String(lang ?? "pt_BR") === "en_US"
+    const weekday = (isEn ? EN_WEEKDAYS_FULL : PT_WEEKDAYS_FULL)[d.getDay()] ?? ""
+    const monthName = (isEn ? EN_MONTHS_FULL : PT_MONTHS_FULL)[d.getMonth()] ?? ""
+    if (isEn)
+        return weekday + ", " + monthName + " " + String(d.getDate()) + ", " + String(d.getFullYear())
     return weekday + ", " + String(d.getDate()) + " de " + monthName + " de " + String(d.getFullYear())
 }
 

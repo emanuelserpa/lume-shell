@@ -180,5 +180,9 @@ TestCase {
         compare(BarLayout.formatClockDate(wednesday, "dd MMM"), "09 dez")
         compare(BarLayout.formatClockDate(wednesday, "ddd, dd MMM"), "qua, 09 dez")
         compare(BarLayout.formatClockFullDate(wednesday), "quarta-feira, 9 de dezembro de 2026")
+        compare(BarLayout.formatClockDate(wednesday, "ddd dd/MM", "en_US"), "Wed 09/12")
+        compare(BarLayout.formatClockDate(wednesday, "dd MMM", "en_US"), "09 Dec")
+        compare(BarLayout.formatClockDate(wednesday, "ddd, dd MMM", "en_US"), "Wed, 09 Dec")
+        compare(BarLayout.formatClockFullDate(wednesday, "en_US"), "Wednesday, December 9, 2026")
     }
 }
