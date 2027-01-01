@@ -9,11 +9,8 @@ import qs.controlcenter
 import qs.services
 import "../services/NotificationContent.js" as NotificationContent
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     readonly property real swipeRunway: 160
     property bool swipeDismissActive: false
@@ -42,15 +39,11 @@ PopupWindow {
     readonly property var runningGames: gameState.result.data.games ?? []
     readonly property bool gameActive: Boolean(gameState.result.data.active)
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
+    topGap: root.theme.popupInsets.small
+    align: "right"
+    blockContainerClicks: false
+    dismissOnBackdropClick: false
+    onDismissRequested: root.closePopup()
 
     // Keep the combined quick controls and history panel inside a typical
     // laptop screen; the history itself scrolls when it has more content.
@@ -58,11 +51,8 @@ PopupWindow {
         ? Math.min(340, Math.max(80, notifListView.contentHeight))
         : 0
 
-    implicitWidth: root.theme.popupWidths.large + root.swipeRunway
-    implicitHeight: card.implicitHeight
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.large + root.swipeRunway
+    popupHeight: card.implicitHeight
     property bool popupOpen: false
     property string pendingDetailsTarget: ""
     visible: false
@@ -195,7 +185,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
-        cardColor: root.theme.popupBackground
+        cardColor: root.theme.background
         opened: root.popupOpen
         width: root.theme.popupWidths.large
         anchors.right: parent.right
@@ -204,6 +194,13 @@ PopupWindow {
         implicitHeight: mainCol.implicitHeight + root.theme.popupInsets.large * 2
         frameColor: root.theme.glassBorder
         Keys.onEscapePressed: root.closePopup()
+
+        // Absorb clicks on empty areas inside the card (leaving swipeRunway dismissible).
+        MouseArea {
+            anchors.fill: parent
+            z: -1
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        }
 
         Column {
             id: mainCol

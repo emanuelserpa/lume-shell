@@ -171,7 +171,7 @@ Item {
         anchors.bottom: parent.top
         anchors.bottomMargin: root.themeColors.spacingTokens.smPlus
         radius: root.themeColors.radiusPopup
-        color: root.themeColors.popupBackground
+        color: root.themeColors.background
         border.width: 1
         border.color: root.themeColors.borderPopup
         clip: true

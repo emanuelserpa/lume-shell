@@ -5,11 +5,8 @@ import QtQuick.Effects
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     property var player: null
     property var players: []
     property bool hoverPreview: false
@@ -19,23 +16,13 @@ PopupWindow {
     readonly property bool containsPointer: cardHover.hovered
     readonly property var otherPlayers: (players ?? []).filter(function(p) { return p !== player })
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: 330
-    implicitHeight: contentColumn.implicitHeight + 28
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: 330
+    popupHeight: contentColumn.implicitHeight + 28
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: !hoverPreview
+    backdropEnabled: !hoverPreview
 
     onVisibleChanged: {
         if (visible) {

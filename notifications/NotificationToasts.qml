@@ -214,7 +214,7 @@ PanelWindow {
                     cornerRadius: root.theme.radiusPopup
                     // Preserve the original critical red outline; the stable
                     // layer geometry prevents it from leaving a compositor trail.
-                    cardColor: root.theme.popupBackground
+                    cardColor: root.theme.background
                     frameColor: toastDelegate.isCritical ? root.theme.red : root.theme.glassBorder
                     opened: Boolean(toastDelegate.toastInfo.entered) && !dying
 

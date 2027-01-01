@@ -107,9 +107,13 @@ for locking.
   `gvfs-daemon` and `hyprpolkitagent` (so `pkexec` prompts appear graphically).
 - Use `lume-shell spotlight <command>` in keybindings (for example
   `lume-shell spotlight toggle`), not `lume-shell toggle`.
-- `swayfx 0.6.1` (`scenefx 0.5`) does not blur `xdg_popup` surfaces. `Theme.qml`
-  automatically floors `popupBackground` alpha at `0.95` under Sway/SwayFX while
-  keeping normal translucent layer surfaces and Hyprland's blur look unchanged.
+- `swayfx 0.6.1` (`scenefx 0.5`) does not blur `xdg_popup` surfaces. Bar popups
+  use `components/BarPopupWindow.qml` (`PanelWindow` / `wlr-layer-shell`,
+  namespace `"quickshell"`) with `theme.background` so both Hyprland and
+  SwayFX apply real blur behind translucent cards; `TrayMenu.qml` remains an
+  `xdg_popup` for submenu handling (and `Theme.qml` keeps `popupBackground`
+  floored at `0.95` under Sway/SwayFX as fallback for remaining `xdg_popup`
+  surfaces).
 - `swayfx 0.6.1` parses `output <name> color_profile icc <file>` without error,
   but `scenefx 0.5`'s `fx_renderer` sets
   `features.output_color_transform = false`, so ICC profiles are not applied by

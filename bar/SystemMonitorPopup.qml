@@ -4,11 +4,8 @@ import QtQuick
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
     property int cpuPercent: -1
     property real memoryUsedMb: 0
     property real memoryTotalMb: 0
@@ -20,20 +17,10 @@ PopupWindow {
     property int fanPwmPercent: 0
     readonly property bool fanActive: fanRpm > 0 || fanPwmPercent > 0
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: root.theme.popupWidths.small
-    implicitHeight: 260
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.small
+    popupHeight: 260
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -61,6 +48,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         Keys.onEscapePressed: root.visible = false

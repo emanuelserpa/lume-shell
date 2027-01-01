@@ -6,11 +6,8 @@ import qs.components
 import qs.services
 import "../services/BluetoothModel.js" as BluetoothModel
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     signal openedChanged(bool opened)
     signal manageRequested()
@@ -29,23 +26,12 @@ PopupWindow {
             || (BluetoothState.activeAdapter !== null
                 && BluetoothState.errorTarget === String(BluetoothState.activeAdapter.path)))
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
     readonly property real fixedHeaderHeight: 14 + 38 + 10 + 1 + 10 + 14
     readonly property real footerHeight: 40
-    implicitWidth: root.theme.popupWidths.large
-    implicitHeight: Math.min(480, fixedHeaderHeight + Math.min(340, scrollContent.implicitHeight) + footerHeight)
-
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.large
+    popupHeight: Math.min(480, fixedHeaderHeight + Math.min(340, scrollContent.implicitHeight) + footerHeight)
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -66,6 +52,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
         cardClip: true

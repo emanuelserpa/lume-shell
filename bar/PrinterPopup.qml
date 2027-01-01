@@ -4,11 +4,8 @@ import QtQuick
 import Quickshell
 import qs.components
 
-PopupWindow {
+BarPopupWindow {
     id: root
-
-    required property var theme
-    required property Item target
 
     property var printerData: ({})
     property string errorText: ""
@@ -22,20 +19,10 @@ PopupWindow {
     readonly property var printers: printerData?.printers ?? []
     readonly property var jobs: printerData?.jobs ?? []
 
-    // PopupAnchor metadata is incomplete in this qmllint version.
-    // qmllint disable missing-property unqualified unresolved-type
-    anchor.item: target
-    // qmllint disable missing-type
-    anchor.edges: Edges.Bottom | Edges.Right
-    anchor.gravity: Edges.Bottom | Edges.Left
-    // qmllint enable missing-type
-    anchor.margins.top: root.theme.popupInsets.small
-    // qmllint enable missing-property unqualified unresolved-type
-
-    implicitWidth: root.theme.popupWidths.medium
-    implicitHeight: Math.min(460, 166 + printers.length * 45 + Math.min(jobs.length, 5) * 42)
-    color: "transparent"
-    surfaceFormat.opaque: false
+    popupWidth: root.theme.popupWidths.medium
+    popupHeight: Math.min(460, 166 + printers.length * 45 + Math.min(jobs.length, 5) * 42)
+    topGap: root.theme.popupInsets.small
+    align: "right"
     visible: false
     grabFocus: true
 
@@ -48,6 +35,7 @@ PopupWindow {
     PopupCard {
         id: card
         theme: root.theme
+        cardColor: root.theme.background
         opened: root.visible
         anchors.fill: parent
 
