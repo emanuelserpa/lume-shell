@@ -3,18 +3,19 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.components
-import qs.services
 
 Item {
     id: root
 
     required property var themeColors
+    required property var networkState
     property bool active: false
     property string searchFilter: ""
     property string selectedKey: ""
     property string passwordInput: ""
     property bool showPassword: false
-    property bool passwordMode: false
+    property var passwordTarget: null
+    readonly property bool passwordMode: root.passwordTarget !== null
     property string pendingForgetUuid: ""
     property bool showQr: false
 
@@ -35,7 +36,9 @@ Item {
     }
 
     readonly property var wifiItems: {
-        const list = NetworkState.networks
+        if (!root.networkState.wifiStateReady)
+            return []
+        const list = root.networkState.networks
         const out = []
         for (let i = 0; i < list.length; i++) {
             const net = list[i]
@@ -53,7 +56,7 @@ Item {
                 signal: Number(net.signal ?? 0),
                 security: String(net.security ?? ""),
                 secure: Boolean(net.secure),
-                active: Boolean(net.active) || ssid === NetworkState.activeSsid,
+                active: root.networkState.activeType === "wifi" && ssid === root.networkState.activeSsid,
                 saved: Boolean(net.saved),
                 uuid: String(net.uuid ?? "")
             })
@@ -68,7 +71,7 @@ Item {
     }
 
     readonly property var vpnItems: {
-        const list = NetworkState.vpns
+        const list = root.networkState.vpns
         const out = []
         for (let i = 0; i < list.length; i++) {
             const v = list[i]
@@ -89,13 +92,13 @@ Item {
         return out
     }
 
-    readonly property var ethernetItem: NetworkState.activeType === "ethernet"
+    readonly property var ethernetItem: root.networkState.activeType === "ethernet"
         ? {
-            key: "eth:" + NetworkState.activeDevice,
+            key: "eth:" + root.networkState.activeDevice,
             kind: "ethernet",
-            name: NetworkState.activeConnection.length > 0 ? NetworkState.activeConnection : "Ethernet",
-            device: NetworkState.activeDevice,
-            ip: NetworkState.activeIp,
+            name: root.networkState.activeConnection.length > 0 ? root.networkState.activeConnection : "Ethernet",
+            device: root.networkState.activeDevice,
+            ip: root.networkState.activeIp,
             active: true
         }
         : null
@@ -114,13 +117,13 @@ Item {
         if (list.length === 0)
             return null
         const found = list.find(function(it) { return it.key === root.selectedKey })
-        return found ?? list[0]
+        return found ?? (root.selectedKey.length === 0 ? list[0] : null)
     }
 
     readonly property string primaryHint: {
         const item = root.selectedItem
         if (!item)
-            return NetworkState.wifiEnabled ? "Buscar redes" : "Ligar Wi-Fi"
+            return root.networkState.wifiEnabled ? "Buscar redes" : "Ligar Wi-Fi"
         if (item.kind === "ethernet")
             return "Desconectar"
         if (item.kind === "vpn")
@@ -137,37 +140,45 @@ Item {
     signal searchFocusRequested()
 
     onActiveChanged: {
-        NetworkState.setActiveHolder("connectivity-network", root.active)
+        root.networkState.setActiveHolder("connectivity-network", root.active)
         if (root.active) {
             root.pendingForgetUuid = ""
-            root.passwordMode = false
-            root.passwordInput = ""
+            root.cancelPassword()
             root.showQr = false
-            NetworkState.refreshAll()
+            root.networkState.refreshAll()
         } else {
-            root.passwordInput = ""
-            root.passwordMode = false
+            root.cancelPassword()
             root.showQr = false
         }
     }
 
     onSelectedKeyChanged: {
         root.pendingForgetUuid = ""
-        root.passwordMode = false
+        root.cancelPassword()
+    }
+
+    onSelectedItemChanged: {
+        if (root.passwordTarget && (!root.selectedItem
+                || root.selectedItem.key !== root.passwordTarget.key
+                || root.selectedItem.uuid !== root.passwordTarget.uuid
+                || !root.selectedItem.secure || root.selectedItem.active))
+            root.cancelPassword()
+    }
+
+    function cancelPassword() {
+        root.passwordTarget = null
         root.passwordInput = ""
         root.showPassword = false
     }
 
     Component.onDestruction: {
-        NetworkState.setActiveHolder("connectivity-network", false)
+        root.networkState.setActiveHolder("connectivity-network", false)
     }
 
     Connections {
-        target: NetworkState
+        target: root.networkState
         function onPasswordConnectionSucceeded() {
-            root.passwordMode = false
-            root.passwordInput = ""
-            root.showPassword = false
+            root.cancelPassword()
         }
         function onQrReady() {
             if (root.active)
@@ -193,41 +204,55 @@ Item {
     }
 
     function activatePrimary() {
+        if (!root.networkState.wifiStateReady || root.networkState.busy)
+            return
         const item = root.selectedItem
         if (!item) {
-            if (NetworkState.wifiEnabled)
-                NetworkState.refreshScan()
+            if (root.networkState.wifiEnabled)
+                root.networkState.refreshScan()
             else
-                NetworkState.setWifiEnabled(true)
+                root.networkState.setWifiEnabled(true)
             return
         }
         if (item.kind === "ethernet") {
-            NetworkState.disconnectDevice(item.device, item.name)
+            root.networkState.disconnectDevice(item.device, item.name)
             return
         }
         if (item.kind === "vpn") {
-            NetworkState.setVpn(item.uuid, !item.active)
+            root.networkState.setVpn(item.uuid, !item.active)
             return
         }
         if (item.active) {
-            NetworkState.disconnectDevice(NetworkState.activeDevice, item.ssid)
+            root.networkState.disconnectDevice(root.networkState.activeDevice, item.ssid)
             return
         }
         if (item.saved && item.uuid.length > 0) {
-            NetworkState.connectSaved(item.uuid, item.ssid)
+            root.networkState.connectSaved(item.uuid, item.ssid)
             return
         }
         if (!item.secure) {
-            NetworkState.connectOpen(item.ssid)
+            root.networkState.connectOpen(item.ssid)
             return
         }
         if (!root.passwordMode) {
-            root.passwordMode = true
+            root.selectedKey = item.key
+            root.passwordTarget = { key: item.key, ssid: item.ssid, uuid: item.uuid }
             root.passwordInput = ""
+            root.showPassword = false
+            Qt.callLater(function() {
+                if (root.active && root.passwordTarget && root.passwordTarget.key === item.key)
+                    passwordField.forceActiveFocus()
+            })
             return
         }
-        if (root.passwordInput.length > 0)
-            NetworkState.connectPassword(item.ssid, root.passwordInput, item.uuid)
+        if (root.passwordTarget && root.passwordTarget.key === item.key
+                && root.passwordTarget.uuid === item.uuid && root.passwordInput.length > 0) {
+            if (root.networkState.connectPassword(root.passwordTarget.ssid,
+                    root.passwordInput, root.passwordTarget.uuid)) {
+                root.passwordInput = ""
+                root.showPassword = false
+            }
+        }
     }
 
     ColumnLayout {
@@ -245,7 +270,7 @@ Item {
             Item { Layout.fillWidth: true }
 
             Rectangle {
-                visible: NetworkState.activeSsid.length > 0
+                visible: root.networkState.activeSsid.length > 0
                 height: 28
                 implicitWidth: qrBtnRow.implicitWidth + 16
                 radius: root.themeColors.radiusSm
@@ -261,7 +286,7 @@ Item {
                     TablerIcon {
                         width: root.themeColors.iconTokens.smPlus
                         height: root.themeColors.iconTokens.smPlus
-                        iconName: "qrcode"
+                        iconName: "network-qr"
                         iconColor: root.showQr ? root.cAccent : root.cForeground
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -281,19 +306,19 @@ Item {
                         if (root.showQr)
                             root.showQr = false
                         else
-                            NetworkState.requestQr()
+                            root.networkState.requestQr()
                     }
                 }
             }
 
             Rectangle {
-                visible: NetworkState.wifiEnabled
+                visible: root.networkState.wifiEnabled
                 height: 28
                 implicitWidth: scanRow.implicitWidth + 16
                 radius: root.themeColors.radiusSm
-                color: NetworkState.wifiScanLoading ? root.themeColors.withAlpha(root.cAccent, 0.20) : root.cCard
+                color: root.networkState.wifiScanLoading ? root.themeColors.withAlpha(root.cAccent, 0.20) : root.cCard
                 border.width: 1
-                border.color: NetworkState.wifiScanLoading ? root.cAccent : root.cBorder
+                border.color: root.networkState.wifiScanLoading ? root.cAccent : root.cBorder
 
                 Row {
                     id: scanRow
@@ -304,7 +329,7 @@ Item {
                         width: root.themeColors.iconTokens.smPlus
                         height: root.themeColors.iconTokens.smPlus
                         iconName: "bar-refresh"
-                        iconColor: NetworkState.wifiScanLoading ? root.cAccent : root.cForeground
+                        iconColor: root.networkState.wifiScanLoading ? root.cAccent : root.cForeground
                         anchors.verticalCenter: parent.verticalCenter
 
                         RotationAnimation on rotation {
@@ -312,13 +337,13 @@ Item {
                             to: 360
                             duration: 1200
                             loops: Animation.Infinite
-                            running: root.themeColors.qmlAnimationsEnabled && root.active && NetworkState.wifiScanLoading
+                            running: root.themeColors.qmlAnimationsEnabled && root.active && root.networkState.wifiScanLoading
                         }
                     }
 
                     Text {
-                        text: NetworkState.wifiScanLoading ? "Buscando…" : "Buscar"
-                        color: NetworkState.wifiScanLoading ? root.cAccent : root.cForeground
+                        text: root.networkState.wifiScanLoading ? "Buscando…" : "Buscar"
+                        color: root.networkState.wifiScanLoading ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
                         font.weight: Font.Medium
@@ -327,8 +352,8 @@ Item {
                 }
 
                 TapHandler {
-                    enabled: !NetworkState.wifiScanLoading
-                    onTapped: NetworkState.refreshScan()
+                    enabled: !root.networkState.wifiScanLoading
+                    onTapped: root.networkState.refreshScan()
                 }
             }
 
@@ -337,21 +362,22 @@ Item {
                 height: 28
                 theme: root.themeColors
                 tablerIcon: "bar-settings"
-                onClicked: NetworkState.openEditor()
+                onClicked: root.networkState.openEditor()
             }
 
             MaterialSwitch {
+                objectName: "network-wifi-switch"
                 theme: root.themeColors
-                checked: NetworkState.wifiEnabled
-                enabled: NetworkState.wifiStateReady && !NetworkState.busy
+                checked: root.networkState.wifiEnabled
+                enabled: root.networkState.wifiStateReady && !root.networkState.busy
                 accessibleLabel: "Wi-Fi"
-                onClicked: NetworkState.setWifiEnabled(checked)
+                onClicked: root.networkState.setWifiEnabled(checked)
             }
         }
 
         // Captive portal banner
         Rectangle {
-            visible: NetworkState.portal
+            visible: root.networkState.portal
             Layout.fillWidth: true
             height: 36
             radius: root.themeColors.radiusSm
@@ -377,14 +403,14 @@ Item {
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
                     font.weight: Font.DemiBold
-                    TapHandler { onTapped: NetworkState.openPortal() }
+                    TapHandler { onTapped: root.networkState.openPortal() }
                 }
             }
         }
 
         // Error banner
         Rectangle {
-            visible: NetworkState.errorText.length > 0
+            visible: networkErrorText.text.length > 0
             Layout.fillWidth: true
             implicitHeight: errRow.implicitHeight + 14
             radius: root.themeColors.radiusSm
@@ -399,7 +425,9 @@ Item {
                 spacing: root.themeColors.spacingTokens.sm
 
                 Text {
-                    text: NetworkState.errorText
+                    id: networkErrorText
+                    objectName: "network-error-text"
+                    text: root.networkState.errorText || root.networkState.statusError || root.networkState.scanError
                     color: root.themeColors.red
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -408,11 +436,18 @@ Item {
                 }
 
                 Text {
-                    text: "Fechar"
+                    text: root.networkState.errorText.length > 0 ? "Fechar" : "Tentar novamente"
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
-                    TapHandler { onTapped: NetworkState.clearError() }
+                    TapHandler {
+                        onTapped: {
+                            if (root.networkState.errorText.length > 0)
+                                root.networkState.clearError()
+                            else
+                                root.networkState.refreshAll()
+                        }
+                    }
                 }
             }
         }
@@ -455,11 +490,16 @@ Item {
                             width: parent.width
                             height: 120
                             theme: root.themeColors
-                            tablerIcon: NetworkState.wifiEnabled ? "bar-wifi" : "bar-wifi-zero"
-                            title: !NetworkState.wifiEnabled
-                                ? "Wi-Fi desligado"
-                                : (NetworkState.wifiScanLoading ? "Procurando redes…" : "Nenhuma rede encontrada")
-                            subtitle: !NetworkState.wifiEnabled
+                            tablerIcon: root.networkState.wifiEnabled ? "bar-wifi" : "bar-wifi-zero"
+                            objectName: "network-empty-state"
+                            title: root.networkState.statusError.length > 0 ? "Rede indisponível"
+                                : !root.networkState.wifiStateReady ? "Carregando estado de rede…"
+                                : !root.networkState.wifiEnabled ? "Wi-Fi desligado"
+                                : (root.networkState.wifiScanLoading ? "Procurando redes…" : "Nenhuma rede encontrada")
+                            subtitle: root.networkState.statusError.length > 0
+                                ? "Verifique o NetworkManager ou tente novamente"
+                                : !root.networkState.wifiStateReady ? "Aguardando resposta do serviço"
+                                : !root.networkState.wifiEnabled
                                 ? "Ligue o Wi-Fi ou conecte um cabo Ethernet"
                                 : "Clique em Buscar para atualizar a lista"
                         }
@@ -492,7 +532,8 @@ Item {
                                     ? "Conectado · " + root.ethernetItem.ip
                                     : "Conectado"
                                 subtitleColor: root.cAccent
-                                TapHandler {
+                                objectName: "network-ethernet-row"
+                                interactionHandlers: TapHandler {
                                     onTapped: if (root.ethernetItem) root.selectedKey = root.ethernetItem.key
                                 }
                             }
@@ -537,7 +578,8 @@ Item {
                                         iconName: "bar-lock"
                                         iconColor: wRow.modelData.active ? root.cAccent : root.cSecondary
                                     }
-                                    TapHandler { onTapped: root.selectedKey = wRow.modelData.key }
+                                    objectName: "network-wifi-row-" + wRow.modelData.ssid
+                                    interactionHandlers: TapHandler { onTapped: root.selectedKey = wRow.modelData.key }
                                 }
                             }
                         }
@@ -573,7 +615,8 @@ Item {
                                     title: vRow.modelData.name
                                     subtitle: vRow.modelData.active ? "VPN ativa" : vRow.modelData.ctype
                                     subtitleColor: vRow.modelData.active ? root.themeColors.green : root.cSecondary
-                                    TapHandler { onTapped: root.selectedKey = vRow.modelData.key }
+                                    objectName: "network-vpn-row-" + vRow.modelData.uuid
+                                    interactionHandlers: TapHandler { onTapped: root.selectedKey = vRow.modelData.key }
                                 }
                             }
                         }
@@ -593,7 +636,7 @@ Item {
 
                 // QR code view
                 ColumnLayout {
-                    visible: root.showQr && NetworkState.qrData !== null
+                    visible: root.showQr && root.networkState.qrData !== null
                     anchors.fill: parent
                     anchors.margins: 14
                     spacing: root.themeColors.spacingTokens.sm
@@ -610,8 +653,8 @@ Item {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: 180
                         Layout.preferredHeight: 180
-                        source: NetworkState.qrData && NetworkState.qrData.path
-                            ? ("file://" + String(NetworkState.qrData.path) + "?g=" + NetworkState.qrGeneration)
+                        source: root.networkState.qrData && root.networkState.qrData.path
+                            ? ("file://" + String(root.networkState.qrData.path) + "?g=" + root.networkState.qrGeneration)
                             : ""
                         cache: false
                         fillMode: Image.PreserveAspectFit
@@ -619,7 +662,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: String(NetworkState.qrData?.ssid ?? "")
+                        text: String(root.networkState.qrData?.ssid ?? "")
                         color: root.cAccent
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.body
@@ -649,7 +692,7 @@ Item {
                 }
 
                 EmptyState {
-                    visible: !(root.showQr && NetworkState.qrData !== null) && root.selectedItem === null
+                    visible: !(root.showQr && root.networkState.qrData !== null) && root.selectedItem === null
                     anchors.centerIn: parent
                     width: parent.width - 24
                     theme: root.themeColors
@@ -660,7 +703,7 @@ Item {
 
                 ColumnLayout {
                     id: detailCol
-                    visible: !(root.showQr && NetworkState.qrData !== null) && root.selectedItem !== null
+                    visible: !(root.showQr && root.networkState.qrData !== null) && root.selectedItem !== null
                     anchors.fill: parent
                     anchors.margins: 14
                     spacing: root.themeColors.spacingTokens.md
@@ -712,7 +755,7 @@ Item {
 
                             Text {
                                 text: detailCol.item?.active
-                                    ? (NetworkState.activeIp.length > 0 && !detailCol.isVpn ? "Conectado · " + NetworkState.activeIp : "Conectado")
+                                    ? (root.networkState.activeIp.length > 0 && !detailCol.isVpn ? "Conectado · " + root.networkState.activeIp : "Conectado")
                                     : (detailCol.isWifi && detailCol.item?.saved ? "Rede salva" : (detailCol.isVpn ? "VPN desconectada" : "Disponível"))
                                 color: detailCol.item?.active ? root.cAccent : root.cSecondary
                                 font.family: root.themeColors.fontFamily
@@ -761,7 +804,7 @@ Item {
                         }
 
                         Rectangle {
-                            visible: Boolean(detailCol.item?.active) && NetworkState.activeFreq.length > 0
+                            visible: Boolean(detailCol.item?.active) && root.networkState.activeFreq.length > 0
                             height: 22
                             implicitWidth: freqTxt.implicitWidth + 14
                             radius: root.themeColors.radiusSm
@@ -770,7 +813,7 @@ Item {
                             Text {
                                 id: freqTxt
                                 anchors.centerIn: parent
-                                text: NetworkState.activeFreq
+                                text: root.networkState.activeFreq
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -799,6 +842,8 @@ Item {
                                 spacing: 4
 
                                 TextInput {
+                                    id: passwordField
+                                    objectName: "network-password-input"
                                     Layout.fillWidth: true
                                     verticalAlignment: TextInput.AlignVCenter
                                     color: root.cForeground
@@ -809,8 +854,7 @@ Item {
                                     onTextChanged: root.passwordInput = text
                                     onAccepted: root.activatePrimary()
                                     Keys.onEscapePressed: {
-                                        root.passwordMode = false
-                                        root.passwordInput = ""
+                                        root.cancelPassword()
                                         root.searchFocusRequested()
                                     }
                                 }
@@ -831,7 +875,7 @@ Item {
                         Layout.fillWidth: true
                         height: 34
                         radius: root.themeColors.radiusSm
-                        opacity: NetworkState.busy ? 0.6 : 1.0
+                        opacity: root.networkState.busy ? 0.6 : 1.0
                         color: detailCol.item?.active
                             ? root.themeColors.withAlpha(root.themeColors.red, 0.18)
                             : root.themeColors.withAlpha(root.cAccent, 0.20)
@@ -840,7 +884,7 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
-                            text: NetworkState.busy ? "Aguarde…" : root.primaryHint
+                            text: root.networkState.busy ? "Aguarde…" : root.primaryHint
                             color: detailCol.item?.active ? root.themeColors.red : root.cAccent
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.body
@@ -848,7 +892,7 @@ Item {
                         }
 
                         TapHandler {
-                            enabled: !NetworkState.busy
+                            enabled: !root.networkState.busy
                             onTapped: root.activatePrimary()
                         }
                     }
@@ -908,7 +952,7 @@ Item {
 
                                 TapHandler {
                                     onTapped: {
-                                        NetworkState.forgetConnection(String(detailCol.item?.uuid ?? ""), String(detailCol.item?.ssid ?? ""))
+                                        root.networkState.forgetConnection(String(detailCol.item?.uuid ?? ""), String(detailCol.item?.ssid ?? ""))
                                         root.pendingForgetUuid = ""
                                     }
                                 }
@@ -953,7 +997,7 @@ Item {
                             font.pixelSize: root.themeColors.typeTokens.caption
                         }
 
-                        TapHandler { onTapped: NetworkState.openEditor() }
+                        TapHandler { onTapped: root.networkState.openEditor() }
                     }
                 }
             }

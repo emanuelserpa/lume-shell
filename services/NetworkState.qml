@@ -29,7 +29,11 @@ Singleton {
     ActionFeedback { id: actionFeedback }
 
     readonly property var networkData: networkState.result.data
-    readonly property bool wifiStateReady: networkState.generation > 0
+    readonly property bool wifiStateReady: networkState.generation > 0 && networkState.result.ok
+    readonly property string statusError: networkState.generation > 0 && !networkState.result.ok
+        ? "Não foi possível consultar o estado da rede." : ""
+    readonly property string scanError: networkScan.generation > 0 && !networkScan.result.ok
+        ? "Não foi possível buscar redes Wi-Fi." : ""
     readonly property bool wifiEnabled: Boolean(networkData.wifi_enabled)
     readonly property string activeSsid: String(networkData.active_ssid ?? "").trim()
     readonly property string activeConnection: String(networkData.active_connection ?? "")
@@ -69,7 +73,7 @@ Singleton {
         portal: root.portal,
         networks: root.networks,
         vpns: root.vpns,
-        status: networkData.status ?? "ok"
+        status: root.statusError.length > 0 ? "error" : (networkData.status ?? "ok")
     })
 
     signal passwordConnectionSucceeded(string ssid)
@@ -77,6 +81,7 @@ Singleton {
 
     CommandJson {
         id: networkState
+        objectName: "network-state-query"
         command: [Quickshell.shellDir + "/scripts/session-daemon.sh", "network-status"]
         interval: root.hasActiveHolders ? 2000 : 8000
     }
@@ -84,6 +89,7 @@ Singleton {
     // Explicit-only Wi-Fi scan: never triggered automatically while idle.
     CommandJson {
         id: networkScan
+        objectName: "network-scan-query"
         command: [
             Quickshell.shellDir + "/scripts/session-daemon.sh",
             "network-status",
