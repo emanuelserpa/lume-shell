@@ -63,11 +63,11 @@ Item {
     }
 
     function formatClockDate(date) {
-        return BarLayout.formatClockDate(date, root.clock.dateFormat)
+        return BarLayout.formatClockDate(date, root.clock.dateFormat, I18n.language)
     }
 
     function formatClockFullDate(date) {
-        return BarLayout.formatClockFullDate(date)
+        return BarLayout.formatClockFullDate(date, I18n.language)
     }
 
     function setSurface(value) {

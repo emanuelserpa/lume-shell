@@ -140,7 +140,7 @@ if [ -n "$SCOPE" ]; then
             ;;
         themes)
             python_tests=(tests.test_theme tests.test_wallpaper_action tests.test_wallpaper_online tests.test_compositor_dispatch)
-            qml_tests=(tst_theme_request.qml tst_theme_state_logic.qml tst_gallery_nav.qml tst_appearance_settings_panel.qml tst_wallpaper_online_panel.qml tst_glass_state.qml)
+            qml_tests=(tst_theme_request.qml tst_theme_state_logic.qml tst_gallery_nav.qml tst_appearance_settings_panel.qml tst_wallpaper_online_panel.qml tst_glass_state.qml tst_i18n_logic.qml)
             qml_files=(Theme.qml launcher/ThemePreviewPane.qml launcher/AppearanceSettingsPanel.qml launcher/WallpaperLocalPanel.qml launcher/WallpaperOnlinePanel.qml services/ThemeState.qml services/GlassState.qml services/FontPreferenceState.qml services/WallpaperState.qml tests/qml/tst_theme_request.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_gallery_nav.qml tests/qml/tst_appearance_settings_panel.qml tests/qml/tst_wallpaper_online_panel.qml tests/qml/tst_glass_state.qml)
             ;;
         spotlight)
@@ -170,7 +170,7 @@ if [ -n "$SCOPE" ]; then
             ;;
         settings)
             python_tests=(tests.test_bar_settings tests.test_workspace_settings)
-            qml_tests=(tst_bar_layout.qml tst_bar_layout_section.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml tst_settings_binding.qml)
+            qml_tests=(tst_bar_layout.qml tst_bar_layout_section.qml tst_workspace_model.qml tst_workspace_preferences.qml tst_theme_state_logic.qml tst_bar_style.qml tst_settings_binding.qml tst_i18n_logic.qml)
             qml_files=(bar/Bar.qml bar/BarZoneCluster.qml bar/Workspaces.qml launcher/BarLayoutSection.qml services/SettingsBinding.qml services/BarPreferenceState.qml services/WorkspacePreferenceState.qml services/GlassState.qml services/FontPreferenceState.qml tests/qml/tst_bar_layout.qml tests/qml/tst_bar_layout_section.qml tests/qml/tst_workspace_model.qml tests/qml/tst_workspace_preferences.qml tests/qml/tst_theme_state_logic.qml tests/qml/tst_settings_binding.qml)
             ;;
     esac

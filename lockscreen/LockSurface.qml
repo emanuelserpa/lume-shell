@@ -128,7 +128,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: Qt.locale("pt_BR").toString(clock.date, "dddd, d 'de' MMMM")
+                text: I18n.locale.toString(clock.date, I18n.t("lock.date_pattern"))
                 color: root.theme.foreground
                 font.family: "Noto Sans"
                 font.pixelSize: Math.max(16, root.theme.typeTokens.heading)

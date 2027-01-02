@@ -281,6 +281,10 @@ Item {
             FontPreferenceState.resetAll()
             return
         }
+        if (root.kbZone === "language") {
+            I18n.setPreference("auto")
+            return
+        }
         root.activateStudioPrimary()
     }
 
@@ -318,6 +322,18 @@ Item {
     function typographyScaleMove(delta) {
         FontPreferenceState.setScale(Math.round((FontPreferenceState.scale + delta * 0.05) * 100) / 100)
         root.kbZone = "typography"
+    }
+
+    function languageMove(delta) {
+        const opts = I18n.options ?? []
+        if (opts.length === 0)
+            return
+        let index = opts.findIndex(function(item) { return String(item.id) === I18n.preference })
+        if (index < 0)
+            index = 0
+        index = (index + delta + opts.length) % opts.length
+        I18n.setPreference(String(opts[index].id))
+        root.kbZone = "language"
     }
 
     function colorMove(delta) {
@@ -616,6 +632,7 @@ Item {
             if (!root.themeColors.labwcSession)
                 zones.push("glass")
             zones.push("typography")
+            zones.push("language")
             zones.push("catalog")
         }
         let zoneIndex = zones.indexOf(root.kbZone)
@@ -1840,6 +1857,11 @@ Item {
                 installedMonoFonts: FontPreferenceState.installedMonoFonts
                 fontsLoading: FontPreferenceState.fontsLoading
                 fontError: FontPreferenceState.error
+                languagePreference: I18n.preference
+                languageOptions: I18n.options
+                languageTitle: I18n.t("settings.language.title")
+                languageSubtitle: I18n.t("settings.language.subtitle")
+                languageError: I18n.error
                 onVariantRequested: function(index, themeId) {
                     root.appearanceVariantIndex = index
                     root.kbZone = "variant"
@@ -1869,6 +1891,7 @@ Item {
                 onFontScaleRequested: function(scale) { FontPreferenceState.setScale(scale) }
                 onResetTypographyRequested: FontPreferenceState.resetAll()
                 onFontInputFocusReleased: root.onlineKeywordFocusReleased()
+                onLanguageRequested: function(preference) { I18n.setPreference(preference) }
             }
             } // end left column
 

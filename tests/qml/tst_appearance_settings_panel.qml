@@ -21,6 +21,7 @@ TestCase {
     property string requestedUiFont: ""
     property string requestedMonoFont: ""
     property int resetTypographyRequests: 0
+    property var languageRequests: []
 
     readonly property var testTheme: ({
         accent: "#89b4fa",
@@ -103,6 +104,7 @@ TestCase {
             onUiFontRequested: function(family) { testCase.requestedUiFont = family }
             onMonoFontRequested: function(family) { testCase.requestedMonoFont = family }
             onResetTypographyRequested: testCase.resetTypographyRequests++
+            onLanguageRequested: function(preference) { testCase.languageRequests.push(preference) }
         }
     }
 
@@ -193,5 +195,21 @@ TestCase {
         verify(resetTypo !== null)
         mouseClick(resetTypo, resetTypo.width / 2, resetTypo.height / 2)
         compare(resetTypographyRequests, 1)
+    }
+
+    function test_languageSelector() {
+        panel.languagePreference = "auto"
+        const autoOpt = findChild(panel, "language-option-auto")
+        const ptOpt = findChild(panel, "language-option-pt_BR")
+        const enOpt = findChild(panel, "language-option-en_US")
+        verify(autoOpt !== null && ptOpt !== null && enOpt !== null)
+        verify(autoOpt.selected && !ptOpt.selected && !enOpt.selected)
+
+        mouseClick(enOpt, enOpt.width / 2, enOpt.height / 2)
+        mouseClick(ptOpt, ptOpt.width / 2, ptOpt.height / 2)
+        compare(testCase.languageRequests, ["en_US", "pt_BR"])
+
+        panel.languagePreference = "en_US"
+        verify(!autoOpt.selected && !ptOpt.selected && enOpt.selected)
     }
 }
