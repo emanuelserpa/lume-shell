@@ -3489,18 +3489,22 @@ def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_c
         theme_cfg.setdefault("quickStyle", "Fusion")
         theme_cfg["iconTheme"] = "breeze" if is_light else "breeze-dark"
 
+        existing_rec = get_ownership_record(STATE_DIR, "qt", qtengine_conf)
+        is_lume_created = created_by_lume or bool(
+            existing_rec and existing_rec.get("operation") == "create_file"
+        )
         rendered = json.dumps(raw, indent=2) + "\n"
         atomic_write_text(qtengine_conf, rendered, reject_symlink=True)
         save_ownership_record(
             STATE_DIR,
             "qt",
             qtengine_conf,
-            operation="create_file" if created_by_lume else "modify_keys",
-            original_existed=not created_by_lume,
-            original_values=None if created_by_lume else orig_values,
+            operation="create_file" if is_lume_created else "modify_keys",
+            original_existed=not is_lume_created,
+            original_values=None if is_lume_created else orig_values,
             applied_values={"colorScheme": str(target_scheme)},
             managed_keys=["theme.colorScheme", "theme.iconTheme"],
-            content_hash=sha256_text(rendered) if created_by_lume else None,
+            content_hash=sha256_text(rendered) if is_lume_created else None,
         )
         return True
     except Exception:

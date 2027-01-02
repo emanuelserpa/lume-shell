@@ -183,8 +183,11 @@ class TestQtEnvironment(unittest.TestCase):
                  mock.patch("theme_system.qt_environment._qt_plugin_dirs", return_value=([plugins], [])), \
                  mock.patch("theme_system.qt_environment._read_systemd_user_qt_env", return_value={}):
                 ok = tm.sync_qt_theme("chameleon", palette, config_home=cfg, data_home=data, apply_live=False)
+                self.assertTrue(ok)
+                # Second sync must preserve operation="create_file".
+                ok2 = tm.sync_qt_theme("chameleon", palette, config_home=cfg, data_home=data, apply_live=False)
+                self.assertTrue(ok2)
 
-            self.assertTrue(ok)
             qte_conf = cfg / "qtengine" / "config.json"
             dropin = cfg / "environment.d" / QT_ENV_DROPIN_NAME
             self.assertTrue(qte_conf.is_file())
@@ -220,12 +223,16 @@ class TestQtEnvironment(unittest.TestCase):
                  mock.patch("theme_system.qt_environment._qt_plugin_dirs", return_value=([plugins], [])), \
                  mock.patch("theme_system.qt_environment._read_systemd_user_qt_env", return_value={}):
                 ok = tm.sync_qt_theme("chameleon", palette, config_home=cfg, data_home=data, apply_live=False)
+                self.assertTrue(ok)
+                # Second sync must preserve operation="create_file".
+                ok2 = tm.sync_qt_theme("chameleon", palette, config_home=cfg, data_home=data, apply_live=False)
+                self.assertTrue(ok2)
 
-            self.assertTrue(ok)
             qt6_conf = cfg / "qt6ct" / "qt6ct.conf"
             dropin = cfg / "environment.d" / QT_ENV_DROPIN_NAME
             self.assertTrue(qt6_conf.is_file())
             self.assertTrue((cfg / "qt6ct" / "colors" / "Chameleon.colors").is_file())
+            self.assertEqual(get_ownership_record(state, "qt", qt6_conf)["operation"], "create_file")
             self.assertIn("QT_QPA_PLATFORMTHEME=qt6ct\n", dropin.read_text(encoding="utf-8"))
 
             with mock.patch.object(tm, "STATE_DIR", state), \
@@ -274,6 +281,48 @@ class TestQtEnvironment(unittest.TestCase):
             self.assertIsNone(err)
             self.assertEqual(run_mock.call_count, 2)
             self.assertEqual(run_mock.call_args_list[1].args[0], ["systemctl", "--user", "unset-environment", "QT_QPA_PLATFORMTHEME"])
+
+            # Non-zero exit code, OSError, TimeoutExpired, and missing systemctl must fail closed.
+            for effect in (
+                [subprocess.CompletedProcess([], 1, stdout="", stderr="bus error")],
+                OSError("no session bus"),
+                subprocess.TimeoutExpired(["systemctl"], 2),
+            ):
+                run_mock.reset_mock()
+                run_mock.side_effect = effect
+                ok, err = restore_qt_live_environment("qtengine")
+                self.assertFalse(ok)
+                self.assertIsNotNone(err)
+                self.assertEqual(run_mock.call_count, 1)
+
+        with mock.patch("theme_system.qt_adapters.shutil.which", return_value=None):
+            ok, err = restore_qt_live_environment("qtengine")
+            self.assertFalse(ok)
+            self.assertIn("systemctl", err or "")
+
+    def test_restore_adapter_keeps_dropin_when_live_env_query_fails(self):
+        tm = _load_theme_manager()
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config"
+            data = Path(tmp) / "data"
+            state = Path(tmp) / "state"
+            ok, err = sync_qt_environment_dropin(
+                cfg, "qtengine", state_dir=state, current_platformtheme="", apply_live=False
+            )
+            self.assertTrue(ok)
+            self.assertIsNone(err)
+            dropin = cfg / "environment.d" / QT_ENV_DROPIN_NAME
+            self.assertTrue(dropin.is_file())
+
+            with mock.patch.object(tm, "STATE_DIR", state), \
+                 mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg), "XDG_DATA_HOME": str(data)}, clear=False), \
+                 mock.patch.object(tm, "_restore_qt_live_environment", return_value=(False, "show-environment failed")):
+                os.environ.pop("LUMESHELL_NO_LIVE_ENV", None)
+                res = tm.restore_adapter_config("qt", config_home=cfg)
+
+            self.assertFalse(res["ok"])
+            self.assertTrue(dropin.is_file())
+            self.assertIsNotNone(get_ownership_record(state, "qt", dropin))
 
     def test_sync_qt_theme_clean_install_without_plugins_stays_unconfigured(self):
         tm = _load_theme_manager()
