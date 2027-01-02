@@ -301,7 +301,9 @@ Column {
                         Text {
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: String(adapterCard.modelData.description ?? "")
+                            text: (String(adapterCard.modelData.id ?? "") === "qt"
+                                   ? I18n.t("integrations.qt_description")
+                                   : String(adapterCard.modelData.description ?? ""))
                                   + " · Origem: " + String(adapterCard.modelData.ownership ?? "none")
                             color: root.cMuted
                             font.family: root.themeColors.fontFamily

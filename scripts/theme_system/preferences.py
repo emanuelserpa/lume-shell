@@ -20,7 +20,7 @@ ADAPTER_CATALOG = (
     {"id": "gtk3", "name": "GTK 3", "category": "toolkits", "description": "Tema gerado e Preferências GTK 3", "restartRequired": True, "supportsRestore": True},
     {"id": "gtk4", "name": "GTK 4", "category": "toolkits", "description": "Tema GTK 4 e color-scheme GSettings", "restartRequired": True, "supportsRestore": True},
     {"id": "libadwaita", "name": "Libadwaita", "category": "toolkits", "description": "Bloco CSS gerenciado e accent GSettings", "restartRequired": True, "supportsRestore": True},
-    {"id": "qt", "name": "Qt 5 / Qt 6", "category": "toolkits", "description": "qt5ct, qt6ct e KDE color-schemes", "restartRequired": True, "supportsRestore": True},
+    {"id": "qt", "name": "Qt 5 / Qt 6", "category": "toolkits", "description": "Aplicar o tema do Lume aos aplicativos Qt (qtengine/qt6ct/KDE e environment.d); pode afetar outras sessões deste usuário.", "restartRequired": True, "supportsRestore": True},
     {"id": "kitty", "name": "Kitty", "category": "terminals", "description": "Paleta ANSI 16 cores e remote-control restrito por socket", "restartRequired": False, "supportsRestore": True},
     {"id": "ghostty", "name": "Ghostty", "category": "terminals", "description": "Tema de terminal e broadcast OSC ao vivo", "restartRequired": False, "supportsRestore": True},
     {"id": "hyprland", "name": "Hyprland", "category": "compositors", "description": "Bordas, grupos e realce em tempo real via theme.lua", "restartRequired": False, "supportsRestore": True},
