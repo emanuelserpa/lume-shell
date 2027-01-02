@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import qs.components
 import qs.services
+import "../services/i18n/WeatherI18n.js" as WeatherI18n
 
 Item {
     id: root
@@ -71,7 +72,7 @@ Item {
             if (root.weatherData.description
                     && root.weatherData.description !== "Previsão indisponível"
                     && root.weatherData.description !== I18n.t("weather.unavailable"))
-                tip += " • " + root.weatherData.description
+                tip += " • " + WeatherI18n.translateCondition(I18n.language, root.weatherData.description)
             return tip
         }
         textColor: root.active ? root.theme.weatherAccent : theme.offWhite

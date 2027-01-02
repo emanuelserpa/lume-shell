@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.components
 import qs.services
+import "../services/i18n/WeatherI18n.js" as WeatherI18n
 
 Rectangle {
     id: root
@@ -438,7 +439,7 @@ Rectangle {
                         Text {
                             renderType: Text.NativeRendering
                             width: parent.width
-                            text: root.value("description", I18n.t("weather.unavailable"))
+                            text: WeatherI18n.translateCondition(I18n.language, root.value("description", ""))
                             color: root.theme.offWhite
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.dashboardBodyFontSize
@@ -652,6 +653,7 @@ Rectangle {
                         delegate: Row {
                             id: dailyForecastDelegate
                             required property var modelData
+                            required property int index
 
                             width: parent.width
                             height: 29
@@ -660,7 +662,7 @@ Rectangle {
                                 renderType: Text.NativeRendering
                                 width: 110
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: dailyForecastDelegate.modelData.label ?? ""
+                                text: WeatherI18n.formatDayLabel(I18n.language, dailyForecastDelegate.modelData, dailyForecastDelegate.index)
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.dashboardBodyFontSize

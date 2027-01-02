@@ -9,6 +9,7 @@ import qs.lockscreen
 import qs.bar
 import qs.components
 import qs.services
+import "../services/i18n/WeatherI18n.js" as WeatherI18n
 
 // shared-ui-guard: allow — the lockscreen media-art tile is a secure-surface trigger for its MPRIS popup.
 Item {
@@ -164,7 +165,7 @@ Item {
                     width: Math.min(460, implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: String(root.weather.temperature ?? "--") + "°C  ·  "
-                          + String(root.weather.description ?? I18n.t("weather.unavailable"))
+                          + WeatherI18n.translateCondition(I18n.language, root.weather.description)
                     color: root.theme.offWhite
                     font.family: root.theme.fontFamily
                     font.pixelSize: Math.max(19, root.theme.typeTokens.heading + 3)
