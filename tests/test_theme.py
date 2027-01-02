@@ -959,6 +959,28 @@ class TestThemeManager(unittest.TestCase):
                 self.assertFalse(xml_file.exists())
                 self.assertEqual(gsettings_state["scheme"], "oblivion")
 
+    def test_mousepad_adopts_legacy_lume_xml_but_preserves_user_xml(self):
+        data_home = Path(self._tmpdir.name) / "data"
+        xml_file = data_home / "gtksourceview-4" / "styles" / "chameleon.xml"
+        xml_file.parent.mkdir(parents=True, exist_ok=True)
+        user_xml = '<?xml version="1.0"?>\n<style-scheme id="chameleon" name="Mine">\n  <description>Inspired by Lume Shell</description>\n</style-scheme>\n'
+        xml_file.write_text(user_xml, encoding="utf-8")
+        with patch.object(tm, "_gsettings_get_mousepad_scheme", return_value="oblivion"), \
+             patch.object(tm, "_gsettings_set_mousepad_scheme", return_value=True):
+            self.assertFalse(tm.sync_mousepad_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], data_home=data_home))
+            self.assertEqual(xml_file.read_text(encoding="utf-8"), user_xml)
+
+            legacy_lume_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<style-scheme id="chameleon" name="Chameleon" version="1.0">\n'
+                '  <author>Lume Shell</author>\n'
+                '  <description>Matched to the active Lume Shell Chameleon palette</description>\n'
+                '</style-scheme>\n'
+            )
+            xml_file.write_text(legacy_lume_xml, encoding="utf-8")
+            self.assertTrue(tm.sync_mousepad_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], data_home=data_home))
+            self.assertIn("#1e1e2e", xml_file.read_text(encoding="utf-8"))
+
     def test_sync_qt_theme_does_not_activate_kvantum(self):
         base = Path(self._tmpdir.name) / "home"
         cfg = base / ".config"

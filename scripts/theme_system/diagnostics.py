@@ -14,6 +14,7 @@ from .ownership import (
     check_standalone_write_permission,
     get_ownership_record,
     has_explicit_lume_marker,
+    is_lume_mousepad_xml,
 )
 from .preferences import ADAPTER_CATALOG
 
@@ -203,7 +204,9 @@ def adapter_destination_and_ownership(
         if xml_path.is_symlink():
             conflicts.append("chameleon.xml é um symlink inesperado.")
         if xml_path.exists():
-            allowed, _, reason = check_standalone_write_permission(state_dir, "mousepad", xml_path)
+            allowed, _, reason = check_standalone_write_permission(
+                state_dir, "mousepad", xml_path, legacy_marker_check=is_lume_mousepad_xml
+            )
             if not allowed and reason:
                 conflicts.append(reason)
         has_mousepad = bool(shutil.which("mousepad"))
@@ -213,7 +216,7 @@ def adapter_destination_and_ownership(
         if not has_gsettings:
             missing.append("gsettings")
         txt = _read_text_quiet(xml_path)
-        own = "lume-managed" if (txt and "Lume Shell" in txt) else ("user" if xml_path.is_file() else "none")
+        own = "lume-managed" if is_lume_mousepad_xml(txt) else ("user" if xml_path.is_file() else "none")
         state_lbl = "chameleon.xml present" if xml_path.is_file() else "unconfigured"
         return str(xml_path), own, (has_mousepad and has_gsettings), state_lbl, missing, conflicts
     if adapter_id == "fastfetch":

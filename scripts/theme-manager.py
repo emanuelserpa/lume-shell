@@ -99,6 +99,7 @@ from theme_system.ownership import (
     check_standalone_write_permission,
     get_ownership_record,
     has_explicit_lume_marker,
+    is_lume_mousepad_xml,
     prune_managed_directory_safely,
     read_ownership_store,
     remove_managed_file_safely,
@@ -3677,7 +3678,9 @@ def generate_mousepad_chameleon_theme(palette: dict | None = None,
     xml_path = _mousepad_style_path(data_home)
     try:
         content = _build_gtksourceview_xml(palette)
-        ok, _ = _write_owned_text_file("mousepad", xml_path, content)
+        ok, _ = _write_owned_text_file(
+            "mousepad", xml_path, content, legacy_marker_check=is_lume_mousepad_xml
+        )
         return xml_path if ok else None
     except Exception:
         return None
@@ -3691,7 +3694,9 @@ def sync_mousepad_theme(theme_id: str,
     info = theme_dict or THEMES.get(tid, {})
     active = info if info.get("colors") else None
     xml_path = _mousepad_style_path(data_home)
-    allowed, _, reason = check_standalone_write_permission(STATE_DIR, "mousepad", xml_path)
+    allowed, _, reason = check_standalone_write_permission(
+        STATE_DIR, "mousepad", xml_path, legacy_marker_check=is_lume_mousepad_xml
+    )
     if not allowed:
         record_adapter("mousepad", False, tid, details=make_adapter_status(
             "mousepad", available=True, status="conflict", error=reason,
