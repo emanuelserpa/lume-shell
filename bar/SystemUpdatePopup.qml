@@ -33,9 +33,9 @@ BarPopupWindow {
     CommandAction {
         id: openLogAction
         baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/update-log.py"]
-        fallbackError: "Não foi possível abrir o log da atualização."
+        fallbackError: I18n.t("updates.log_open_error")
         onSucceeded: root.logActionError = ""
-        onFailed: root.logActionError = "Não foi possível abrir o log: " + error
+        onFailed: root.logActionError = I18n.t("updates.log_open_error_prefix", { error: error })
     }
 
     readonly property int repoCount: Number(repoData?.count ?? 0)
@@ -47,8 +47,8 @@ BarPopupWindow {
 
     function backendSubtitle(data, fallback) {
         const status = String(data?.status ?? "")
-        if (status === "timeout") return "Consulta expirou · tente novamente"
-        if (status === "error") return "Falha ao consultar · verifique o log"
+        if (status === "timeout") return I18n.t("updates.backend_timeout")
+        if (status === "error") return I18n.t("updates.backend_error")
         return fallback
     }
 
@@ -157,8 +157,8 @@ BarPopupWindow {
 
     function statusText(data, count) {
         const status = String(data?.status ?? "")
-        if (status === "timeout") return "timeout"
-        if (status === "error") return "erro"
+        if (status === "timeout") return I18n.t("updates.status_timeout")
+        if (status === "error") return I18n.t("updates.status_error")
         if (count === 0) return "ok"
         return String(count)
     }
@@ -247,14 +247,14 @@ BarPopupWindow {
                             Text {
                                 Layout.fillWidth: true
                                 text: root.updateRunning
-                                      ? "Atualizando sistema"
+                                      ? I18n.t("updates.updating_title")
                                       : (root.hasUpdateError
-                                         ? "Falha na atualização"
+                                         ? I18n.t("updates.failed_subtitle")
                                          : (root.totalCount === 0
-                                            ? (root.hasBackendAlerts ? "Verificação incompleta" : "Tudo atualizado")
+                                            ? (root.hasBackendAlerts ? I18n.t("updates.partial_check") : I18n.t("updates.all_up_to_date"))
                                             : (root.totalCount === 1
-                                               ? "1 atualização disponível"
-                                               : root.totalCount + " atualizações")))
+                                               ? I18n.t("updates.one_available")
+                                               : I18n.t("updates.many_available", { count: root.totalCount }))))
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.titleMedium
@@ -265,14 +265,14 @@ BarPopupWindow {
                             Text {
                                 Layout.fillWidth: true
                                 text: root.updateRunning
-                                      ? (root.updateMessage.length > 0 ? root.updateMessage : "Preparando atualização…")
+                                      ? (root.updateMessage.length > 0 ? root.updateMessage : I18n.t("updates.preparing"))
                                       : (root.hasUpdateError
                                          ? root.updateMessage
                                          : (root.breakdownText.length > 0
                                             ? root.breakdownText
                                             : (root.hasBackendAlerts
-                                               ? "Algumas fontes falharam ou expiraram"
-                                               : "Todos os repositórios em dia")))
+                                               ? I18n.t("updates.some_failed")
+                                               : I18n.t("updates.up_to_date_sub"))))
                                 color: root.hasUpdateError ? root.theme.red : root.theme.textMuted
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -482,8 +482,8 @@ BarPopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: root.showAllBackends
-                              ? "Ocultar fontes em dia"
-                              : ("Em dia: " + root.idleBackendNames.join(" · "))
+                              ? I18n.t("updates.hide_idle")
+                              : I18n.t("updates.idle_prefix", { names: root.idleBackendNames.join(" · ") })
                         color: root.theme.textMuted
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -530,8 +530,8 @@ BarPopupWindow {
 
                     Text {
                         text: root.updateRunning
-                              ? "Atualizando…"
-                              : (root.totalCount > 0 ? "Atualizar tudo" : "Tudo em dia")
+                              ? I18n.t("updates.updating")
+                              : (root.totalCount > 0 ? I18n.t("updates.update_all") : I18n.t("updates.up_to_date_btn"))
                         color: root.theme.primary
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.body
@@ -573,8 +573,8 @@ BarPopupWindow {
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                         text: root.showPackages
-                              ? "Ocultar"
-                              : ("Pacotes (" + root.packageRows.length + ")")
+                              ? I18n.t("common.hide")
+                              : I18n.t("updates.packages_count", { count: root.packageRows.length })
                         color: root.showPackages ? root.theme.primary : root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -601,7 +601,7 @@ BarPopupWindow {
                         width: parent.width - 12
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: "Terminal"
+                        text: I18n.t("common.terminal")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta

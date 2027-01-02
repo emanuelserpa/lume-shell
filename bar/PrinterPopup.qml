@@ -115,7 +115,7 @@ BarPopupWindow {
                             : root.theme.primary)
                     leadingIconPixelSize: root.theme.iconTokens.lgPlus
                     title: String(printerDelegate.modelData.name ?? I18n.t("bar.printer.default"))
-                        + (printerDelegate.modelData.default ? " · padrão" : "")
+                        + (printerDelegate.modelData.default ? I18n.t("printer.default_suffix") : "")
                     subtitle: String(printerDelegate.modelData.state_text ?? "")
                     subtitleColor: printerDelegate.modelData.state === "stopped" || printerDelegate.modelData.state === "unknown"
                         ? root.theme.red
@@ -188,7 +188,7 @@ BarPopupWindow {
                                 subtitle: String(printJobDelegate.modelData.printer ?? "")
                                     + (printJobDelegate.modelData.owner ? " · " + printJobDelegate.modelData.owner : "")
                                     + (printJobDelegate.modelData.id ? " · " + printJobDelegate.modelData.id : "")
-                                    + (String(printJobDelegate.modelData.rank ?? "") === "active" ? " · ● imprimindo" : "")
+                                    + (String(printJobDelegate.modelData.rank ?? "") === "active" ? I18n.t("printer.printing_suffix") : "")
                                 subtitleColor: String(printJobDelegate.modelData.rank ?? "") === "active" ? root.theme.orange : root.theme.surfaceVariantForeground
                                 trailing: Rectangle {
                                     width: 58

@@ -345,7 +345,7 @@ Item {
                     }
 
                     Text {
-                        text: root.networkState.wifiScanLoading ? root.tr("network.scanning") : root.tr("common.search")
+                        text: root.networkState.wifiScanLoading ? root.tr("network.scanning") : root.tr("network.scan_short")
                         color: root.networkState.wifiScanLoading ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption

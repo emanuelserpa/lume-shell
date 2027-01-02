@@ -52,17 +52,13 @@ Rectangle {
     }
 
     function monthName(m) {
-        const names = [
-            "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-            "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
-        ]
-        return names[m]
+        return I18n.t("calendar.month_" + m)
     }
 
     property bool startOnMonday: true
     readonly property var weekdayNames: startOnMonday
-        ? ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
-        : ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+        ? [1, 2, 3, 4, 5, 6, 0].map(d => I18n.t("calendar.weekday_short_" + d))
+        : [0, 1, 2, 3, 4, 5, 6].map(d => I18n.t("calendar.weekday_short_" + d))
     readonly property bool isCurrentMonth:
         CalendarDateLogic.followsCurrentMonth(root.shownDate, root.currentDate)
 
@@ -102,15 +98,11 @@ Rectangle {
 
     function formattedHeaderDate() {
         const d = root.shownDate
-        const weekdays = [
-            "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira",
-            "Quinta-feira", "Sexta-feira", "Sábado"
-        ]
-        const months = [
-            "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-            "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
-        ]
-        return weekdays[d.getDay()] + ", " + d.getDate() + " de " + months[d.getMonth()]
+        return I18n.t("calendar.header_date", {
+            weekday: I18n.t("calendar.weekday_long_" + d.getDay()),
+            day: d.getDate(),
+            month: I18n.t("calendar.month_" + d.getMonth())
+        })
     }
 
     function getISOWeek(d) {

@@ -4,12 +4,15 @@ import QtQuick
 import QtQuick.Layouts
 import qs.controlcenter
 import qs.components
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 // shared-ui-guard: allow — appearance controls combine swatches and opacity, not a popup list row.
 
 Item {
     id: root
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     property string kbZone: "variant"
     property bool isChameleonActive: false
     property string currentTheme: ""
@@ -129,7 +132,7 @@ Item {
                     spacing: root.themeColors.spacingTokens.sm
 
                     Text {
-                        text: "APARÊNCIA & PALETA"
+                        text: root.tr("appearance.header")
                         color: (root.kbZone === "variant" || root.kbZone === "colors") ? root.cAccent : root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -241,7 +244,7 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.colorBusy ? "Aplicando…" : "Tom"
+                            text: root.colorBusy ? root.tr("common.applying") : root.tr("appearance.tone")
                             color: root.kbZone === "colors" ? root.cAccent : root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -320,7 +323,7 @@ Item {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: ((root.glassExpanded || root.kbZone === "glass") ? "▾ " : "▸ ") + "Transparência e desfoque"
+                        text: ((root.glassExpanded || root.kbZone === "glass") ? "▾ " : "▸ ") + root.tr("appearance.glass_header")
                         color: root.kbZone === "glass" ? root.cAccent : root.cSecondary
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -350,7 +353,7 @@ Item {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Vidro"
+                        text: root.tr("appearance.glass_min")
                         color: root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -376,7 +379,7 @@ Item {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                        text: "Fosco"
+                        text: root.tr("appearance.glass_max")
                         color: root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -385,7 +388,7 @@ Item {
                     Text {
                         objectName: "glass-reset-alpha"
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Padrão"
+                        text: root.tr("common.default")
                         color: resetHover.hovered ? root.cAccent : root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -405,7 +408,7 @@ Item {
                         spacing: 2
 
                         Text {
-                            text: "Desfoque do Lume"
+                            text: root.tr("appearance.blur_title")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption
@@ -414,7 +417,7 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: "Desfoca o fundo da barra e dos popups; mantém a transparência."
+                            text: root.tr("appearance.blur_subtitle")
                             color: root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -426,7 +429,7 @@ Item {
                         objectName: "glass-blur-toggle"
                         theme: root.themeColors
                         checked: root.glassBlurEnabled
-                        accessibleLabel: "Desfoque do Lume"
+                        accessibleLabel: root.tr("appearance.blur_title")
                         onClicked: root.blurToggleRequested(checked)
                     }
                 }
@@ -473,7 +476,7 @@ Item {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: ((root.typographyExpanded || root.kbZone === "typography") ? "▾ " : "▸ ") + "Tipografia & tamanhos"
+                        text: ((root.typographyExpanded || root.kbZone === "typography") ? "▾ " : "▸ ") + root.tr("appearance.typography_header")
                         color: root.kbZone === "typography" ? root.cAccent : root.cSecondary
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -503,7 +506,7 @@ Item {
                         spacing: root.themeColors.spacingTokens.sm
 
                         Text {
-                            text: "Tamanho do texto"
+                            text: root.tr("appearance.text_size")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption
@@ -513,7 +516,7 @@ Item {
 
                         Text {
                             objectName: "typography-reset"
-                            text: "Restaurar"
+                            text: root.tr("common.restore")
                             color: typoResetHov.hovered ? root.cAccent : root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -635,7 +638,7 @@ Item {
                             spacing: 1
 
                             Text {
-                                text: "Fonte da interface"
+                                text: root.tr("appearance.ui_font")
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -666,7 +669,7 @@ Item {
                             Text {
                                 id: uiFontBtnText
                                 anchors.centerIn: parent
-                                text: root.activeFontPicker === "ui" ? "Fechar" : "Escolher"
+                                text: root.activeFontPicker === "ui" ? root.tr("common.close") : root.tr("appearance.choose")
                                 color: root.activeFontPicker === "ui" ? root.cAccent : root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -721,7 +724,7 @@ Item {
                                 Text {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
-                                    text: root.fontsLoading ? "Carregando fontes…" : "Filtrar fontes instaladas…"
+                                    text: root.fontsLoading ? root.tr("appearance.loading_fonts") : root.tr("appearance.filter_ui_fonts")
                                     color: root.cMuted
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.meta
@@ -767,7 +770,7 @@ Item {
 
                                     Text {
                                         visible: uiFontRow.selected
-                                        text: "Ativa"
+                                        text: root.tr("appearance.active_font")
                                         color: root.cAccent
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -793,7 +796,7 @@ Item {
                             spacing: 1
 
                             Text {
-                                text: "Fonte monoespaçada"
+                                text: root.tr("appearance.mono_font")
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -824,7 +827,7 @@ Item {
                             Text {
                                 id: monoFontBtnText
                                 anchors.centerIn: parent
-                                text: root.activeFontPicker === "mono" ? "Fechar" : "Escolher"
+                                text: root.activeFontPicker === "mono" ? root.tr("common.close") : root.tr("appearance.choose")
                                 color: root.activeFontPicker === "mono" ? root.cAccent : root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -879,7 +882,7 @@ Item {
                                 Text {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
-                                    text: root.fontsLoading ? "Carregando fontes…" : "Filtrar fontes mono…"
+                                    text: root.fontsLoading ? root.tr("appearance.loading_fonts") : root.tr("appearance.filter_mono_fonts")
                                     color: root.cMuted
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.meta
@@ -925,7 +928,7 @@ Item {
 
                                     Text {
                                         visible: monoFontRow.selected
-                                        text: "Ativa"
+                                        text: root.tr("appearance.active_font")
                                         color: root.cAccent
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -959,7 +962,7 @@ Item {
 
                             Text {
                                 width: parent.width
-                                text: "Interface: Ação rápida & acentuação · 123"
+                                text: root.tr("appearance.preview_ui")
                                 color: root.cForeground
                                 font.family: root.uiFont
                                 font.pixelSize: root.themeColors.typeTokens.body

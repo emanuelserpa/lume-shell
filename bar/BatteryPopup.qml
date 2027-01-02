@@ -13,7 +13,7 @@ BarPopupWindow {
     property real secondsRemaining: 0
     property bool healthAvailable: false
     property real healthPercentage: 0
-    property string stateText: "Bateria"
+    property string stateText: I18n.t("battery.title")
     property var profileData: ({})
     property bool profileBusy: false
     property string profileError: ""
@@ -45,7 +45,7 @@ BarPopupWindow {
 
     function timeText(sec) {
         if (!sec || sec <= 0) {
-            return root.plugged ? "Completa" : "Calculando…"
+            return root.plugged ? I18n.t("battery.full_label") : I18n.t("battery.calculating")
         }
         const h = Math.floor(sec / 3600)
         const m = Math.floor((sec % 3600) / 60)
@@ -407,8 +407,8 @@ BarPopupWindow {
                             tablerIcon: "cpu"
                             title: I18n.t("battery.cpu_boost")
                             description: root.isExtraLowPower && !Boolean(root.cpuBoostData?.enabled)
-                                ? "Desativado automaticamente em Ultra Eco"
-                                : "Permite frequências acima da base"
+                                ? I18n.t("battery.boost_auto_off")
+                                : I18n.t("battery.boost_desc")
                             checked: Boolean(root.cpuBoostData?.enabled)
                             enabled: !root.cpuBoostBusy
                             rowHeight: 46

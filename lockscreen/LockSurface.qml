@@ -164,7 +164,7 @@ Item {
                     width: Math.min(460, implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: String(root.weather.temperature ?? "--") + "°C  ·  "
-                          + String(root.weather.description ?? "Previsão indisponível")
+                          + String(root.weather.description ?? I18n.t("weather.unavailable"))
                     color: root.theme.offWhite
                     font.family: root.theme.fontFamily
                     font.pixelSize: Math.max(19, root.theme.typeTokens.heading + 3)
@@ -259,7 +259,7 @@ Item {
                     Keys.onSpacePressed: mediaPopup.visible = !mediaPopup.visible
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Abrir seletor de player de mídia"
+                    Accessible.name: I18n.t("lock.select_media_aria")
                 }
 
                 Column {
@@ -270,7 +270,7 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: root.trackTitle.length > 0 ? root.trackTitle : "Sem título"
+                        text: root.trackTitle.length > 0 ? root.trackTitle : I18n.t("media.untitled")
                         textFormat: Text.PlainText
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
@@ -402,8 +402,8 @@ Item {
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: root.auth.fingerprintActive
-                                      ? "Leitor de impressão digital ativo"
-                                      : "Tentar impressão digital novamente"
+                                      ? I18n.t("lock.fp_aria_active")
+                                      : I18n.t("lock.fp_aria_retry")
 
                     Rectangle {
                         anchors.fill: parent
@@ -438,7 +438,7 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: "Impressão digital"
+                            text: I18n.t("lock.fp_title")
                             color: root.theme.foreground
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.title
@@ -454,8 +454,8 @@ Item {
                                   ? root.auth.status
                                   : root.auth.fingerprintActive
                                     ? root.auth.passwordPromptVisible
-                                      ? "Leitor ativo · pode digitar ao mesmo tempo"
-                                      : "Leitor ativo · coloque o dedo quando quiser"
+                                      ? I18n.t("lock.fp_active_type_hint")
+                                      : I18n.t("lock.fp_active_hint")
                                     : root.auth.status
                             color: root.theme.textMuted
                             font.family: root.theme.fontFamily

@@ -68,7 +68,9 @@ Item {
             let tip = root.weatherData.city
             if (root.weatherData.temperature && root.weatherData.temperature !== "--")
                 tip += " • " + root.weatherData.temperature + "°C"
-            if (root.weatherData.description && root.weatherData.description !== "Previsão indisponível")
+            if (root.weatherData.description
+                    && root.weatherData.description !== "Previsão indisponível"
+                    && root.weatherData.description !== I18n.t("weather.unavailable"))
                 tip += " • " + root.weatherData.description
             return tip
         }

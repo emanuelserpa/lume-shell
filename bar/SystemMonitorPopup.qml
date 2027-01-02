@@ -94,8 +94,8 @@ BarPopupWindow {
                     leadingIconPixelSize: root.theme.iconTokens.lg
                     title: I18n.t("sysmon.cpu")
                     subtitle: root.cpuFrequencyMhz > 0
-                        ? "Média · " + root.cpuFrequencyMhz + " MHz"
-                        : "Frequência média"
+                        ? I18n.t("sysmon.cpu_avg_freq", { mhz: root.cpuFrequencyMhz })
+                        : I18n.t("sysmon.cpu_avg")
                     subtitleColor: root.theme.surfaceVariantForeground
 
                     trailing: Component {
@@ -143,10 +143,15 @@ BarPopupWindow {
                     leadingIconColor: root.theme.primary
                     leadingIconPixelSize: root.theme.iconTokens.lg
                     title: I18n.t("sysmon.memory")
-                    subtitle: root.memoryTotalMb > 0
-                        ? (root.memoryUsedMb / 1024).toFixed(1).replace(".", ",")
-                          + " / " + (root.memoryTotalMb / 1024).toFixed(1).replace(".", ",") + " GiB"
-                        : "Indisponível"
+                    subtitle: {
+                        if (root.memoryTotalMb <= 0)
+                            return I18n.t("common.unavailable")
+                        const used = (root.memoryUsedMb / 1024).toFixed(1)
+                        const total = (root.memoryTotalMb / 1024).toFixed(1)
+                        if (I18n.language === "en_US")
+                            return used + " / " + total + " GiB"
+                        return used.replace(".", ",") + " / " + total.replace(".", ",") + " GiB"
+                    }
                     subtitleColor: root.theme.surfaceVariantForeground
                     topDivider: true
 
@@ -248,12 +253,12 @@ BarPopupWindow {
                     leadingIconPixelSize: root.theme.iconTokens.lg
                     title: I18n.t("sysmon.fan")
                     subtitle: root.fanSensor === "unavailable"
-                        ? "Sensor indisponível"
+                        ? I18n.t("sysmon.fan_sensor_unavailable")
                         : (root.fanRpm > 0
                            ? root.fanSensor
                            : (root.fanPwmPercent > 0
-                              ? "Acionada pelo controlador"
-                              : "0 RPM · parada"))
+                              ? I18n.t("sysmon.fan_controller")
+                              : I18n.t("sysmon.fan_stopped")))
                     subtitleColor: root.fanSensor === "unavailable" || !root.fanActive
                         ? root.theme.surfaceVariantForeground
                         : root.theme.foreground
@@ -267,7 +272,7 @@ BarPopupWindow {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.fanSensor === "unavailable"
-                                    ? "N/D"
+                                    ? I18n.t("sysmon.na")
                                     : (root.fanRpm > 0
                                        ? root.fanRpm + " RPM"
                                        : (root.fanPwmPercent > 0

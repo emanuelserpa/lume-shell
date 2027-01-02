@@ -289,7 +289,7 @@ Rectangle {
                         theme: root.theme
                         title: root.searchError.length > 0
                                ? root.searchError
-                               : "Nenhuma cidade encontrada"
+                               : I18n.t("weather.no_cities")
                         titleSize: root.theme.dashboardBodyFontSize
                         titleColor: root.searchError.length > 0 ? root.theme.red : root.theme.grey
                     }
@@ -747,10 +747,10 @@ Rectangle {
                                ? Math.max(0, parent.width - 150)
                                : implicitWidth
                         text: root.weatherData?.error
-                              ? "Falha: " + root.weatherData.error
+                              ? I18n.t("weather.error_prefix", { error: root.weatherData.error })
                               : (root.weatherData?.updated_at
-                                 ? "Atualizado às " + Qt.formatDateTime(new Date(root.weatherData.updated_at), "HH:mm")
-                                 : "Previsão Open-Meteo")
+                                 ? I18n.t("weather.updated_at", { time: Qt.formatDateTime(new Date(root.weatherData.updated_at), "HH:mm") })
+                                 : I18n.t("weather.source_open_meteo"))
                         color: root.weatherData?.error
                                ? root.theme.red
                                : root.theme.grey

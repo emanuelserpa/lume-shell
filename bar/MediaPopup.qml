@@ -49,7 +49,7 @@ BarPopupWindow {
     readonly property string title:
         String(player?.trackTitle ?? "").trim().length > 0
         ? String(player.trackTitle).trim()
-        : "Sem título"
+        : I18n.t("media.untitled")
 
     readonly property string artist: {
         const direct = String(player?.trackArtist ?? "").trim()
@@ -74,7 +74,7 @@ BarPopupWindow {
         } catch (e) {
         }
 
-        return "Artista desconhecido"
+        return I18n.t("media.unknown_artist")
     }
 
     readonly property string album: String(player?.trackAlbum ?? "").trim()
@@ -100,8 +100,8 @@ BarPopupWindow {
     }
 
     function playerName(p) {
-        if (!p) return "Mídia"
-        const id = String(p.identity || p.dbusName || "Mídia")
+        if (!p) return I18n.t("media.media_fallback")
+        const id = String(p.identity || p.dbusName || I18n.t("media.media_fallback"))
         if (id.toLowerCase().includes("spotify")) return "Spotify"
         if (id.toLowerCase().includes("firefox")) return "Firefox"
         if (id.toLowerCase().includes("zen")) return "Zen Browser"
@@ -327,7 +327,7 @@ BarPopupWindow {
                     elide: Text.ElideRight
                     Accessible.role: root.players.length > 1 ? Accessible.Button : Accessible.StaticText
                     Accessible.name: root.players.length > 1
-                        ? qsTr("Player atual: %1. Abrir seleção de players").arg(text)
+                        ? I18n.t("media.current_player_aria", { name: text })
                         : text
 
                     TapHandler {

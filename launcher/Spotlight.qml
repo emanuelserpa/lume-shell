@@ -96,18 +96,18 @@ PanelWindow {
     property bool systemInfoOpen: false
     property int modeMenuIndex: 0
     readonly property var modeOptions: [
-        { prefix: "@", label: "Arquivos" },
-        { prefix: "#", label: "Área de transferência" },
-        { prefix: "~", label: "Janelas" },
-        { prefix: ":", label: "Ações" },
-        { prefix: ";", label: "Emojis" },
-        { prefix: "!", label: "Encerrar aplicativo" },
-        { prefix: ">", label: "Terminal" },
-        { prefix: "=", label: "Calculadora" }
+        { prefix: "@", label: I18n.t("spotlight.mode.files") },
+        { prefix: "#", label: I18n.t("spotlight.mode.clipboard") },
+        { prefix: "~", label: I18n.t("spotlight.mode.windows") },
+        { prefix: ":", label: I18n.t("spotlight.mode.actions") },
+        { prefix: ";", label: I18n.t("spotlight.mode.emojis") },
+        { prefix: "!", label: I18n.t("spotlight.mode.kill") },
+        { prefix: ">", label: I18n.t("common.terminal") },
+        { prefix: "=", label: I18n.t("spotlight.mode.calc") }
     ]
     readonly property string appBrowserCategoryLabel: {
         const category = AppCategoryLogic.categories.find(item => item.id === root.appBrowserCategory)
-        return category?.label ?? "Todos"
+        return category?.label ?? I18n.t("spotlight.mode.all_categories")
     }
     // Open-latency budget guard (validate.sh warns past 150ms).
     property double openRequestedAt: 0
@@ -142,55 +142,55 @@ PanelWindow {
     property string panelBaseQuery: ""
     readonly property string actionBarPrimary: {
         if (root.displayEnergyMode)
-            return displayEnergyPane.studioSection === "display" ? "Alternar aba · Tela & Conforto" : "Alternar aba · Energia"
+            return displayEnergyPane.studioSection === "display" ? I18n.t("spotlight.hint.switch_display") : I18n.t("spotlight.hint.switch_energy")
         if (root.containersMode)
             return containersPane.primaryHint
         if (root.connectivityMode)
             return connectivityPane.primaryHint
         if (root.themeMode) {
-            return themePane.kbZone === "studioTab" ? "Alternar aba"
-                : themePane.kbZone === "galleryTab" ? "Alternar Local / Online"
-                : themePane.kbZone === "onlineFilter" ? "Alternar fonte / filtro"
-                : themePane.kbZone === "onlineSearch" ? "Buscar palavra-chave"
-                : themePane.kbZone === "catalog" ? "Aplicar tema"
-                : themePane.kbZone === "barStyle" ? "Aplicar estilo da barra"
-                : themePane.kbZone === "variant" ? "Aplicar variante"
-                : themePane.kbZone === "colors" ? "Aplicar cor"
-                : themePane.kbZone === "glass" ? "Restaurar transparência padrão"
-                : themePane.kbZone === "barLayout" ? "Mover módulo / Shift+◀▶"
-                : themePane.kbZone === "wsSlots" ? "Selecionar / Shift+◀▶ mover"
-                : themePane.kbZone === "wsIcons" ? "Aplicar ícone"
-                : "Aplicar papel de parede"
+            return themePane.kbZone === "studioTab" ? I18n.t("spotlight.hint.switch_tab")
+                : themePane.kbZone === "galleryTab" ? I18n.t("spotlight.hint.toggle_source")
+                : themePane.kbZone === "onlineFilter" ? I18n.t("spotlight.hint.filter_source")
+                : themePane.kbZone === "onlineSearch" ? I18n.t("spotlight.hint.search_keyword")
+                : themePane.kbZone === "catalog" ? I18n.t("spotlight.hint.apply_theme")
+                : themePane.kbZone === "barStyle" ? I18n.t("spotlight.hint.apply_bar_style")
+                : themePane.kbZone === "variant" ? I18n.t("spotlight.hint.apply_variant")
+                : themePane.kbZone === "colors" ? I18n.t("spotlight.hint.apply_color")
+                : themePane.kbZone === "glass" ? I18n.t("spotlight.hint.reset_glass")
+                : themePane.kbZone === "barLayout" ? I18n.t("spotlight.hint.move_module")
+                : themePane.kbZone === "wsSlots" ? I18n.t("spotlight.hint.select_move")
+                : themePane.kbZone === "wsIcons" ? I18n.t("spotlight.hint.apply_icon")
+                : I18n.t("spotlight.hint.apply_wallpaper")
         }
         const a = actionRegistry.primaryAction(root.selectedResult)
         return a ? String(a.title ?? "") : ""
     }
     readonly property string themeStudioActionText: {
         if (themePane.kbZone === "studioTab")
-            return "Alternar aba"
+            return I18n.t("spotlight.hint.switch_tab")
         if (themePane.kbZone === "galleryTab")
-            return "Alternar Local / Online"
+            return I18n.t("spotlight.hint.toggle_source")
         if (themePane.kbZone === "onlineFilter")
-            return "Alternar fonte / filtro"
+            return I18n.t("spotlight.hint.filter_source")
         if (themePane.kbZone === "onlineSearch")
-            return "Buscar palavra-chave"
+            return I18n.t("spotlight.hint.search_keyword")
         if (themePane.kbZone === "gallery")
-            return "Aplicar papel de parede"
+            return I18n.t("spotlight.hint.apply_wallpaper")
         if (themePane.kbZone === "barStyle")
-            return "Aplicar estilo da barra"
+            return I18n.t("spotlight.hint.apply_bar_style")
         if (themePane.kbZone === "variant")
-            return "Aplicar estilo"
+            return I18n.t("spotlight.hint.apply_style")
         if (themePane.kbZone === "colors")
-            return "Aplicar tom"
+            return I18n.t("spotlight.hint.apply_tone")
         if (themePane.kbZone === "glass")
-            return "Restaurar transparência padrão"
+            return I18n.t("spotlight.hint.reset_glass")
         if (themePane.kbZone === "barLayout")
-            return "Alternar zona / Shift+◀▶ mover"
+            return I18n.t("spotlight.hint.toggle_zone")
         if (themePane.kbZone === "wsSlots")
-            return "Selecionar / Shift+◀▶ mover"
+            return I18n.t("spotlight.hint.select_move")
         if (themePane.kbZone === "wsIcons")
-            return "Aplicar ícone"
-        return "Aplicar paleta"
+            return I18n.t("spotlight.hint.apply_icon")
+        return I18n.t("spotlight.hint.apply_palette")
     }
     readonly property string actionBarSecondary: {
         if (root.studioMode)
@@ -199,7 +199,7 @@ PanelWindow {
         if (!a)
             return ""
         if (root.clipboardMode && clipboard.copiedFeedback && String(a.id ?? "") === "copy")
-            return "Copiado ✓"
+            return I18n.t("spotlight.copied")
         return String(a.title ?? "")
     }
     property int selectedIndex: {
@@ -1441,7 +1441,7 @@ PanelWindow {
                         SearchField {
                             id: searchInput
                             theme: palette
-                            placeholderText: root.appBrowserMode ? "Buscar aplicativos" : "Buscar"
+                            placeholderText: root.appBrowserMode ? I18n.t("spotlight.search_apps") : I18n.t("common.search")
                             placeholderColor: root.launcherMuted
 
                             width: Math.max(
@@ -1576,16 +1576,16 @@ PanelWindow {
                                     if (root.appBrowserMode)
                                         return modePill.activeCategory
                                             ? root.appBrowserCategoryLabel + " ×"
-                                            : "Apps"
-                                    if (root.commandMode) return "Comando"
-                                    if (root.calcMode) return "Cálculo"
-                                    if (root.fileMode) return "Arquivos"
-                                    if (root.clipboardMode) return "Clipboard"
+                                            : I18n.t("spotlight.mode.apps")
+                                    if (root.commandMode) return I18n.t("spotlight.mode.command")
+                                    if (root.calcMode) return I18n.t("spotlight.mode.calc_short")
+                                    if (root.fileMode) return I18n.t("spotlight.mode.files")
+                                    if (root.clipboardMode) return I18n.t("spotlight.mode.clipboard")
                                     if (root.actionMode) return queryRouter.getActionModeTitle(root.query)
-                                    if (root.emojiMode) return "Emoji"
-                                    if (root.killMode) return "Encerrar aplicativo"
-                                    if (root.windowMode) return "Janelas"
-                                    return root.query.trim().length > 0 ? "Tudo" : "Apps"
+                                    if (root.emojiMode) return I18n.t("spotlight.mode.emoji")
+                                    if (root.killMode) return I18n.t("spotlight.mode.kill")
+                                    if (root.windowMode) return I18n.t("spotlight.mode.windows")
+                                    return root.query.trim().length > 0 ? I18n.t("spotlight.mode.all") : I18n.t("spotlight.mode.apps")
                                 }
                                 color: modePill.activeCategory
                                        ? palette.primaryContainerForeground
@@ -1658,10 +1658,10 @@ PanelWindow {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: clipboard.captureControlRunning
-                                          ? "Salvando…"
+                                          ? I18n.t("spotlight.clipboard_capture_saving")
                                           : (clipboardCapturePill.hasError
-                                             ? "Erro · tentar"
-                                             : (clipboard.capturePaused ? "Pausado" : "Pausar"))
+                                             ? I18n.t("spotlight.clipboard_capture_error")
+                                             : (clipboard.capturePaused ? I18n.t("spotlight.clipboard_capture_paused") : I18n.t("spotlight.clipboard_capture_pause")))
                                     color: clipboardCapturePill.pillTextColor
                                     font.family: palette.fontFamily
                                     font.pixelSize: palette.spotlightLabelFontSize
@@ -1744,7 +1744,7 @@ PanelWindow {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, parent.width - 22)
-                            text: "Captura pausada — novas cópias não estão sendo salvas"
+                            text: I18n.t("spotlight.capture_paused")
                             color: palette.surfaceForeground
                             font.family: palette.fontFamily
                             font.pixelSize: palette.spotlightBodyFontSize
@@ -1853,7 +1853,7 @@ PanelWindow {
                             anchors.centerIn: resultList
                             visible: root.results.length === 0
                             theme: palette
-                            title: "Nenhum resultado"
+                            title: I18n.t("spotlight.no_results")
                             titleColor: root.launcherSecondary
                             titleSize: palette.spotlightBodyFontSize
                         }
@@ -1993,6 +1993,7 @@ PanelWindow {
                     // RIGHT PANE: Live Preview (Raycast/Alfred style)
                     ClipboardPreview {
                         id: previewPane
+                        language: I18n.language
                         visible: root.clipboardMode && !root.actionPanelOpen
                         anchors.left: clipboardDivider.right
                         anchors.right: parent.right
@@ -2120,6 +2121,7 @@ PanelWindow {
                     // RIGHT PANE: Detalhes & Ações Contextuais (Raycast Detail & Actions, Ctrl+K)
                     SpotlightActionPanel {
                         id: actionPanel
+                        language: I18n.language
                         visible: root.actionPanelOpen && root.resultHasActionPanel && !root.studioMode
                         anchors.left: clipboardDivider.right
                         anchors.right: parent.right
@@ -2158,10 +2160,11 @@ PanelWindow {
                 SpotlightActionBar {
                     id: actionBar
                     themeColors: palette
+                    language: I18n.language
                     modeOptions: root.modeOptions
                     primaryText: root.actionBarVisible
                                  ? (root.themeMode ? root.themeStudioActionText : root.actionBarPrimary)
-                                 : (root.selectedResult !== null ? "Abrir" : "")
+                                 : (root.selectedResult !== null ? I18n.t("common.open") : "")
                     secondaryText: root.actionBarVisible ? root.actionBarSecondary : ""
                     contextText: {
                         if (root.displayEnergyMode) {

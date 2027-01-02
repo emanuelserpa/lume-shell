@@ -109,7 +109,7 @@ PanelWindow {
     function showVolume(v, isMuted) {
         root.showGeneric(
             "volume",
-            isMuted ? "Volume mudo" : "Volume",
+            isMuted ? I18n.t("osd.volume_muted") : I18n.t("osd.volume"),
             root.volumeIcon(v, isMuted),
             v,
             150,
@@ -122,7 +122,7 @@ PanelWindow {
     function showMicrophone(v, isMuted) {
         root.showGeneric(
             "microphone",
-            isMuted ? "Microfone mudo" : "Microfone",
+            isMuted ? I18n.t("osd.microphone_muted") : I18n.t("osd.microphone"),
             root.microphoneIcon(isMuted),
             v,
             150,
@@ -135,7 +135,7 @@ PanelWindow {
     function showBrightness(v) {
         root.showGeneric(
             "brightness",
-            "Brilho",
+            I18n.t("osd.brightness"),
             root.brightnessIcon(v),
             v,
             100,

@@ -14,7 +14,7 @@ BarPopupWindow {
     readonly property var modes: DisplayProjectionState.options
     readonly property string activeModeLabel: {
         const selected = root.modes.find(function(option) { return option.selected })
-        return String(selected?.title ?? "Layout personalizado")
+        return String(selected?.title ?? I18n.t("projection.custom_layout"))
     }
     readonly property int connectedMonitorCount: DisplayProjectionState.statusData.monitors?.length ?? 0
 
@@ -69,9 +69,10 @@ BarPopupWindow {
             leadingTablerIcon: "device-desktop"
             title: I18n.t("projection.title")
             subtitle: DisplayProjectionState.loading
-                ? "Detectando telas…"
-                : root.connectedMonitorCount + (root.connectedMonitorCount === 1
-                    ? " tela conectada · " : " telas conectadas · ") + root.activeModeLabel
+                ? I18n.t("projection.detecting")
+                : (root.connectedMonitorCount === 1
+                    ? I18n.t("projection.monitors_one", { count: root.connectedMonitorCount, mode: root.activeModeLabel })
+                    : I18n.t("projection.monitors_many", { count: root.connectedMonitorCount, mode: root.activeModeLabel }))
             subtitleColor: root.theme.surfaceVariantForeground
             horizontalInset: root.theme.popupInsets.large
             topInset: root.theme.popupInsets.large

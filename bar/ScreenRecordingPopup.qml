@@ -74,8 +74,8 @@ BarPopupWindow {
                 titlePixelSize: root.theme.typeTokens.titleMedium
                 titleWeight: Font.Bold
                 subtitle: root.recording
-                          ? (root.hasAudio ? "Vídeo e áudio serão salvos em Vídeos." : "O vídeo será salvo em Vídeos.")
-                          : "Escolha o que deseja gravar"
+                          ? (root.hasAudio ? I18n.t("recording.saved_video_audio") : I18n.t("recording.saved_video"))
+                          : I18n.t("recording.choose_prompt")
                 subtitleColor: root.theme.surfaceVariantForeground
                 subtitlePixelSize: root.theme.typeTokens.body
                 subtitleSpacing: root.theme.spacingTokens.smPlus

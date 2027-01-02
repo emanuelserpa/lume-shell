@@ -495,7 +495,7 @@ Item {
                             showSurface: false
                             tablerIcon: "clock"
                             title: I18n.t("display_energy.manage_idle")
-                            description: "Escurece, bloqueia e desliga a tela após inatividade"
+                            description: I18n.t("display_energy.manage_idle_desc")
                             checked: Boolean(IdlePowerState.config.enabled)
                             onToggleRequested: function(val) {
                                 const cur = IdlePowerState.config
@@ -527,7 +527,7 @@ Item {
                                 spacing: 4
                                 Repeater {
                                     model: [
-                                        { min: 0, label: "Nunca" },
+                                        { min: 0, label: I18n.t("common.never") },
                                         { min: 2, label: "2m" },
                                         { min: 5, label: "5m" },
                                         { min: 10, label: "10m" },
@@ -580,7 +580,7 @@ Item {
                                 spacing: 4
                                 Repeater {
                                     model: [
-                                        { min: 0, label: "Nunca" },
+                                        { min: 0, label: I18n.t("common.never") },
                                         { min: 7, label: "7m" },
                                         { min: 15, label: "15m" },
                                         { min: 30, label: "30m" }

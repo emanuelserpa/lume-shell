@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Etapa 0 do plano Raycast: o catálogo de ações declara exatamente uma
 ação primária por kind, sem executar nada (teste estrutural do QML)."""
+import json
 import re
 import sys
 import unittest
@@ -10,6 +11,13 @@ sys.dont_write_bytecode = True
 
 CATALOG = Path(__file__).resolve().parents[1] / "launcher" / "SpotlightActionCatalog.qml"
 ACTION_SOURCE = Path(__file__).resolve().parents[1] / "launcher" / "SpotlightActions.qml"
+PT_BR_CATALOG = Path(__file__).resolve().parents[1] / "services" / "i18n" / "pt_BR.js"
+
+
+def load_pt_br_strings():
+    raw = PT_BR_CATALOG.read_text(encoding="utf-8")
+    body = raw.split("var STRINGS =", 1)[1].strip()
+    return json.loads(body)
 
 # Tabela do plano (docs/plans/spotlight-raycast-plan.md): kind -> id da primária.
 EXPECTED_PRIMARY = {
@@ -47,22 +55,31 @@ class TestActionCatalog(unittest.TestCase):
             re.DOTALL,
         )
         self.assertIsNotNone(capture_actions)
-        self.assertIn('title: "Ler QR code da tela"', capture_actions.group(1))
-        self.assertIn('subtitle: "Selecionar uma região e copiar o código para a área de transferência"',
-                      capture_actions.group(1))
+        strings = load_pt_br_strings()
+        self.assertIn('title: I18n.t("spotlight.action.qr_scan")', capture_actions.group(1))
+        self.assertEqual(strings["spotlight.action.qr_scan"], "Ler QR code da tela")
+        self.assertIn('subtitle: I18n.t("spotlight.action.qr_scan_sub")', capture_actions.group(1))
+        self.assertEqual(
+            strings["spotlight.action.qr_scan_sub"],
+            "Selecionar uma região e copiar o código para a área de transferência",
+        )
         self.assertIn('Quickshell.shellDir + "/scripts/scan-qr.sh"', capture_actions.group(1))
-        self.assertIn('title: "Captura de área"', capture_actions.group(1))
-        self.assertIn('title: "Capturar área e editar"', capture_actions.group(1))
+        self.assertIn('title: I18n.t("spotlight.action.capture_area")', capture_actions.group(1))
+        self.assertEqual(strings["spotlight.action.capture_area"], "Captura de área")
+        self.assertIn('title: I18n.t("spotlight.action.capture_area_edit")', capture_actions.group(1))
+        self.assertEqual(strings["spotlight.action.capture_area_edit"], "Capturar área e editar")
         self.assertIn('Quickshell.shellDir + "/scripts/screenshot-edit.sh", "area"', capture_actions.group(1))
-        self.assertIn('title: "Editar último screenshot"', capture_actions.group(1))
+        self.assertIn('title: I18n.t("spotlight.action.edit_last_shot")', capture_actions.group(1))
+        self.assertEqual(strings["spotlight.action.edit_last_shot"], "Editar último screenshot")
         self.assertIn('Quickshell.shellDir + "/scripts/screenshot-edit.sh", "last"', capture_actions.group(1))
-        self.assertIn('title: "Gravar tela com áudio"', capture_actions.group(1))
+        self.assertIn('title: I18n.t("spotlight.action.record_audio")', capture_actions.group(1))
+        self.assertEqual(strings["spotlight.action.record_audio"], "Gravar tela com áudio")
 
         session_actions = re.search(
             r"function sessionActions\(\)\s*\{(.*?)\n    \}", text, re.DOTALL
         )
-        self.assertNotIn('title: "Captura de área"', session_actions.group(1))
-        self.assertNotIn('title: "Gravar tela"', session_actions.group(1))
+        self.assertNotIn("spotlight.action.capture_area", session_actions.group(1))
+        self.assertNotIn("spotlight.action.record_screen", session_actions.group(1))
 
     def test_kinds_have_single_primary(self):
         text = CATALOG.read_text(encoding="utf-8")

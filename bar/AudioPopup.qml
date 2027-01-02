@@ -46,26 +46,26 @@ BarPopupWindow {
     function nodeName(node, fallback) {
         if (!node) return fallback
         const rawName = String(node.name || "").toLowerCase()
-        if (rawName === "effect_input.eq_thinkpad_speakers") return "Alto-falantes"
-        if (rawName.startsWith("effect_input.eq_")) return "Fones"
+        if (rawName === "effect_input.eq_thinkpad_speakers") return I18n.t("audio.speakers")
+        if (rawName.startsWith("effect_input.eq_")) return I18n.t("audio.headphones")
         const properties = node.properties || {}
         const profile = String(properties["device.profile.description"] || "")
         const hdmiMatch = profile.match(/HDMI\s*\/\s*DisplayPort\s+(\d+)/i)
         if (hdmiMatch) return "HDMI/DP " + hdmiMatch[1]
 
         const normalizedProfile = profile.toLowerCase()
-        if (normalizedProfile.includes("headphones")) return "Fones"
-        if (normalizedProfile.includes("speaker")) return "Alto-falantes"
-        if (normalizedProfile.includes("digital microphone")) return "Microfone digital"
-        if (normalizedProfile.includes("stereo microphone")) return "Microfone estéreo"
+        if (normalizedProfile.includes("headphones")) return I18n.t("audio.headphones")
+        if (normalizedProfile.includes("speaker")) return I18n.t("audio.speakers")
+        if (normalizedProfile.includes("digital microphone")) return I18n.t("audio.mic_digital")
+        if (normalizedProfile.includes("stereo microphone")) return I18n.t("audio.mic_stereo")
 
         return rawNodeLabel(node) || fallback
     }
 
     function nodeDetail(node, primaryTitle) {
         const rawName = String(node?.name || "").toLowerCase()
-        if (rawName === "effect_input.eq_thinkpad_speakers") return "Áudio interno Speaker"
-        if (rawName.startsWith("effect_input.eq_")) return "Áudio interno Headphones"
+        if (rawName === "effect_input.eq_thinkpad_speakers") return I18n.t("audio.internal_speaker")
+        if (rawName.startsWith("effect_input.eq_")) return I18n.t("audio.internal_headphones")
         const raw = rawNodeLabel(node)
         if (!raw || raw.toLowerCase() === String(primaryTitle || "").trim().toLowerCase())
             return ""
@@ -89,11 +89,11 @@ BarPopupWindow {
     }
 
     function streamName(node) {
-        if (!node) return "Aplicativo"
+        if (!node) return I18n.t("audio.app_fallback")
         const p = (node.ready && node.properties) ? node.properties : (node.properties || {})
         const app = p["application.name"] || node.description || p["node.name"] || node.name || p["media.name"]
         if (app && String(app).length > 0) return String(app)
-        return "Aplicativo"
+        return I18n.t("audio.app_fallback")
     }
 
     function streamDetail(node) {
@@ -447,8 +447,8 @@ BarPopupWindow {
                         ? eqSelector.activeAccent
                         : (isOff ? eqSelector.selectorTheme.surfaceVariantForeground : eqSelector.selectorTheme.surfaceForeground)
                     subtitle: isOff
-                        ? (isSelected ? "Em uso · sem EQ" : "Sem EQ")
-                        : (isSelected ? "Em uso" : "")
+                        ? (isSelected ? I18n.t("audio.using_no_eq") : I18n.t("audio.no_eq"))
+                        : (isSelected ? I18n.t("audio.using") : "")
                     subtitleColor: isSelected ? eqSelector.activeAccent : eqSelector.selectorTheme.surfaceVariantForeground
 
                     interactionHandlers: TapHandler {
@@ -500,8 +500,8 @@ BarPopupWindow {
                 title: I18n.t("audio.title")
                 titleWeight: Font.Bold
                 subtitle: root.isNodeMuted(root.sink)
-                    ? "Saída mutada"
-                    : (root.isNodeBoosted(root.sink) ? "Amplificação > 100%" : root.volumeText(root.sink))
+                    ? I18n.t("audio.output_muted")
+                    : (root.isNodeBoosted(root.sink) ? I18n.t("audio.boosted") : root.volumeText(root.sink))
                 subtitleColor: root.isNodeMuted(root.sink)
                     ? root.theme.red
                     : (root.isNodeBoosted(root.sink) ? root.theme.yellow : root.theme.surfaceVariantForeground)

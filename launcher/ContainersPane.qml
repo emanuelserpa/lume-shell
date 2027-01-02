@@ -481,7 +481,7 @@ Item {
                 Text {
                     id: upAllLabel
                     anchors.centerIn: parent
-                    text: I18n.t("containers.refresh_all")
+                    text: I18n.t("containers.upgrade_all")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.meta

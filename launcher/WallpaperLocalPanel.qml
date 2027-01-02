@@ -250,7 +250,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: wallpaperDelegate.wallpaper?.current
                                               ? String(wallpaperDelegate.wallpaper?.filename ?? "Wallpaper ativo")
-                                              : "Aplicar " + String(wallpaperDelegate.wallpaper?.filename ?? "wallpaper")
+                                              : I18n.t("wallpaper.apply_file", { name: String(wallpaperDelegate.wallpaper?.filename ?? "wallpaper") })
                                         color: root.themeColors.foreground
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
