@@ -77,6 +77,23 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
         backends.append("kdeglobals")
 
     qt6_dirs, qt5_dirs = _qt_plugin_dirs()
+    installed_plugins: list[str] = []
+    if qt6_dirs:
+        if any((d / "platformthemes" / "libqt6engine-plugin.so").is_file() for d in qt6_dirs):
+            installed_plugins.append("qtengine")
+        if any((d / "platformthemes" / "libqt6ct.so").is_file() for d in qt6_dirs):
+            installed_plugins.append("qt6ct")
+
+    recommended_platformtheme = ""
+    if "qtengine" in installed_plugins and "qtengine" in backends:
+        recommended_platformtheme = "qtengine"
+    elif "qt6ct" in installed_plugins and "qt6ct" in backends:
+        recommended_platformtheme = "qt6ct"
+    elif "qtengine" in installed_plugins:
+        recommended_platformtheme = "qtengine"
+    elif "qt6ct" in installed_plugins:
+        recommended_platformtheme = "qt6ct"
+
     missing_plugins: list[str] = []
     platform_theme = shell_env.get("QT_QPA_PLATFORMTHEME") or systemd_env.get("QT_QPA_PLATFORMTHEME", "")
     if platform_theme:
@@ -99,6 +116,8 @@ def detect_qt_environment(config_home: Path | None = None) -> dict:
         "shell_env": shell_env,
         "systemd_env": systemd_env,
         "backends": backends,
+        "installed_plugins": installed_plugins,
+        "recommended_platformtheme": recommended_platformtheme,
         "qt6_style": _read_ini_appearance_value(qt6_conf, "style"),
         "qt5_style": _read_ini_appearance_value(qt5_conf, "style"),
         "missing_plugins": missing_plugins,

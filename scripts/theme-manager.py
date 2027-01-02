@@ -125,6 +125,7 @@ from theme_system.qt_environment import (
 )
 from theme_system.qt_adapters import (
     sync_kdeglobals as _sync_kdeglobals_impl,
+    sync_qt_environment_dropin as _sync_qt_environment_dropin,
     sync_qtct_config as _sync_qtct_config,
 )
 
@@ -1149,6 +1150,7 @@ def restore_adapter_config(
 
         _record_file_removal(cfg_home / "qtengine" / "lume.colors", "qt")
         _record_file_removal(data_home / "color-schemes" / "Lume.colors", "qt")
+        _record_file_removal(cfg_home / "environment.d" / "90-lume-shell-qt.conf", "qt")
 
         qte_conf = cfg_home / "qtengine" / "config.json"
         qte_rec = get_ownership_record(STATE_DIR, "qt", qte_conf)
@@ -3328,6 +3330,22 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
     qt5_ok = verify_adapter("qt5", tid, active, config_home=base) if qt5_present and active else False
     if env_info["missing_plugins"]:
         warnings.append("Plugins Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
+    active_pt = env_info["shell_env"].get("QT_QPA_PLATFORMTHEME") or env_info["systemd_env"].get("QT_QPA_PLATFORMTHEME", "")
+    recommended_pt = env_info.get("recommended_platformtheme", "")
+    if recommended_pt and (qtengine_ok or kde_ok or qt6_conf.is_file()):
+        real_cfg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        is_real_cfg = base.resolve() == real_cfg.resolve()
+        dropin_ok, dropin_err = _sync_qt_environment_dropin(
+            base,
+            recommended_pt,
+            state_dir=STATE_DIR,
+            current_platformtheme=active_pt,
+            apply_live=is_real_cfg,
+        )
+        if not dropin_ok and dropin_err:
+            warnings.append(dropin_err)
+    elif not active_pt:
+        warnings.append("QT_QPA_PLATFORMTHEME não está definido; apps Qt podem ignorar o tema até configurar qtengine ou qt6ct.")
     warnings.append("Aplicativos Qt já abertos podem exigir reinício para adotar o esquema atualizado.")
     configured = []
     for name, present, ok in (("qt6", qt6_present, qt6_ok), ("qt5", qt5_present, qt5_ok), ("qtengine", qtengine_conf.is_file(), qtengine_ok)):

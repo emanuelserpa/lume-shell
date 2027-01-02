@@ -35,6 +35,8 @@ optdepends=(
   'fprintd: fingerprint authentication in the native lockscreen prototype'
   'greetd-regreet: optional ReGreet login screen integration'
   'cage: Wayland compositor for the ReGreet login screen'
+  'qtengine: recommended Qt5/Qt6 platform theme backend for Lume palettes'
+  'qt6ct: alternative Qt6 platform theme backend for Lume palettes'
 )
 makedepends=('git' 'tar' 'rust')
 backup=('etc/pam.d/lumeshell-lock' 'etc/pam.d/lumeshell-lock-password')
