@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -91,7 +92,7 @@ BarPopupWindow {
                 iconBoxRadius: root.theme.radiusSm
                 iconBoxColor: root.theme.withAlpha(root.headerAccent, 0.14)
                 iconPixelSize: root.theme.iconTokens.lgPlus
-                title: "Bateria"
+                title: I18n.t("battery.title")
                 subtitle: root.stateText + (root.isExtraLowPower ? " · Ultra Eco" : "")
                 subtitleColor: root.isExtraLowPower && !root.charging
                     ? root.theme.green : root.theme.surfaceVariantForeground
@@ -178,7 +179,7 @@ BarPopupWindow {
                             }
 
                             Text {
-                                text: root.charging ? "Até 100%" : "Restante"
+                                text: root.charging ? I18n.t("battery.until_full") : I18n.t("battery.remaining")
                                 color: root.theme.surfaceVariantForeground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -223,7 +224,7 @@ BarPopupWindow {
                             }
 
                             Text {
-                                text: root.charging ? "Potência" : "Consumo"
+                                text: root.charging ? I18n.t("battery.power_in") : I18n.t("battery.power_out")
                                 color: root.theme.surfaceVariantForeground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -269,7 +270,7 @@ BarPopupWindow {
                             }
 
                             Text {
-                                text: "Saúde"
+                                text: I18n.t("battery.health")
                                 color: root.theme.surfaceVariantForeground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -317,7 +318,7 @@ BarPopupWindow {
 
                             Text {
                                 id: profileHeading
-                                text: "Perfil de energia"
+                                text: I18n.t("battery.profile")
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.body
@@ -370,7 +371,7 @@ BarPopupWindow {
                         Text {
                             visible: root.isExtraLowPower
                             width: parent.width
-                            text: "Teto 1,6 GHz · Turbo/GPU, blur leve e brilho 40% · Volta na tomada"
+                            text: I18n.t("battery.ultra_eco_detail")
                             color: root.theme.surfaceVariantForeground
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.caption
@@ -404,7 +405,7 @@ BarPopupWindow {
                         SettingToggleRow {
                             theme: root.theme
                             tablerIcon: "cpu"
-                            title: "Turbo do processador"
+                            title: I18n.t("battery.cpu_boost")
                             description: root.isExtraLowPower && !Boolean(root.cpuBoostData?.enabled)
                                 ? "Desativado automaticamente em Ultra Eco"
                                 : "Permite frequências acima da base"
@@ -412,7 +413,7 @@ BarPopupWindow {
                             enabled: !root.cpuBoostBusy
                             rowHeight: 46
                             iconColor: root.theme.primary
-                            accessibleLabel: "Ativar turbo do processador"
+                            accessibleLabel: I18n.t("battery.cpu_boost_aria")
                             onToggleRequested: function(enabled) {
                                 root.cpuBoostRequested(enabled)
                             }
@@ -447,7 +448,7 @@ BarPopupWindow {
 
                             Text {
                                 id: chargeLimitHeading
-                                text: "Limite de carga"
+                                text: I18n.t("battery.charge_limit")
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.body
@@ -473,7 +474,7 @@ BarPopupWindow {
                                 Text {
                                     id: chargeLimitLabel
                                     anchors.centerIn: parent
-                                    text: root.isEcoChargeLimit ? "Eco 80%" : "Viagem 100%"
+                                    text: root.isEcoChargeLimit ? I18n.t("battery.limit_eco") : I18n.t("battery.limit_travel")
                                     color: root.isEcoChargeLimit ? root.theme.green : root.theme.yellow
                                     font.family: root.theme.fontFamily
                                     font.pixelSize: root.theme.typeTokens.caption
@@ -485,8 +486,8 @@ BarPopupWindow {
                         PowerProfileSelector {
                             theme: root.theme
                             profiles: [
-                                { id: "80", label: "Eco 80%", icon: "network-shield" },
-                                { id: "100", label: "Viagem 100%", icon: "bolt" }
+                                { id: "80", label: I18n.t("battery.limit_eco"), icon: "network-shield" },
+                                { id: "100", label: I18n.t("battery.limit_travel"), icon: "bolt" }
                             ]
                             activeProfile: String(root.chargeLimitData?.limit ?? "")
                             available: Boolean(root.chargeLimitData?.available ?? true)
@@ -529,7 +530,7 @@ BarPopupWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Configurar Tela & Energia…"
+                                text: I18n.t("battery.configure")
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.caption

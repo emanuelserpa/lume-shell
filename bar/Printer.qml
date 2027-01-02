@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 Item {
     id: root
@@ -16,7 +17,7 @@ Item {
         if (printerGrace.running && lastKnownPrinterData.visible) {
             return Object.assign({}, lastKnownPrinterData, {
                 status: "error",
-                tooltip: "Impressora temporariamente indisponível"
+                tooltip: I18n.t("bar.printer.unavailable")
             })
         }
         return current
@@ -91,7 +92,7 @@ Item {
             "python3",
             Quickshell.shellDir + "/scripts/printer-action.py"
         ]
-        fallbackError: "Falha na operação."
+        fallbackError: I18n.t("common.save_error")
         refreshTarget: printerState
         refreshDelay: 450
         onStarted: actionFeedback.busy = true
@@ -119,7 +120,7 @@ Item {
                       : root.theme.accent)
 
         highlighted: root.jobCount > 0 || root.status === "error"
-        tooltipText: String(root.printerData.tooltip ?? "Impressora")
+        tooltipText: String(root.printerData.tooltip ?? I18n.t("bar.printer.default"))
 
         PrinterPopup {
             id: popup

@@ -39,9 +39,9 @@ Pill {
     readonly property color cpuUsageColor: cpuPercent >= 90 ? root.theme.red
                                            : cpuPercent >= 70 ? root.theme.yellow
                                            : root.theme.surfaceForeground
-    readonly property string cpuUsageLabel: cpuPercent >= 90 ? "alto"
-                                             : cpuPercent >= 70 ? "elevado"
-                                             : "normal"
+    readonly property string cpuUsageLabel: cpuPercent >= 90 ? I18n.t("bar.cpu.high")
+                                             : cpuPercent >= 70 ? I18n.t("bar.cpu.elevated")
+                                             : I18n.t("bar.cpu.normal")
     readonly property int cpuFrequencyMhz: Number(cpu.frequency_mhz) || 0
 
     tablerIcon: ""
@@ -52,8 +52,8 @@ Pill {
     text: ""
     highlighted: detailsPopup.visible
     tooltipText: cpuPercent >= 0
-        ? "Uso da CPU " + root.cpuUsageLabel + ": " + root.cpuText
-        : "Uso da CPU indisponível"
+        ? I18n.t("bar.cpu.tooltip", { level: root.cpuUsageLabel, value: root.cpuText })
+        : I18n.t("bar.cpu.unavailable")
 
     onCatModeChanged: catFrame = 0
 

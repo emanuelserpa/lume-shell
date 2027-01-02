@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import qs.components
 import "../services/SliderLogic.js" as SliderLogic
+import qs.services
 
 Item {
     id: root
@@ -194,16 +195,16 @@ Item {
                    : (root.theme.hasFunctionalAccents ? root.theme.mediaAccent : root.theme.surfaceForeground)
         mouseArea.enabled: root.interactive
         tooltipText: {
-            if (!root.sink?.audio) return "Saída de áudio indisponível"
+            if (!root.sink?.audio) return I18n.t("bar.audio.unavailable")
             const rawName = String(root.sink.name || "").toLowerCase()
             const name = rawName === "effect_input.eq_thinkpad_speakers"
-                ? "Alto-falantes"
+                ? I18n.t("bar.audio.speakers")
                 : (rawName.startsWith("effect_input.eq_")
-                    ? "Fones"
-                    : (root.sink.description || root.sink.nickname || root.sink.name || "Saída de áudio"))
+                    ? I18n.t("bar.audio.headphones")
+                    : (root.sink.description || root.sink.nickname || root.sink.name || I18n.t("bar.audio.output")))
             const volume = Math.round(root.sink.audio.volume * 100)
             return root.sink.audio.muted
-                ? name + " · Mutado"
+                ? name + " · " + I18n.t("bar.audio.muted")
                 : name + " · " + volume + "%"
         }
 

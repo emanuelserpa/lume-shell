@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 PopupWindow {
     id: root
@@ -37,14 +38,14 @@ PopupWindow {
         { icon: "󰖯", label: "Compositor", value: [info.desktop, info.protocol].filter(Boolean).join(" · ") || "Indisponível" },
         { icon: "󰆍", label: "Shell", value: info.shell || "Indisponível" },
         { icon: "󰆍", label: "Terminal", value: info.terminal || "Indisponível" },
-        { icon: "󰏖", label: "Pacotes", value: packageSummary(info.packages) }
+        { icon: "󰏖", label: I18n.t("sysinfo.packages"), value: packageSummary(info.packages) }
     ]
     readonly property var hardwareRows: [
-        { icon: "󰍛", label: "Processador", value: cpuSummary(info) },
-        { icon: "󰢮", label: "Gráficos", value: gpuSummary(info.gpu) },
-        { icon: "󰘚", label: "Memória", value: byteSummary(info.memory?.used, info.memory?.total) },
-        { icon: "󰋊", label: "Disco do sistema", value: byteSummary(info.disk?.used, info.disk?.total) },
-        { icon: "󰍹", label: "Tela", value: displaySummary(info.display) }
+        { icon: "󰍛", label: I18n.t("sysmon.cpu"), value: cpuSummary(info) },
+        { icon: "󰢮", label: I18n.t("sysinfo.graphics"), value: gpuSummary(info.gpu) },
+        { icon: "󰘚", label: I18n.t("sysmon.memory"), value: byteSummary(info.memory?.used, info.memory?.total) },
+        { icon: "󰋊", label: I18n.t("sysinfo.disk"), value: byteSummary(info.disk?.used, info.disk?.total) },
+        { icon: "󰍹", label: I18n.t("sysinfo.display"), value: displaySummary(info.display) }
     ]
 
     function packageSummary(packages) {
@@ -128,7 +129,7 @@ PopupWindow {
                 headerHeight: 42
                 horizontalInset: 0
                 topInset: 0
-                title: root.hasData ? String(root.info.os ?? "Sistema") : "Informações do sistema"
+                title: root.hasData ? String(root.info.os ?? I18n.t("sysinfo.system_fallback")) : I18n.t("sysinfo.title")
                 subtitle: root.hasData
                     ? [root.info.host, root.info.architecture, root.formatUptime(root.info.uptimeSeconds)].filter(Boolean).join(" · ")
                     : "Resumo do hardware e do ambiente gráfico"
@@ -175,7 +176,7 @@ PopupWindow {
 
                     Text {
                         width: parent.width
-                        text: root.hasData ? String(root.info.os ?? "Linux") : "Sistema indisponível"
+                        text: root.hasData ? String(root.info.os ?? "Linux") : I18n.t("sysinfo.unavailable")
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.subtitle
@@ -196,7 +197,7 @@ PopupWindow {
                     }
 
                     Text {
-                        text: "PACOTES"
+                        text: I18n.t("sysinfo.packages_upper")
                         color: root.theme.surfaceVariantForeground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.caption

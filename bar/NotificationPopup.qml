@@ -216,7 +216,7 @@ BarPopupWindow {
                 horizontalInset: 0
                 topInset: 0
                 iconBoxSize: 0
-                title: "CONTROLES RÁPIDOS"
+                title: I18n.t("notifications.quick_controls")
                 titleColor: root.theme.surfaceVariantForeground
                 titlePixelSize: root.theme.typeTokens.meta
                 titleWeight: Font.DemiBold
@@ -339,8 +339,8 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-moon"
-                    title: "Não perturbe"
-                    subtitle: NotificationState.dnd ? "Ativo" : "Desativado"
+                    title: I18n.t("notifications.dnd")
+                    subtitle: NotificationState.dnd ? I18n.t("common.active") : I18n.t("common.disabled")
                     active: NotificationState.dnd
                     accent: root.theme.primary
                     onClicked: NotificationState.toggleDnd()
@@ -351,8 +351,8 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-coffee"
-                    title: "Inibir suspensão"
-                    subtitle: IdleState.inhibited ? "Ativo" : "Desativado"
+                    title: I18n.t("notifications.inhibit_sleep")
+                    subtitle: IdleState.inhibited ? I18n.t("common.active") : I18n.t("common.disabled")
                     active: IdleState.inhibited
                     accent: root.theme.yellow
                     onClicked: IdleState.inhibited = !IdleState.inhibited
@@ -365,7 +365,7 @@ BarPopupWindow {
                     tablerIcon: root.recordingActive && root.recordingHasAudio
                                 ? "bar-record-audio"
                                 : "bar-record"
-                    title: "Gravar tela"
+                    title: I18n.t("notifications.record_screen")
                     subtitle: root.recordingActive
                               ? ("Gravando " + root.recordingElapsedText)
                               : "Capturar vídeo"
@@ -390,7 +390,7 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-sun"
-                    title: "Luz noturna"
+                    title: I18n.t("notifications.night_light")
                     subtitle: NightLightState.nightLightEnabled
                               ? (NightLightState.active ? NightLightState.currentTemp + "K" : "Dia")
                               : (NightLightState.sunset.length > 0 && NightLightState.sunset !== "--:--"
@@ -449,7 +449,7 @@ BarPopupWindow {
                 contentGap: root.theme.spacingTokens.xsPlus
                 leadingTablerIcon: "bell"
                 leadingIconColor: root.theme.notificationAccent
-                title: "Notificações"
+                title: I18n.t("notifications.title")
                 titlePixelSize: root.theme.typeTokens.body
                 titleWeight: Font.DemiBold
                 actionSpacing: root.theme.spacingTokens.sm
@@ -498,7 +498,7 @@ BarPopupWindow {
                         }
 
                         Text {
-                            text: "Limpar tudo"
+                            text: I18n.t("notifications.clear_all")
                             color: clearHover.hovered ? root.theme.foreground : root.theme.offWhite
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.meta
@@ -531,8 +531,8 @@ BarPopupWindow {
                 EmptyState {
                     anchors.fill: parent
                     theme: root.theme
-                    title: "Sem notificações"
-                    subtitle: "Tudo limpo por aqui"
+                    title: I18n.t("notifications.empty_title")
+                    subtitle: I18n.t("notifications.empty_subtitle")
                     titleSize: root.theme.typeTokens.body
                     subtitleSize: root.theme.typeTokens.meta
                     titleColor: root.theme.offWhite

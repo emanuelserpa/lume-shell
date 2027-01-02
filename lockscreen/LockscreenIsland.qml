@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.bar
 import qs.components
+import qs.services
 
 Item {
     id: root
@@ -142,7 +143,7 @@ Item {
                 ToolTipBubble {
                     theme: root.theme
                     target: powerTarget
-                    text: "Opções de energia"
+                    text: I18n.t("lock.power_options")
                     requestedVisible: powerHover.hovered && !root.suspendMenuOpen
                 }
             }
@@ -174,7 +175,7 @@ Item {
             border.color: root.theme.glassBorder
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.name: "Suspender computador"
+            Accessible.name: I18n.t("lock.suspend_aria")
 
             Row {
                 anchors.fill: parent
@@ -192,7 +193,7 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Suspender"
+                    text: I18n.t("session.action.suspend")
                     color: root.theme.foreground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.bodyEmphasis

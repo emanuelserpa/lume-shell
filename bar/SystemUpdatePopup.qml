@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -53,23 +54,23 @@ BarPopupWindow {
 
     readonly property var backendSpecs: [
         {
-            id: "repo", title: "Repositórios",
-            subtitle: root.backendSubtitle(root.repoData, "Pacman oficial"),
+            id: "repo", title: I18n.t("updates.repo.title"),
+            subtitle: root.backendSubtitle(root.repoData, I18n.t("updates.repo.subtitle")),
             icon: "package", accent: root.theme.primary, data: root.repoData, count: root.repoCount
         },
         {
             id: "aur", title: "AUR",
-            subtitle: root.backendSubtitle(root.aurData, "Pacotes da comunidade"),
+            subtitle: root.backendSubtitle(root.aurData, I18n.t("updates.aur.subtitle")),
             icon: "bar-code", accent: root.theme.pink, data: root.aurData, count: root.aurCount
         },
         {
             id: "flatpak", title: "Flatpak",
-            subtitle: root.backendSubtitle(root.flatpakData, "Apps e runtimes"),
+            subtitle: root.backendSubtitle(root.flatpakData, I18n.t("updates.flatpak.subtitle")),
             icon: "package", accent: root.theme.cyan, data: root.flatpakData, count: root.flatpakCount
         },
         {
             id: "brew", title: "Homebrew",
-            subtitle: root.backendSubtitle(root.brewData, "Pacotes Brew"),
+            subtitle: root.backendSubtitle(root.brewData, I18n.t("updates.brew.subtitle")),
             icon: "bar-coffee", accent: root.theme.orange, data: root.brewData, count: root.brewCount
         },
         {
@@ -310,7 +311,7 @@ BarPopupWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: "Etapa " + root.updateStage + " de " + root.updateStageCount
+                                text: I18n.t("updates.stage", { stage: root.updateStage, total: root.updateStageCount })
                                 color: root.theme.offWhite
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -408,7 +409,7 @@ BarPopupWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Reinício pendente (novo kernel instalado)"
+                        text: I18n.t("updates.reboot_banner")
                         color: root.theme.yellow
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -490,7 +491,7 @@ BarPopupWindow {
                     }
 
                     Text {
-                        text: root.showAllBackends ? "menos" : "ver"
+                        text: root.showAllBackends ? I18n.t("common.less") : I18n.t("common.more")
                         color: root.theme.primary
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -637,7 +638,7 @@ BarPopupWindow {
                         width: parent.width - 12
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: root.updateRunning ? "Ver log" : "Log"
+                        text: root.updateRunning ? I18n.t("common.view_log") : I18n.t("common.log")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -681,7 +682,7 @@ BarPopupWindow {
                     anchors.centerIn: parent
                     visible: root.packageRows.length === 0
                     theme: root.theme
-                    title: "Nenhum pacote pendente."
+                    title: I18n.t("updates.no_pending")
                     titleColor: root.theme.surfaceVariantForeground
                     titleSize: root.theme.typeTokens.body
                 }

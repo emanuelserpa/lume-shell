@@ -391,7 +391,7 @@ BarPopupWindow {
         required property color activeAccent
 
         readonly property var options: {
-            const list = [{ id: "", label: "Desligado", off: true }]
+            const list = [{ id: "", label: I18n.t("common.off"), off: true }]
             const presets = PipeWireEqState.presets || []
             for (let i = 0; i < presets.length; i++) {
                 const p = presets[i]
@@ -405,7 +405,7 @@ BarPopupWindow {
         visible: PipeWireEqState.available
 
         Text {
-            text: "EQ DE FONES · " + (PipeWireEqState.presets ? PipeWireEqState.presets.length : 0)
+            text: I18n.t("audio.eq_header", { count: PipeWireEqState.presets ? PipeWireEqState.presets.length : 0 })
             color: eqSelector.selectorTheme.surfaceVariantForeground
             font.family: eqSelector.selectorTheme.fontFamily
             font.pixelSize: eqSelector.selectorTheme.typeTokens.meta
@@ -497,7 +497,7 @@ BarPopupWindow {
                 iconBoxColor: root.theme.glassHoverSurface
                 iconPixelSize: root.theme.iconTokens.lgPlus
                 contentGap: root.theme.spacingTokens.smPlus
-                title: "Mixer de áudio"
+                title: I18n.t("audio.title")
                 titleWeight: Font.Bold
                 subtitle: root.isNodeMuted(root.sink)
                     ? "Saída mutada"
@@ -545,8 +545,8 @@ BarPopupWindow {
                 readonly property string sinkTitle: root.nodeName(root.sink, "Nenhuma saída")
                 cardTheme: root.theme
                 endpointNode: root.sink
-                roleTitle: "Saída"
-                emptyTitle: "Nenhuma saída"
+                roleTitle: I18n.t("audio.output")
+                emptyTitle: I18n.t("audio.no_output")
                 primaryIcon: root.outputIconName(root.sink)
                 mutedIcon: "bar-volume-off"
                 accentColor: root.theme.primary
@@ -576,7 +576,7 @@ BarPopupWindow {
                 spacing: root.theme.spacingTokens.xs
 
                 Text {
-                    text: "APLICATIVOS · " + root.streams.length
+                    text: I18n.t("audio.apps_header", { count: root.streams.length })
                     color: root.theme.surfaceVariantForeground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.meta
@@ -749,8 +749,8 @@ BarPopupWindow {
                 readonly property string sourceTitle: root.nodeName(root.source, "Nenhuma entrada")
                 cardTheme: root.theme
                 endpointNode: root.source
-                roleTitle: "Microfone"
-                emptyTitle: "Nenhuma entrada"
+                roleTitle: I18n.t("audio.input")
+                emptyTitle: I18n.t("audio.no_input")
                 primaryIcon: "microphone"
                 mutedIcon: "microphone-off"
                 accentColor: root.theme.pink

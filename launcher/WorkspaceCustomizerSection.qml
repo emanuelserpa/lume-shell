@@ -170,7 +170,7 @@ Column {
                     Text {
                         id: presetTxt
                         anchors.centerIn: parent
-                        text: "Ícones Lume"
+                        text: I18n.t("workspaces.lume_icons")
                         color: root.cAccent
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -190,7 +190,7 @@ Column {
                     Text {
                         id: resetAllTxt
                         anchors.centerIn: parent
-                        text: "Restaurar"
+                        text: I18n.t("common.restore")
                         color: root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -219,8 +219,8 @@ Column {
                         spacing: 2
                         Repeater {
                             model: [
-                                { id: true, label: "Em uso" },
-                                { id: false, label: "Fixos" }
+                                { id: true, label: I18n.t("workspaces.in_use") },
+                                { id: false, label: I18n.t("workspaces.fixed") }
                             ]
                             delegate: Rectangle {
                                 id: visChip
@@ -497,7 +497,7 @@ Column {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
                                 visible: customIconInput.text.length === 0 && !customIconInput.activeFocus
-                                text: "Escolha um símbolo abaixo ou digite um texto..."
+                                text: I18n.t("workspaces.icon_hint")
                                 color: root.cMuted
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -519,7 +519,7 @@ Column {
 
                         Text {
                             visible: root.selectedCustomIcon.length > 0
-                            text: "Limpar"
+                            text: I18n.t("common.clear")
                             color: clearSlotHov.hovered ? root.cAccent : root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -542,7 +542,7 @@ Column {
                     Text {
                         id: resetOrderTxt
                         anchors.centerIn: parent
-                        text: "Ordem 1–10"
+                        text: I18n.t("workspaces.order")
                         color: root.cSecondary
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.spotlightKeycapFontSize

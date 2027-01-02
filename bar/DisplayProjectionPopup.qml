@@ -67,7 +67,7 @@ BarPopupWindow {
             id: header
             theme: root.theme
             leadingTablerIcon: "device-desktop"
-            title: "Projetar"
+            title: I18n.t("projection.title")
             subtitle: DisplayProjectionState.loading
                 ? "Detectando telas…"
                 : root.connectedMonitorCount + (root.connectedMonitorCount === 1
@@ -114,7 +114,7 @@ BarPopupWindow {
                     leadingTablerIcon: "device-desktop"
                     leadingIconPixelSize: root.theme.iconTokens.lg
                     leadingIconColor: modeRow.modelData.selected ? root.theme.primary : root.theme.offWhite
-                    title: String(modeRow.modelData.title ?? "Modo de tela")
+                    title: String(modeRow.modelData.title ?? I18n.t("projection.mode_fallback"))
                     titlePixelSize: root.theme.typeTokens.body
                     titleColor: root.theme.foreground
                     titleWeight: modeRow.modelData.selected ? Font.DemiBold : Font.Medium
@@ -221,7 +221,7 @@ BarPopupWindow {
                 Text {
                     id: cfgDispLbl
                     anchors.centerIn: parent
-                    text: "Tela & Energia…"
+                    text: I18n.t("projection.open_settings")
                     color: root.theme.primary
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.meta
@@ -240,7 +240,7 @@ BarPopupWindow {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: "↑/↓ navegar · Enter · Esc"
+                text: I18n.t("projection.hint")
                 color: root.theme.surfaceVariantForeground
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.meta
@@ -255,7 +255,7 @@ BarPopupWindow {
             anchors.bottomMargin: root.theme.popupInsets.md
 
             Text {
-                text: "Aplicando modo de tela…"
+                text: I18n.t("projection.applying")
                 color: root.theme.surfaceVariantForeground
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.meta

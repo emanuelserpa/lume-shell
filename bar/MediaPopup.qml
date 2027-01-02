@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -402,7 +403,7 @@ BarPopupWindow {
                             spacing: root.theme.spacingTokens.micro
 
                             Text {
-                                text: "Tocando agora"
+                                text: I18n.t("media.now_playing")
                                 color: root.accentColor
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.caption

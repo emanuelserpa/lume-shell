@@ -4,6 +4,7 @@ import QtQuick
 import qs.components
 import "../services/HolidayLogic.js" as HolidayLogic
 import "../services/CalendarDateLogic.js" as CalendarDateLogic
+import qs.services
 
 Rectangle {
     id: root
@@ -199,7 +200,7 @@ Rectangle {
 
                     Text {
                         renderType: Text.NativeRendering
-                        text: "Hoje"
+                        text: I18n.t("calendar.today")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.dashboardMetaFontSize
@@ -296,7 +297,7 @@ Rectangle {
                 Text {
                     renderType: Text.NativeRendering
                     anchors.centerIn: parent
-                    text: "Sem"
+                    text: I18n.t("calendar.week_short")
                     color: semHover.containsMouse ? root.theme.accent : root.theme.grey
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.dashboardLabelFontSize
@@ -466,7 +467,7 @@ Rectangle {
                     renderType: Text.NativeRendering
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Ano " + root.currentYear
+                    text: I18n.t("calendar.year_label", { year: root.currentYear })
                     color: root.theme.grey
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.dashboardMetaFontSize
@@ -476,7 +477,7 @@ Rectangle {
                     renderType: Text.NativeRendering
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Math.round(root.yearProgress * 100) + "%  •  dia " + root.dayOfYear + " de " + root.daysInCurrentYear
+                    text: I18n.t("calendar.year_progress", { pct: Math.round(root.yearProgress * 100), day: root.dayOfYear, total: root.daysInCurrentYear })
                     color: root.theme.offWhite
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.dashboardMetaFontSize
@@ -525,7 +526,7 @@ Rectangle {
                     renderType: Text.NativeRendering
                     width: parent.width
                     height: 18
-                    text: "Próximos feriados"
+                    text: I18n.t("calendar.upcoming_holidays")
                     color: root.theme.foreground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.dashboardHeadingFontSize

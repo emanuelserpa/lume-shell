@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.components
+import qs.services
 
 Item {
     id: root
@@ -369,8 +370,8 @@ Item {
 
                     Repeater {
                         model: [
-                            { id: "overview", label: "Containers (" + root.allContainers.length + ")" },
-                            { id: "create", label: root.cloneSourceName.length > 0 ? "Clonar" : "Criar Distrobox" }
+                            { id: "overview", label: I18n.t("containers.tab.overview", { count: root.allContainers.length }) },
+                            { id: "create", label: root.cloneSourceName.length > 0 ? I18n.t("containers.tab.clone") : I18n.t("containers.tab.create") }
                         ]
 
                         delegate: Rectangle {
@@ -413,7 +414,7 @@ Item {
             // Runtime Badge
             Pill {
                 theme: root.themeColors
-                text: root.runtimeAvailable ? root.runtimeName.toUpperCase() : "SEM RUNTIME"
+                text: root.runtimeAvailable ? root.runtimeName.toUpperCase() : I18n.t("containers.no_runtime")
                 tablerIcon: "package"
                 highlighted: root.runtimeAvailable
             }
@@ -480,7 +481,7 @@ Item {
                 Text {
                     id: upAllLabel
                     anchors.centerIn: parent
-                    text: "Atualizar tudo"
+                    text: I18n.t("containers.refresh_all")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.meta
@@ -685,7 +686,7 @@ Item {
                         visible: root.filteredContainers.length === 0
                         theme: root.themeColors
                         tablerIcon: "package"
-                        title: root.runtimeAvailable ? "Nenhum container" : "Runtime indisponível"
+                        title: root.runtimeAvailable ? I18n.t("containers.none") : I18n.t("containers.runtime_unavailable")
                         subtitle: root.runtimeAvailable
                                   ? (root.searchFilter.length > 0 ? "Nenhum resultado para o filtro." : "Crie um Distrobox na aba ao lado.")
                                   : "Instale podman ou docker para gerenciar containers."
@@ -822,7 +823,7 @@ Item {
                                             Text {
                                                 id: copyImgLbl
                                                 anchors.centerIn: parent
-                                                text: root.copiedImageFeedback ? "Copiado ✓" : "Copiar imagem"
+                                                text: root.copiedImageFeedback ? I18n.t("containers.copied_image") : I18n.t("containers.copy_image")
                                                 color: root.copiedImageFeedback ? root.cGreen : root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: 10
@@ -884,7 +885,7 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: "Estado: " + String(root.selectedContainer?.status ?? root.selectedContainer?.state ?? "")
+                                            text: I18n.t("containers.status", { status: String(root.selectedContainer?.status ?? root.selectedContainer?.state ?? "") })
                                             color: Boolean(root.selectedContainer?.running) ? root.cGreen : root.cSecondary
                                             font.family: root.themeColors.fontFamily
                                             font.pixelSize: root.themeColors.typeTokens.caption
@@ -893,7 +894,7 @@ Item {
 
                                         Text {
                                             visible: lifecycleAction.busy
-                                            text: "Executando…"
+                                            text: I18n.t("containers.running_action")
                                             color: root.cAccent
                                             font.family: root.themeColors.fontFamily
                                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -925,7 +926,7 @@ Item {
                                                 }
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    text: Boolean(root.selectedContainer?.isDistrobox) ? "Entrar no Terminal" : "Abrir Shell"
+                                                    text: Boolean(root.selectedContainer?.isDistrobox) ? I18n.t("containers.enter_terminal") : I18n.t("containers.open_shell")
                                                     color: root.cForeground
                                                     font.family: root.themeColors.fontFamily
                                                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -949,7 +950,7 @@ Item {
                                             Text {
                                                 id: powerLbl
                                                 anchors.centerIn: parent
-                                                text: parent.isRun ? "Parar" : "Iniciar"
+                                                text: parent.isRun ? I18n.t("containers.stop") : I18n.t("containers.start")
                                                 color: parent.isRun ? root.cYellow : root.cGreen
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -974,7 +975,7 @@ Item {
                                             Text {
                                                 id: rstLbl
                                                 anchors.centerIn: parent
-                                                text: "Reiniciar"
+                                                text: I18n.t("containers.restart")
                                                 color: root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -998,7 +999,7 @@ Item {
                                             Text {
                                                 id: logsLbl
                                                 anchors.centerIn: parent
-                                                text: "Ver Logs"
+                                                text: I18n.t("containers.view_logs")
                                                 color: root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -1023,7 +1024,7 @@ Item {
                                             Text { text: String(parent.parent.st.cpuPercent ?? "-"); color: root.cForeground; font.family: root.themeColors.fontFamily; font.pixelSize: root.themeColors.typeTokens.caption; font.weight: Font.DemiBold }
                                         }
                                         Column {
-                                            Text { text: "Memória"; color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
+                                            Text { text: I18n.t("containers.memory"); color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
                                             Text { text: String(parent.parent.st.memUsage ?? "-"); color: root.cForeground; font.family: root.themeColors.fontFamily; font.pixelSize: root.themeColors.typeTokens.caption; font.weight: Font.DemiBold }
                                         }
                                         Column {
@@ -1031,11 +1032,11 @@ Item {
                                             Text { text: String(parent.parent.st.pids ?? "-"); color: root.cForeground; font.family: root.themeColors.fontFamily; font.pixelSize: root.themeColors.typeTokens.caption; font.weight: Font.DemiBold }
                                         }
                                         Column {
-                                            Text { text: "Rede I/O"; color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
+                                            Text { text: I18n.t("containers.net_io"); color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
                                             Text { text: String(parent.parent.st.netIo ?? "-"); color: root.cForeground; font.family: root.themeColors.fontFamily; font.pixelSize: 11 }
                                         }
                                         Column {
-                                            Text { text: "Disco I/O"; color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
+                                            Text { text: I18n.t("containers.disk_io"); color: root.cSecondary; font.family: root.themeColors.fontFamily; font.pixelSize: 10 }
                                             Text { text: String(parent.parent.st.blockIo ?? "-"); color: root.cForeground; font.family: root.themeColors.fontFamily; font.pixelSize: 11 }
                                         }
                                     }
@@ -1059,7 +1060,7 @@ Item {
                                     spacing: 8
 
                                     Text {
-                                        text: "Ações Distrobox"
+                                        text: I18n.t("containers.distrobox_actions")
                                         color: root.cForeground
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -1070,7 +1071,7 @@ Item {
                                         visible: !root.distroboxAvailable
                                         Layout.fillWidth: true
                                         wrapMode: Text.Wrap
-                                        text: "Instale o Distrobox na barra superior para habilitar upgrade, clone e exportação de apps."
+                                        text: I18n.t("containers.distrobox_hint")
                                         color: root.cSecondary
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -1092,7 +1093,7 @@ Item {
                                             Text {
                                                 id: expBtnLbl
                                                 anchors.centerIn: parent
-                                                text: "Apps e Binários Exportados"
+                                                text: I18n.t("containers.exports")
                                                 color: root.cAccent
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -1113,7 +1114,7 @@ Item {
                                             Text {
                                                 id: upBtnLbl
                                                 anchors.centerIn: parent
-                                                text: "Atualizar Pacotes (Upgrade)"
+                                                text: I18n.t("containers.upgrade")
                                                 color: root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -1133,7 +1134,7 @@ Item {
                                             Text {
                                                 id: clnBtnLbl
                                                 anchors.centerIn: parent
-                                                text: "Clonar Container"
+                                                text: I18n.t("containers.clone")
                                                 color: root.cForeground
                                                 font.family: root.themeColors.fontFamily
                                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -1188,7 +1189,7 @@ Item {
                                         Text {
                                             id: cancelRmLbl
                                             anchors.centerIn: parent
-                                            text: "Cancelar"
+                                            text: I18n.t("common.cancel")
                                             color: root.cForeground
                                             font.family: root.themeColors.fontFamily
                                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -1210,7 +1211,7 @@ Item {
                                         Text {
                                             id: rmBtnLbl
                                             anchors.centerIn: parent
-                                            text: root.pendingRemoveName === root.activeName ? "Confirmar" : "Excluir"
+                                            text: root.pendingRemoveName === root.activeName ? I18n.t("common.confirm") : I18n.t("common.delete")
                                             color: root.pendingRemoveName === root.activeName ? root.themeColors.backgroundOpaque : root.cRed
                                             font.family: root.themeColors.fontFamily
                                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -1241,7 +1242,7 @@ Item {
                                 anchors.centerIn: parent
                                 theme: root.themeColors
                                 tablerIcon: "package"
-                                title: root.runtimeAvailable ? "Selecione ou crie um container" : "Runtime não encontrado"
+                                title: root.runtimeAvailable ? I18n.t("containers.select_or_create") : I18n.t("containers.runtime_not_found")
                                 subtitle: root.runtimeAvailable
                                           ? "Use a aba 'Criar Distrobox' para provisionar uma distro Linux isolada."
                                           : "Instale podman ou docker para usar o gerenciador."
@@ -1268,7 +1269,7 @@ Item {
                                     Text {
                                         id: backExpLbl
                                         anchors.centerIn: parent
-                                        text: "← Voltar"
+                                        text: I18n.t("common.back")
                                         color: root.cForeground
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -1279,7 +1280,7 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Exports de " + root.activeName
+                                    text: I18n.t("containers.exports_of", { name: root.activeName })
                                     color: root.cForeground
                                     elide: Text.ElideRight
                                     font.family: root.themeColors.fontFamily
@@ -1289,7 +1290,7 @@ Item {
 
                                 Text {
                                     visible: exportsQuery.running || exportAction.busy
-                                    text: exportsQuery.running ? "Carregando…" : "Aplicando…"
+                                    text: exportsQuery.running ? I18n.t("common.loading") : I18n.t("common.applying")
                                     color: root.cAccent
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.meta

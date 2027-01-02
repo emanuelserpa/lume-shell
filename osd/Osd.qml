@@ -40,7 +40,7 @@ PanelWindow {
 
     // Generic OSD payload. Any future observer can call showGeneric().
     property string osdKind: "volume"
-    property string osdLabel: "Volume"
+    property string osdLabel: I18n.t("osd.volume")
     property string osdIcon: "󰕾"
     property int osdValue: 0
     property int osdMaximum: 100

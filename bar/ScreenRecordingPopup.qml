@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -69,7 +70,7 @@ BarPopupWindow {
                 iconPixelSize: root.theme.iconTokens.lgPlus
                 contentGap: root.theme.spacingTokens.smPlus
                 headerHeight: 44
-                title: root.recording ? ("Gravando tela  " + root.elapsedText) : "Gravar tela"
+                title: root.recording ? I18n.t("recording.active_title", { elapsed: root.elapsedText }) : I18n.t("recording.title")
                 titlePixelSize: root.theme.typeTokens.titleMedium
                 titleWeight: Font.Bold
                 subtitle: root.recording
@@ -88,7 +89,7 @@ BarPopupWindow {
                 opacity: root.busy ? 0.45 : 1
 
                 Text {
-                    text: "Áudio"
+                    text: I18n.t("recording.audio")
                     color: root.theme.foreground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.meta
@@ -101,8 +102,8 @@ BarPopupWindow {
                     spacing: root.theme.spacingTokens.xs
                     Repeater {
                         model: [
-                            {mode: "microphone", label: "Microfone", tablerIcon: "microphone"},
-                            {mode: "system", label: "Som do sistema", tablerIcon: "bar-volume"}
+                            {mode: "microphone", label: I18n.t("recording.mic"), tablerIcon: "microphone"},
+                            {mode: "system", label: I18n.t("recording.system_audio"), tablerIcon: "bar-volume"}
                         ]
                         delegate: Rectangle {
                             id: audioChoice
@@ -149,9 +150,9 @@ BarPopupWindow {
             Repeater {
                 visible: !root.recording
                 model: [
-                    {mode: "window", tablerIcon: "device-desktop", title: "Janela", detail: "Escolher uma janela visível"},
-                    {mode: "screen", tablerIcon: "device-desktop", title: "Tela inteira", detail: "Monitor em foco"},
-                    {mode: "selection", tablerIcon: "bar-record", title: "Seleção", detail: "Marcar uma área na tela"}
+                    {mode: "window", tablerIcon: "device-desktop", title: I18n.t("recording.mode.window"), detail: I18n.t("recording.mode.window_detail")},
+                    {mode: "screen", tablerIcon: "device-desktop", title: I18n.t("recording.mode.screen"), detail: I18n.t("recording.mode.screen_detail")},
+                    {mode: "selection", tablerIcon: "bar-record", title: I18n.t("recording.mode.selection"), detail: I18n.t("recording.mode.selection_detail")}
                 ]
 
 
@@ -187,7 +188,7 @@ BarPopupWindow {
                 color: stopHover.hovered ? root.theme.red : root.theme.glassCardSurface
                 Text {
                     anchors.centerIn: parent
-                    text: root.busy ? "Finalizando…" : "Parar gravação"
+                    text: root.busy ? I18n.t("recording.stopping") : I18n.t("recording.stop")
                     color: stopHover.hovered ? root.theme.backgroundOpaque : root.theme.red
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.body
@@ -200,7 +201,7 @@ BarPopupWindow {
             Text {
                 width: parent.width
                 visible: root.errorText.length > 0 || root.savedPath.length > 0
-                text: root.errorText.length > 0 ? root.errorText : "Salvo: " + root.savedPath
+                text: root.errorText.length > 0 ? root.errorText : I18n.t("recording.saved", { path: root.savedPath })
                 color: root.errorText.length > 0 ? root.theme.red : root.theme.green
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.meta

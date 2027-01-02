@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 Rectangle {
     id: root
@@ -111,7 +112,7 @@ Rectangle {
                         renderType: Text.NativeRendering
                         width: parent.width - 44
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.value("city", "Localização automática")
+                        text: root.value("city", I18n.t("weather.auto_location"))
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.dashboardTitleFontSize
@@ -180,7 +181,7 @@ Rectangle {
 
                 Text {
                     renderType: Text.NativeRendering
-                    text: root.addMode ? "Adicionar cidade" : "Cidades salvas"
+                    text: root.addMode ? I18n.t("weather.add_city") : I18n.t("weather.saved_cities")
                     color: root.theme.foreground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.dashboardTitleFontSize
@@ -202,7 +203,7 @@ Rectangle {
                         anchors.fill: parent
                         anchors.leftMargin: root.theme.spacingTokens.md
                         anchors.rightMargin: 32
-                        placeholderText: "Buscar cidade..."
+                        placeholderText: I18n.t("weather.search_city")
                         placeholderColor: root.theme.grey
                         verticalAlignment: TextInput.AlignVCenter
                         color: root.theme.foreground
@@ -373,7 +374,7 @@ Rectangle {
 
                         Text {
                             renderType: Text.NativeRendering
-                            text: root.addMode ? "Voltar para cidades" : "Voltar para previsão"
+                            text: root.addMode ? I18n.t("weather.back_to_cities") : I18n.t("weather.back_to_forecast")
                             color: root.theme.grey
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.dashboardLabelFontSize
@@ -437,7 +438,7 @@ Rectangle {
                         Text {
                             renderType: Text.NativeRendering
                             width: parent.width
-                            text: root.value("description", "Previsão indisponível")
+                            text: root.value("description", I18n.t("weather.unavailable"))
                             color: root.theme.offWhite
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.dashboardBodyFontSize
@@ -775,7 +776,7 @@ Rectangle {
                     Text {
                         renderType: Text.NativeRendering
                         visible: Boolean(root.weatherData?.stale)
-                        text: "Última previsão válida"
+                        text: I18n.t("weather.last_valid")
                         color: root.theme.yellow
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.dashboardMetaFontSize

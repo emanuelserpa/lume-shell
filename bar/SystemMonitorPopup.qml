@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -70,7 +71,7 @@ BarPopupWindow {
                 iconPixelSize: root.theme.iconTokens.lg
                 leadingTablerIcon: "device-desktop"
                 leadingIconColor: root.theme.accent
-                title: "Monitor do sistema"
+                title: I18n.t("sysmon.title")
                 titlePixelSize: root.theme.typeTokens.subtitle
                 titleWeight: Font.DemiBold
                 contentGap: root.theme.spacingTokens.sm
@@ -91,7 +92,7 @@ BarPopupWindow {
                     leadingTablerIcon: "cpu"
                     leadingIconColor: root.theme.primary
                     leadingIconPixelSize: root.theme.iconTokens.lg
-                    title: "Processador"
+                    title: I18n.t("sysmon.cpu")
                     subtitle: root.cpuFrequencyMhz > 0
                         ? "Média · " + root.cpuFrequencyMhz + " MHz"
                         : "Frequência média"
@@ -141,7 +142,7 @@ BarPopupWindow {
                     leadingTablerIcon: "memory"
                     leadingIconColor: root.theme.primary
                     leadingIconPixelSize: root.theme.iconTokens.lg
-                    title: "Memória"
+                    title: I18n.t("sysmon.memory")
                     subtitle: root.memoryTotalMb > 0
                         ? (root.memoryUsedMb / 1024).toFixed(1).replace(".", ",")
                           + " / " + (root.memoryTotalMb / 1024).toFixed(1).replace(".", ",") + " GiB"
@@ -193,8 +194,8 @@ BarPopupWindow {
                     leadingTablerIcon: "dashboard-thermometer"
                     leadingIconColor: root.temperature > 0 ? root.temperatureColor : root.theme.grey
                     leadingIconPixelSize: root.theme.iconTokens.lg
-                    title: "Temperatura"
-                    subtitle: "Processador"
+                    title: I18n.t("sysmon.temperature")
+                    subtitle: I18n.t("sysmon.cpu")
                     subtitleColor: root.theme.surfaceVariantForeground
                     topDivider: true
 
@@ -245,7 +246,7 @@ BarPopupWindow {
                         ? root.theme.grey
                         : (root.fanActive ? root.theme.cyan : root.theme.grey)
                     leadingIconPixelSize: root.theme.iconTokens.lg
-                    title: "Ventoinha"
+                    title: I18n.t("sysmon.fan")
                     subtitle: root.fanSensor === "unavailable"
                         ? "Sensor indisponível"
                         : (root.fanRpm > 0

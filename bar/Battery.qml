@@ -75,7 +75,7 @@ Pill {
             Quickshell.shellDir + "/scripts/session-daemon.sh",
             "battery-charge-limit"
         ]
-        fallbackError: "Falha ao alterar o limite."
+        fallbackError: I18n.t("bar.battery.limit_error")
         refreshTarget: chargeLimitState
     }
 
@@ -85,7 +85,7 @@ Pill {
             Quickshell.shellDir + "/scripts/session-daemon.sh",
             "cpu-boost"
         ]
-        fallbackError: "Falha ao alterar o boost do processador."
+        fallbackError: I18n.t("bar.battery.boost_error")
         refreshTarget: cpuBoostState
     }
 
@@ -255,12 +255,16 @@ Pill {
         const rem = formatRemaining(secondsRemaining)
         const ecoSuffix = root.extraLowPower ? " · Ultra Eco" : ""
         if (charging) {
-            return (rem ? "Carregando: " + p + "% (" + rem + " até 100%)" : "Carregando: " + p + "%") + ecoSuffix
+            return (rem
+                ? I18n.t("bar.battery.tooltip_charging_rem", { pct: p, rem: rem })
+                : I18n.t("bar.battery.tooltip_charging", { pct: p })) + ecoSuffix
         }
         if (plugged) {
-            return "Carga completa: " + p + "%" + ecoSuffix
+            return I18n.t("bar.battery.tooltip_full", { pct: p }) + ecoSuffix
         }
-        return (rem ? "Bateria: " + p + "% (" + rem + " restantes)" : "Bateria: " + p + "%") + ecoSuffix
+        return (rem
+            ? I18n.t("bar.battery.tooltip_discharging_rem", { pct: p, rem: rem })
+            : I18n.t("bar.battery.tooltip_discharging", { pct: p })) + ecoSuffix
     }
 
     Connections {
@@ -292,8 +296,8 @@ Pill {
         chargeLimitBusy: root.chargeLimitBusy
         chargeLimitError: root.chargeLimitError
         stateText: root.charging
-                   ? "Carregando"
-                   : (root.plugged ? "Carga completa" : "Na bateria")
+                   ? I18n.t("bar.battery.charging")
+                   : (root.plugged ? I18n.t("bar.battery.full") : I18n.t("bar.battery.on_battery"))
 
         onProfileRequested: function(profile) {
             root.setProfile(profile)

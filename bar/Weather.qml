@@ -64,7 +64,7 @@ Item {
         fontFamily: root.theme.fontFamily
         fontPixelSize: root.theme.iconTokens.lg
         tooltipText: {
-            if (!root.weatherData.city) return "Previsão do tempo"
+            if (!root.weatherData.city) return I18n.t("bar.weather.tooltip")
             let tip = root.weatherData.city
             if (root.weatherData.temperature && root.weatherData.temperature !== "--")
                 tip += " • " + root.weatherData.temperature + "°C"

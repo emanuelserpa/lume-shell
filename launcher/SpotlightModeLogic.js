@@ -2,9 +2,9 @@
 
 var actionRoutes = [
     {id: "themes", prefixes: [":tema", ":theme", ":config", ":barra", ":bar", ":workspaces", ":ws"], title: "Personalização", sources: ["themeActions"]},
-    {id: "display-energy", prefixes: [":tela"], title: "Tela & Energia", sources: ["nightlightActions", "energyActions"]},
+    {id: "display-energy", prefixes: [":tela", ":screen", ":display-energy"], title: "Tela & Energia", sources: ["nightlightActions", "energyActions"]},
     {id: "nightlight", prefixes: [":luz", ":night", ":display"], title: "Luz Noturna", sources: ["nightlightActions"]},
-    {id: "energy", prefixes: [":energia", ":power", ":bateria"], title: "Energia", sources: ["energyActions"]},
+    {id: "energy", prefixes: [":energia", ":power", ":bateria", ":battery"], title: "Energia", sources: ["energyActions"]},
     {id: "capture", prefixes: [":captura", ":capture", ":qr"], title: "Captura e compartilhamento", sources: ["captureActions"]},
     {id: "connectivity", prefixes: [":conectividade", ":connectivity", ":conexoes", ":conex", ":bluetooth", ":bt", ":rede", ":wifi", ":vpn", ":net"], title: "Conectividade", sources: []},
     {id: "system", prefixes: [":sistema", ":system"], title: "Sistema & Sessão", sources: ["systemActionsList", "sessionActions"]},
