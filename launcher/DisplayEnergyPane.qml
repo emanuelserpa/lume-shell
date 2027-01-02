@@ -238,8 +238,8 @@ Item {
 
                         Repeater {
                             model: [
-                                { id: "display", label: "Tela & Conforto" },
-                                { id: "energy", label: "Energia & Automações" }
+                                { id: "display", label: I18n.t("display_energy.tab.display") },
+                                { id: "energy", label: I18n.t("display_energy.tab.energy") }
                             ]
                             delegate: Rectangle {
                                 id: tabBtn
@@ -341,7 +341,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.lg
 
                             Text {
-                                text: "BRILHO & LUZ NOTURNA"
+                                text: I18n.t("display_energy.brightness_night")
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -371,7 +371,7 @@ Item {
                                 showSurface: false
                                 tablerIcon: "bar-moon"
                                 iconColor: NightLightState.nightLightEnabled ? root.cYellow : root.cSecondary
-                                title: "Luz noturna"
+                                title: I18n.t("display_energy.night_light")
                                 description: NightLightState.nightLightEnabled
                                     ? ("Ativa agora (" + NightLightState.currentTemp + "K) · Pôr do sol " + NightLightState.sunset)
                                     : ("Desligada · Próximo pôr às " + NightLightState.sunset)
@@ -400,7 +400,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.lg
 
                             Text {
-                                text: "PROJEÇÃO DE TELAS"
+                                text: I18n.t("display_energy.projection")
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -481,7 +481,7 @@ Item {
                         spacing: root.themeColors.spacingTokens.lg
 
                         Text {
-                            text: "INATIVIDADE & BLOQUEIO"
+                            text: I18n.t("display_energy.idle_lock")
                             color: root.cSecondary
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -494,8 +494,8 @@ Item {
                             theme: root.themeColors
                             showSurface: false
                             tablerIcon: "clock"
-                            title: "Gerenciar tempo ocioso da tela"
-                            description: "Escurece, bloqueia e desliga a tela após inatividade"
+                            title: I18n.t("display_energy.manage_idle")
+                            description: I18n.t("display_energy.manage_idle_desc")
                             checked: Boolean(IdlePowerState.config.enabled)
                             onToggleRequested: function(val) {
                                 const cur = IdlePowerState.config
@@ -516,7 +516,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.sm
 
                             Text {
-                                text: "Bloquear e apagar tela"
+                                text: I18n.t("display_energy.lock_dpms")
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.body
@@ -527,7 +527,7 @@ Item {
                                 spacing: 4
                                 Repeater {
                                     model: [
-                                        { min: 0, label: "Nunca" },
+                                        { min: 0, label: I18n.t("common.never") },
                                         { min: 2, label: "2m" },
                                         { min: 5, label: "5m" },
                                         { min: 10, label: "10m" },
@@ -569,7 +569,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.sm
 
                             Text {
-                                text: "Suspender na bateria após"
+                                text: I18n.t("display_energy.suspend_battery")
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.body
@@ -580,7 +580,7 @@ Item {
                                 spacing: 4
                                 Repeater {
                                     model: [
-                                        { min: 0, label: "Nunca" },
+                                        { min: 0, label: I18n.t("common.never") },
                                         { min: 7, label: "7m" },
                                         { min: 15, label: "15m" },
                                         { min: 30, label: "30m" }
@@ -656,7 +656,7 @@ Item {
                                 spacing: root.themeColors.spacingTokens.sm
 
                                 Text {
-                                    text: "DESEMPENHO & BATERIA"
+                                    text: I18n.t("display_energy.perf_battery")
                                     color: root.cSecondary
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.meta
@@ -694,7 +694,7 @@ Item {
                                 showSurface: false
                                 tablerIcon: "bolt"
                                 iconColor: Boolean(cpuBoostState.result.data?.enabled) ? root.cAccent : root.cSecondary
-                                title: "CPU Boost agora"
+                                title: I18n.t("display_energy.cpu_boost_now")
                                 description: Boolean(cpuBoostState.result.data?.enabled)
                                     ? "Turbo ativo para picos de processamento"
                                     : "Turbo desativado (menos calor e consumo)"
@@ -710,7 +710,7 @@ Item {
                                 spacing: root.themeColors.spacingTokens.xs
 
                                 Text {
-                                    text: "Limite manual de carga"
+                                    text: I18n.t("display_energy.manual_charge_limit")
                                     color: root.cForeground
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.body
@@ -721,8 +721,8 @@ Item {
                                     width: parent.width
                                     theme: root.themeColors
                                     profiles: [
-                                        { id: "80", label: "Eco 80%", icon: "network-shield" },
-                                        { id: "100", label: "Viagem 100%", icon: "bolt" }
+                                        { id: "80", label: I18n.t("battery.limit_eco"), icon: "network-shield" },
+                                        { id: "100", label: I18n.t("battery.limit_travel"), icon: "bolt" }
                                     ]
                                     activeProfile: String(chargeLimitState.result.data?.limit ?? "")
                                     available: Boolean(chargeLimitState.result.data?.available ?? true)
@@ -800,7 +800,7 @@ Item {
                                 enabled: !PowerProfileState.policyBusy
                                 tablerIcon: "power-sleep"
                                 iconColor: PowerProfileState.preferDeepSleep ? root.cYellow : root.cSecondary
-                                title: "Preferir suspensão profunda (deep)"
+                                title: I18n.t("display_energy.prefer_deep")
                                 description: "Economiza mais bateria em repouso, mas pode falhar ao despertar em alguns hardwares"
                                 checked: PowerProfileState.preferDeepSleep
                                 onToggleRequested: function(enabled) {
@@ -836,7 +836,7 @@ Item {
                         spacing: root.themeColors.spacingTokens.sm
 
                         Text {
-                            text: "AUTOMAÇÕES (OPCIONAIS)"
+                            text: I18n.t("display_energy.automations")
                             color: root.cSecondary
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -871,7 +871,7 @@ Item {
                             showSurface: false
                             enabled: !PowerProfileState.policyBusy
                             tablerIcon: "bolt"
-                            title: "Alternar perfil na tomada e bateria"
+                            title: I18n.t("display_energy.auto_profile")
                             description: "Economia fora da tomada e Equilibrado ao conectar (serviço do sistema)"
                             checked: PowerProfileState.acProfileSwitch
                             onToggleRequested: function(enabled) {
@@ -890,7 +890,7 @@ Item {
                             enabled: !PowerProfileState.policyBusy
                             tablerIcon: "leaf"
                             iconColor: PowerProfileState.autoUltraEcoEnabled ? root.cGreen : root.cSecondary
-                            title: "Ultra Eco automático aos 15%"
+                            title: I18n.t("display_energy.auto_ultra_eco")
                             description: "Limita CPU/GPU, reduz blur/animações e ajusta brilho para 40% em bateria crítica"
                             checked: PowerProfileState.autoUltraEcoEnabled
                             onToggleRequested: function(enabled) {
@@ -908,7 +908,7 @@ Item {
                             showSurface: false
                             enabled: !PowerProfileState.policyBusy
                             tablerIcon: "network-shield"
-                            title: "Restaurar limite de 80% ao desconectar"
+                            title: I18n.t("display_energy.auto_restore_limit")
                             description: "Retorna para 75–80% após desconectar de uma carga 100%"
                             checked: PowerProfileState.restoreChargeLimit80
                             onToggleRequested: function(enabled) {
@@ -927,7 +927,7 @@ Item {
                             showSurface: false
                             enabled: !PowerProfileState.policyBusy
                             tablerIcon: "gauge"
-                            title: "Restaurar CPU Boost ao iniciar"
+                            title: I18n.t("display_energy.auto_restore_boost")
                             description: "Reaplica sua última preferência de boost no login"
                             checked: PowerProfileState.restoreCpuBoostOnLogin
                             onToggleRequested: function(enabled) {
@@ -944,7 +944,7 @@ Item {
                                 && !PowerProfileState.policyBusy
                                 && PowerProfileState.policyError.length === 0
                             width: parent.width
-                            text: "Aviso: há políticas de sistema salvas, mas o serviço lumeshell-power-source-policy.service não está ativo."
+                            text: I18n.t("display_energy.policy_service_warning")
                             color: root.cYellow
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption

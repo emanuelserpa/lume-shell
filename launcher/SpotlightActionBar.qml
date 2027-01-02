@@ -2,11 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.components
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 Item {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     required property var modeOptions
 
     property string contextText: ""
@@ -34,9 +37,9 @@ Item {
         if (secondaryText.length > 0)
             items.push({id: "secondary", key: "Ctrl+↵", label: secondaryText})
         if (hasActions)
-            items.push({id: "actions", key: arrowActions ? "→" : "Ctrl+K", label: "Ações"})
+            items.push({id: "actions", key: arrowActions ? "→" : "Ctrl+K", label: root.tr("spotlight.mode.actions")})
         if (showModes)
-            items.push({id: "modes", key: "", label: "Modos  Ctrl+/"})
+            items.push({id: "modes", key: "", label: root.tr("spotlight.modes_label")})
         return items
     }
 
@@ -74,7 +77,7 @@ Item {
             Text {
                 id: categoryLabel
                 anchors.centerIn: parent
-                text: root.categoryMenuOpen ? "Esc  Voltar" : "←  Categorias"
+                text: root.categoryMenuOpen ? root.tr("spotlight.hint.back_esc") : root.tr("spotlight.hint.categories")
                 color: categoryHover.hovered
                        ? root.themeColors.surfaceForeground
                        : root.themeColors.surfaceVariantForeground

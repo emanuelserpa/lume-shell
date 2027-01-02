@@ -16,7 +16,7 @@ Pill {
     tablerIcon: "bar-keyboard"
     iconSize: theme.barIconSize
     fontFamily: theme.fontFamily
-    tooltipText: "Atalhos: " + root.submap
+    tooltipText: I18n.t("bar.submap.tooltip", { submap: root.submap })
     textColor: theme.green
 
     function normalizeSubmap(value) {

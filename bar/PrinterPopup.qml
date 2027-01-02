@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -59,7 +60,7 @@ BarPopupWindow {
                 iconPixelSize: root.theme.iconTokens.lgPlus
                 contentGap: root.theme.spacingTokens.smPlus
                 actionSpacing: root.theme.spacingTokens.sm
-                title: "Impressoras"
+                title: I18n.t("printer.title")
                 titlePixelSize: root.theme.typeTokens.bodyEmphasis
                 titleWeight: Font.Bold
 
@@ -113,8 +114,8 @@ BarPopupWindow {
                             ? root.theme.orange
                             : root.theme.primary)
                     leadingIconPixelSize: root.theme.iconTokens.lgPlus
-                    title: String(printerDelegate.modelData.name ?? "Impressora")
-                        + (printerDelegate.modelData.default ? " · padrão" : "")
+                    title: String(printerDelegate.modelData.name ?? I18n.t("bar.printer.default"))
+                        + (printerDelegate.modelData.default ? I18n.t("printer.default_suffix") : "")
                     subtitle: String(printerDelegate.modelData.state_text ?? "")
                     subtitleColor: printerDelegate.modelData.state === "stopped" || printerDelegate.modelData.state === "unknown"
                         ? root.theme.red
@@ -124,7 +125,7 @@ BarPopupWindow {
 
             Text {
                 visible: root.jobs.length > 0
-                text: "Fila"
+                text: I18n.t("printer.queue")
                 color: root.theme.foreground
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.body
@@ -142,7 +143,7 @@ BarPopupWindow {
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Abrir fila no CUPS  ↗"
+                    text: I18n.t("printer.open_cups")
                     color: root.theme.primary
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.body
@@ -187,7 +188,7 @@ BarPopupWindow {
                                 subtitle: String(printJobDelegate.modelData.printer ?? "")
                                     + (printJobDelegate.modelData.owner ? " · " + printJobDelegate.modelData.owner : "")
                                     + (printJobDelegate.modelData.id ? " · " + printJobDelegate.modelData.id : "")
-                                    + (String(printJobDelegate.modelData.rank ?? "") === "active" ? " · ● imprimindo" : "")
+                                    + (String(printJobDelegate.modelData.rank ?? "") === "active" ? I18n.t("printer.printing_suffix") : "")
                                 subtitleColor: String(printJobDelegate.modelData.rank ?? "") === "active" ? root.theme.orange : root.theme.surfaceVariantForeground
                                 trailing: Rectangle {
                                     width: 58
@@ -199,7 +200,7 @@ BarPopupWindow {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Cancelar"
+                                        text: I18n.t("common.cancel")
                                         color: root.theme.red
                                         font.family: root.theme.fontFamily
                                         font.pixelSize: root.theme.typeTokens.caption
@@ -225,7 +226,7 @@ BarPopupWindow {
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Fila vazia"
+                    text: I18n.t("printer.empty_queue")
                     color: root.theme.surfaceVariantForeground
                     font.family: root.theme.fontFamily
                     font.pixelSize: root.theme.typeTokens.meta

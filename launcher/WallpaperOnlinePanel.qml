@@ -4,11 +4,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.components
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 Item {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     required property var wallpaperState
     property string galleryTab: "local"
     property int selectedIndex: 0
@@ -195,7 +198,7 @@ Item {
                                     width: Math.max(40, parent.width - (clearKeywordBtn.visible ? 36 : 20))
                                     height: parent.height
                                     verticalAlignment: TextInput.AlignVCenter
-                                    placeholderText: "Buscar keyword…"
+                                    placeholderText: root.tr("wallpaper.filter_keyword")
                                     placeholderColor: root.themeColors.textMuted
                                     color: root.themeColors.foreground
                                     selectionColor: root.themeColors.accent
@@ -443,9 +446,9 @@ Item {
                             visible: root.wallpaperState.onlineLoading || root.wallpaperState.isWorking
                             text: root.wallpaperState.isWorking
                                   ? (root.wallpaperState.pendingKind === "online-save"
-                                     ? "Salvando wallpaper na sua pasta..."
-                                     : "Baixando e aplicando wallpaper...")
-                                  : ("Buscando no " + (root.wallpaperState.onlineSource === "bing" ? "Bing" : "Wallhaven") + "...")
+                                     ? root.tr("wallpaper.saving")
+                                     : root.tr("wallpaper.downloading"))
+                                  : root.tr("wallpaper.searching_source", { source: root.wallpaperState.onlineSource === "bing" ? "Bing" : "Wallhaven" })
                             color: root.themeColors.offWhite ?? root.themeColors.textMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -474,7 +477,7 @@ Item {
                                 Text {
                                     id: retryLabel
                                     anchors.centerIn: parent
-                                    text: "Tentar novamente"
+                                    text: root.tr("common.retry")
                                     color: root.themeColors.foreground
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightKeycapFontSize

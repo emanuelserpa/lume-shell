@@ -66,8 +66,8 @@ Rectangle {
         width: parent.width - 24
         theme: root.themeColors
         tablerIcon: "bluetooth"
-        title: "Selecione um dispositivo"
-        subtitle: "Veja detalhes e ações rápidas aqui."
+        title: I18n.t("btpane.select_title")
+        subtitle: I18n.t("btpane.select_subtitle")
     }
 
     ColumnLayout {
@@ -168,7 +168,7 @@ Rectangle {
                 Text {
                     id: rssiText
                     anchors.centerIn: parent
-                    text: "Sinal " + String(root.device?.rssi ?? "") + " dBm"
+                    text: I18n.t("btpane.signal_dbm", { rssi: String(root.device?.rssi ?? "") })
                     color: root.cSecondary
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -185,7 +185,7 @@ Rectangle {
                 Text {
                     id: audioText
                     anchors.centerIn: parent
-                    text: "Áudio"
+                    text: I18n.t("recording.audio")
                     color: root.cSecondary
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -225,7 +225,7 @@ Rectangle {
             visible: Boolean(root.device?.paired || root.device?.connected || root.device?.trusted)
             Layout.fillWidth: true
             theme: root.themeColors
-            title: "Dispositivo confiável"
+            title: I18n.t("btpane.trusted")
             description: "Permite conexões automáticas iniciadas pelo dispositivo"
             checked: Boolean(root.device?.trusted)
             enabled: root.canInteract && root.devOp === null
@@ -249,7 +249,7 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Renomear dispositivo"
+                    text: I18n.t("btpane.rename")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -309,7 +309,7 @@ Rectangle {
                     Text {
                         id: saveRenameLabel
                         anchors.centerIn: parent
-                        text: "Salvar"
+                        text: I18n.t("common.save")
                         color: root.cAccent
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -342,7 +342,7 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Esquecer dispositivo"
+                    text: I18n.t("btpane.forget")
                     color: root.themeColors.red
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -370,7 +370,7 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "Confirmar remoção"
+                        text: I18n.t("common.confirm_remove")
                         color: root.themeColors.red
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -397,7 +397,7 @@ Rectangle {
                     Text {
                         id: cancelForgetLabel
                         anchors.centerIn: parent
-                        text: "Cancelar"
+                        text: I18n.t("common.cancel")
                         color: root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption

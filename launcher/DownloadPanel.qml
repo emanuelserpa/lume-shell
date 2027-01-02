@@ -197,7 +197,7 @@ PopupWindow {
                 theme: root.theme
                 parentAnchored: false
                 leadingIcon: "󰇚"
-                title: root.pendingMode === "audio" ? "Baixar áudio" : "Baixar vídeo"
+                title: root.pendingMode === "audio" ? I18n.t("download.audio") : I18n.t("download.video")
                 subtitle: root.pendingUrl
             }
 
@@ -242,7 +242,7 @@ PopupWindow {
             Text {
                 width: parent.width
                 visible: root.phase === "loading"
-                text: "Lendo link…"
+                text: I18n.t("download.reading_link")
                 color: root.theme.surfaceVariantForeground
                 font.pixelSize: root.theme.typeTokens.body
             }

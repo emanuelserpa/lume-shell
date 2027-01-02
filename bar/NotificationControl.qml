@@ -46,13 +46,13 @@ Item {
         }
 
         tooltipText: {
-            let text = "Notificações e controles rápidos"
+            let text = I18n.t("bar.notifications.tooltip")
             if (root.notificationCount > 0)
                 text = root.notificationCount === 1
-                    ? "1 notificação"
-                    : root.notificationCount + " notificações"
+                    ? I18n.t("bar.notifications.one")
+                    : I18n.t("bar.notifications.many", { count: root.notificationCount })
             if (root.dnd)
-                text += " · Não perturbe"
+                text += " · " + I18n.t("bar.notifications.dnd_suffix")
             return text
         }
 

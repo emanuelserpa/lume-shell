@@ -21,19 +21,19 @@ QtObject {
     function configCategories() {
         const themeName = ThemeState.currentPalette?.name ?? ThemeState.currentTheme
         const nlStatus = NightLightState.nightLightEnabled
-            ? (NightLightState.active ? "Ativa (" + NightLightState.currentTemp + "K)" : "Automática (Dia)")
-            : "Desativada"
-        const pLabel = PowerProfileState.activeLabel ?? "Equilibrado"
-        const idleStatus = IdleState.inhibited ? "Inibição ativa" : "Padrão"
+            ? (NightLightState.active ? I18n.t("spotlight.action.nl_active", { temp: NightLightState.currentTemp }) : I18n.t("spotlight.action.nl_auto_day"))
+            : I18n.t("spotlight.action.nl_off")
+        const pLabel = PowerProfileState.activeLabel ?? I18n.t("spotlight.action.balanced")
+        const idleStatus = IdleState.inhibited ? I18n.t("spotlight.action.idle_inhibited") : I18n.t("spotlight.action.idle_default")
 
         return [
             {
                 kind: "config_category",
                 prefix: ":tema ",
-                section: "Estúdio",
-                title: "Aparência, Barra e Workspaces",
-                subtitle: "Tema atual: " + themeName + " · barra, transparência e workspaces",
-                aliases: ["tema", "barra", "workspaces", "cores", "wallpaper"],
+                section: I18n.t("spotlight.action.sec_studio"),
+                title: I18n.t("spotlight.action.cat_theme"),
+                subtitle: I18n.t("spotlight.action.cat_theme_sub", { theme: themeName }),
+                aliases: ["tema", "theme", "barra", "bar", "workspaces", "cores", "colors", "wallpaper"],
                 icon: "󰔎",
                 tablerIcon: "palette",
                 color: root.cPink
@@ -41,10 +41,10 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":tela ",
-                section: "Estúdio",
-                title: "Tela e Energia",
-                subtitle: "Luz noturna: " + nlStatus + " · " + pLabel + " · " + idleStatus,
-                aliases: ["tela", "luz", "energia", "bateria", "brilho", "eco"],
+                section: I18n.t("spotlight.action.sec_studio"),
+                title: I18n.t("spotlight.action.cat_display"),
+                subtitle: I18n.t("spotlight.action.cat_display_sub", { nl: nlStatus, profile: pLabel, idle: idleStatus }),
+                aliases: ["tela", "screen", "display", "luz", "nightlight", "energia", "energy", "bateria", "battery", "brilho", "brightness", "eco"],
                 icon: "󰛨",
                 tablerIcon: "bar-sun",
                 color: root.cYellow
@@ -52,9 +52,9 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":containers ",
-                section: "Estúdio",
-                title: "Containers e Distrobox",
-                subtitle: "Podman, Docker, distros Linux e apps exportados",
+                section: I18n.t("spotlight.action.sec_studio"),
+                title: I18n.t("spotlight.action.cat_containers"),
+                subtitle: I18n.t("spotlight.action.cat_containers_sub"),
                 aliases: ["containers", "container", "distrobox", "podman", "docker", "box"],
                 icon: "󰆦",
                 tablerIcon: "package",
@@ -63,10 +63,10 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":captura ",
-                section: "Utilitários",
-                title: "Captura e Gravação",
-                subtitle: "Screenshot, Swappy, gravador de tela e QR code",
-                aliases: ["captura", "screenshot", "print", "gravar", "qr"],
+                section: I18n.t("spotlight.action.sec_utilities"),
+                title: I18n.t("spotlight.action.cat_capture"),
+                subtitle: I18n.t("spotlight.action.cat_capture_sub"),
+                aliases: ["captura", "capture", "screenshot", "print", "gravar", "record", "qr"],
                 icon: "󰄡",
                 tablerIcon: "crop",
                 color: root.cCyan
@@ -74,10 +74,10 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":conectividade ",
-                section: "Utilitários",
-                title: "Conectividade",
-                subtitle: "Bluetooth, Wi-Fi, Ethernet, VPN e gerenciamento de dispositivos",
-                aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "rede", "wifi", "vpn", "parear", "dispositivos bluetooth"],
+                section: I18n.t("spotlight.action.sec_utilities"),
+                title: I18n.t("spotlight.action.cat_connectivity"),
+                subtitle: I18n.t("spotlight.action.cat_connectivity_sub"),
+                aliases: ["connectivity", "conectividade", "conexoes", "bluetooth", "bt", "rede", "network", "wifi", "vpn", "parear", "pair", "dispositivos bluetooth"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
                 color: root.cCyan
@@ -85,10 +85,10 @@ QtObject {
             {
                 kind: "config_category",
                 prefix: ":sistema ",
-                section: "Sistema",
-                title: "Sistema e Sessão",
-                subtitle: "Hardware, Quickshell, bloquear, suspender e desligar",
-                aliases: ["sistema", "sessao", "bloquear", "suspender", "desligar", "reiniciar"],
+                section: I18n.t("spotlight.action.sec_system"),
+                title: I18n.t("spotlight.action.cat_system"),
+                subtitle: I18n.t("spotlight.action.cat_system_sub"),
+                aliases: ["sistema", "system", "sessao", "session", "bloquear", "lock", "suspender", "suspend", "desligar", "poweroff", "reiniciar", "reboot"],
                 icon: "󰒓",
                 tablerIcon: "bar-settings",
                 color: root.cOrange
@@ -99,24 +99,24 @@ QtObject {
     function themeActions() {
         const wpPickItem = {
             kind: "wp_pick",
-            title: "Escolher papel de parede…",
-            subtitle: "Abrir o seletor e atualizar as cores do tema",
+            title: I18n.t("spotlight.action.wp_pick"),
+            subtitle: I18n.t("spotlight.action.wp_pick_sub"),
             icon: "󰈔",
             tablerIcon: "photo",
             color: root.cPink
         }
         const wpRandomItem = {
             kind: "wp_random",
-            title: "Papel de parede aleatório",
-            subtitle: "Escolher uma imagem e atualizar o tema",
+            title: I18n.t("spotlight.action.wp_random"),
+            subtitle: I18n.t("spotlight.action.wp_random_sub"),
             icon: "",
             tablerIcon: "bar-refresh",
             color: root.cGreen
         }
         const cycleItem = {
             kind: "theme_cycle",
-            title: "Usar próximo tema",
-            subtitle: "Avançar na lista de temas (atual: " + (ThemeState.currentPalette?.name ?? ThemeState.currentTheme) + ")",
+            title: I18n.t("spotlight.action.theme_cycle"),
+            subtitle: I18n.t("spotlight.action.theme_cycle_sub", { name: ThemeState.currentPalette?.name ?? ThemeState.currentTheme }),
             icon: "󰔎",
             tablerIcon: "palette",
             color: root.cPink
@@ -124,15 +124,15 @@ QtObject {
         const sortedList = (ThemeState.themesList ?? []).slice().sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", undefined, { sensitivity: "base" }))
         const themeList = sortedList.map(t => {
             const isCurrent = (t.id === ThemeState.currentTheme)
-            let sub = "Tema " + (t.category === "light" ? "claro" : "escuro")
+            let sub = t.category === "light" ? I18n.t("spotlight.action.theme_light") : I18n.t("spotlight.action.theme_dark")
             if (isCurrent) {
                 const adapters = ThemeState.syncedAdapters ?? {}
                 const kitty = adapters.kitty ? "Kitty ✓" : "Kitty –"
                 const hl = adapters.hyprland ? "Hyprland ✓" : "Hyprland –"
                 const lk = adapters.hyprlock ? "Hyprlock ✓" : "Hyprlock –"
-                sub += " (ativo · Shell ✓ · " + kitty + " · " + hl + " · " + lk + ")"
+                sub += I18n.t("spotlight.action.theme_active_meta", { kitty: kitty, hl: hl, lk: lk })
             } else {
-                sub += " · Enter para aplicar em todos os aplicativos"
+                sub += I18n.t("spotlight.action.theme_apply_meta")
             }
             return {
                 kind: "theme_select",
@@ -152,10 +152,10 @@ QtObject {
         return [
             {
                 kind: "nightlight_toggle",
-                title: NightLightState.nightLightEnabled ? "Desativar luz noturna" : "Ativar luz noturna",
+                title: NightLightState.nightLightEnabled ? I18n.t("spotlight.action.nl_turn_off") : I18n.t("spotlight.action.nl_turn_on"),
                 subtitle: NightLightState.nightLightEnabled
-                    ? "Luz noturna ativa · " + (NightLightState.city.length > 0 ? NightLightState.city : "Solar") + " (" + NightLightState.currentTemp + "K)"
-                    : "Luz noturna desligada · Horário solar de " + (NightLightState.city.length > 0 ? NightLightState.city : "clima") + " (Pôr: " + NightLightState.sunset + ")",
+                    ? I18n.t("spotlight.action.nl_on_sub", { city: NightLightState.city.length > 0 ? NightLightState.city : I18n.t("spotlight.action.nl_solar"), temp: NightLightState.currentTemp })
+                    : I18n.t("spotlight.action.nl_off_sub", { city: NightLightState.city.length > 0 ? NightLightState.city : I18n.t("spotlight.action.nl_climate"), sunset: NightLightState.sunset }),
                 icon: NightLightState.nightLightEnabled ? "󰛨" : "󰛩",
                 tablerIcon: "bar-moon",
                 color: root.cYellow
@@ -163,8 +163,8 @@ QtObject {
             {
                 kind: "nightlight_set",
                 val: true,
-                title: "Ativar luz noturna agora",
-                subtitle: "Ativar o filtro sem esperar pelo horário automático",
+                title: I18n.t("spotlight.action.nl_on_now"),
+                subtitle: I18n.t("spotlight.action.nl_on_now_sub"),
                 icon: "󰛨",
                 tablerIcon: "bar-moon",
                 color: root.cYellow
@@ -172,8 +172,8 @@ QtObject {
             {
                 kind: "nightlight_set",
                 val: false,
-                title: "Desativar luz noturna",
-                subtitle: "Desativar o filtro de temperatura",
+                title: I18n.t("spotlight.action.nl_turn_off"),
+                subtitle: I18n.t("spotlight.action.nl_turn_off_sub"),
                 icon: "󰛩",
                 tablerIcon: "bar-sun",
                 color: root.cYellow
@@ -183,13 +183,14 @@ QtObject {
 
     function energyActions() {
         const curProfile = PowerProfileState.activeProfile
+        const activeSuffix = I18n.t("spotlight.action.active_suffix")
         return [
             {
                 kind: "idle_toggle",
-                title: IdleState.inhibited ? "Permitir suspensão" : "Inibir suspensão",
+                title: IdleState.inhibited ? I18n.t("spotlight.action.idle_allow") : I18n.t("spotlight.action.idle_inhibit"),
                 subtitle: IdleState.inhibited
-                    ? "A tela permanece ligada e o computador não suspende por inatividade"
-                    : "Impedir que a tela apague ou o computador suspenda por inatividade",
+                    ? I18n.t("spotlight.action.idle_allow_sub")
+                    : I18n.t("spotlight.action.idle_inhibit_sub"),
                 icon: IdleState.inhibited ? "󰅶" : "󰾪",
                 tablerIcon: "bar-coffee",
                 color: IdleState.inhibited ? root.cGreen : root.cSecondary
@@ -197,8 +198,8 @@ QtObject {
             {
                 kind: "power_profile",
                 profile: "performance",
-                title: "Desempenho" + (curProfile === "performance" ? "  ✓" : ""),
-                subtitle: "Prioriza o desempenho e permite frequências mais altas" + (curProfile === "performance" ? " (ativo)" : ""),
+                title: I18n.t("spotlight.action.perf") + (curProfile === "performance" ? "  ✓" : ""),
+                subtitle: I18n.t("spotlight.action.perf_sub") + (curProfile === "performance" ? activeSuffix : ""),
                 icon: "󰓅",
                 tablerIcon: "bolt",
                 color: root.cGreen
@@ -206,8 +207,8 @@ QtObject {
             {
                 kind: "power_profile",
                 profile: "balanced",
-                title: "Equilibrado" + (curProfile === "balanced" ? "  ✓" : ""),
-                subtitle: "Equilíbrio entre desempenho e economia de energia" + (curProfile === "balanced" ? " (ativo)" : ""),
+                title: I18n.t("spotlight.action.balanced") + (curProfile === "balanced" ? "  ✓" : ""),
+                subtitle: I18n.t("spotlight.action.balanced_sub") + (curProfile === "balanced" ? activeSuffix : ""),
                 icon: "󰾆",
                 tablerIcon: "gauge",
                 color: root.cGreen
@@ -215,8 +216,8 @@ QtObject {
             {
                 kind: "power_profile",
                 profile: "power-saver",
-                title: "Economia de energia" + (curProfile === "power-saver" ? "  ✓" : ""),
-                subtitle: "Reduz o desempenho para economizar bateria" + (curProfile === "power-saver" ? " (ativo)" : ""),
+                title: I18n.t("spotlight.action.saver") + (curProfile === "power-saver" ? "  ✓" : ""),
+                subtitle: I18n.t("spotlight.action.saver_sub") + (curProfile === "power-saver" ? activeSuffix : ""),
                 icon: "󰌪",
                 tablerIcon: "leaf",
                 color: root.cGreen
@@ -224,8 +225,8 @@ QtObject {
             {
                 kind: "power_profile",
                 profile: "extra-low-power",
-                title: "Ultra Eco" + (curProfile === "extra-low-power" ? "  ✓" : ""),
-                subtitle: "Economia máxima (CPU/GPU limitados, blur leve e brilho 40%; auto ≤ 15%)" + (curProfile === "extra-low-power" ? " (ativo)" : ""),
+                title: I18n.t("spotlight.action.ultra_eco") + (curProfile === "extra-low-power" ? "  ✓" : ""),
+                subtitle: I18n.t("spotlight.action.ultra_eco_sub") + (curProfile === "extra-low-power" ? activeSuffix : ""),
                 icon: "󰌪",
                 tablerIcon: "leaf",
                 color: root.cGreen
@@ -234,14 +235,13 @@ QtObject {
     }
 
     function connectionActions() {
-        const locale = Qt.locale().name.toLowerCase().replace("-", "_")
-        const ptBr = locale.startsWith("pt_br")
+        void I18n.language
         return [
             {
                 kind: "config_category",
                 prefix: ":conectividade ",
-                title: ptBr ? "Conectividade — Bluetooth" : "Connectivity — Bluetooth",
-                subtitle: ptBr ? "Gerenciar adaptadores, pareamento e dispositivos Bluetooth" : "Manage Bluetooth adapters, pairing and devices",
+                title: I18n.t("spotlight.action.bt_title"),
+                subtitle: I18n.t("spotlight.action.bt_subtitle"),
                 aliases: ["Bluetooth", "Configurações Bluetooth", "Dispositivos Bluetooth", "Parear dispositivo", "Bluetooth settings", "Bluetooth devices", "Pair device", "Connectivity", "Conectividade"],
                 icon: "󰂯",
                 tablerIcon: "bluetooth",
@@ -250,8 +250,8 @@ QtObject {
             {
                 kind: "app_exec",
                 command: ["pwvucontrol"],
-                title: "Mixer de áudio",
-                subtitle: "Ajustar entradas, saídas e canais de áudio",
+                title: I18n.t("spotlight.action.audio_mixer"),
+                subtitle: I18n.t("spotlight.action.audio_mixer_sub"),
                 icon: "󰕾",
                 tablerIcon: "bar-volume",
                 color: root.cCyan
@@ -263,16 +263,16 @@ QtObject {
         return [
             {
                 kind: "system_info",
-                title: "Informações do sistema",
-                subtitle: "Resumo do sistema, hardware e ambiente gráfico",
+                title: I18n.t("spotlight.action.sysinfo"),
+                subtitle: I18n.t("spotlight.action.sysinfo_sub"),
                 icon: "󰍹",
                 tablerIcon: "device-desktop",
                 color: root.cOrange
             },
             {
                 kind: "restart_quickshell",
-                title: "Reiniciar Quickshell",
-                subtitle: "Recarregar a barra, os serviços e os popups",
+                title: I18n.t("spotlight.action.restart_qs"),
+                subtitle: I18n.t("spotlight.action.restart_qs_sub"),
                 icon: "󰑓",
                 tablerIcon: "bar-refresh",
                 color: root.cOrange
@@ -280,8 +280,8 @@ QtObject {
             {
                 kind: "app_exec",
                 command: [Quickshell.shellDir + "/scripts/open-terminal.sh", "--", "htop"],
-                title: "Monitor do sistema",
-                subtitle: "Abrir o htop no terminal padrão",
+                title: I18n.t("spotlight.action.sysmon"),
+                subtitle: I18n.t("spotlight.action.sysmon_sub"),
                 icon: "󰍹",
                 tablerIcon: "bar-cpu",
                 color: root.cOrange
@@ -293,8 +293,8 @@ QtObject {
         const items = [
             {
                 kind: "system",
-                title: "Captura de área",
-                subtitle: "Selecionar uma região e copiar a imagem",
+                title: I18n.t("spotlight.action.capture_area"),
+                subtitle: I18n.t("spotlight.action.capture_area_sub"),
                 icon: "󰹑",
                 tablerIcon: "crop",
                 color: root.cCyan,
@@ -302,8 +302,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Capturar área e editar",
-                subtitle: "Selecionar uma região, salvar e abrir no Swappy",
+                title: I18n.t("spotlight.action.capture_area_edit"),
+                subtitle: I18n.t("spotlight.action.capture_area_edit_sub"),
                 icon: "󰏫",
                 tablerIcon: "bar-tool",
                 color: root.cCyan,
@@ -311,8 +311,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Editar último screenshot",
-                subtitle: "Abrir a captura mais recente no Swappy",
+                title: I18n.t("spotlight.action.edit_last_shot"),
+                subtitle: I18n.t("spotlight.action.edit_last_shot_sub"),
                 icon: "󰋩",
                 tablerIcon: "photo",
                 color: root.cCyan,
@@ -325,8 +325,8 @@ QtObject {
                 : "0:00"
             items.push({
                 kind: "screen_recording_stop",
-                title: "Parar gravação",
-                subtitle: "Gravação em andamento (" + elapsed + ") · Enter para parar",
+                title: I18n.t("spotlight.action.record_stop"),
+                subtitle: I18n.t("spotlight.action.record_stop_sub", { elapsed: elapsed }),
                 icon: "󰓛",
                 tablerIcon: "player-stop",
                 color: root.cRed
@@ -335,8 +335,8 @@ QtObject {
             items.push(
                 {
                     kind: "system",
-                    title: "Gravar tela",
-                    subtitle: "Capturar a tela inteira sem áudio",
+                    title: I18n.t("spotlight.action.record_screen"),
+                    subtitle: I18n.t("spotlight.action.record_screen_sub"),
                     icon: "󰕧",
                     tablerIcon: "bar-record",
                     color: root.cCyan,
@@ -344,8 +344,8 @@ QtObject {
                 },
                 {
                     kind: "system",
-                    title: "Gravar tela com áudio",
-                    subtitle: "Capturar a tela inteira com áudio do sistema e microfone",
+                    title: I18n.t("spotlight.action.record_audio"),
+                    subtitle: I18n.t("spotlight.action.record_audio_sub"),
                     icon: "󰕾",
                     tablerIcon: "microphone",
                     color: root.cCyan,
@@ -355,8 +355,8 @@ QtObject {
         }
         items.push({
             kind: "system",
-            title: "Ler QR code da tela",
-            subtitle: "Selecionar uma região e copiar o código para a área de transferência",
+            title: I18n.t("spotlight.action.qr_scan"),
+            subtitle: I18n.t("spotlight.action.qr_scan_sub"),
             icon: "󰄡",
             tablerIcon: "network-qr",
             color: root.cCyan,
@@ -369,8 +369,8 @@ QtObject {
         return [
             {
                 kind: "system",
-                title: "Bloquear sessão",
-                subtitle: "Bloquear a tela imediatamente",
+                title: I18n.t("spotlight.action.lock"),
+                subtitle: I18n.t("spotlight.action.lock_sub"),
                 icon: "󰌾",
                 tablerIcon: "bar-lock",
                 color: root.cRed,
@@ -378,8 +378,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Suspender",
-                subtitle: "Suspender o computador (dormir)",
+                title: I18n.t("spotlight.action.suspend"),
+                subtitle: I18n.t("spotlight.action.suspend_sub"),
                 icon: "󰤄",
                 tablerIcon: "bar-moon",
                 color: root.cRed,
@@ -387,8 +387,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Encerrar sessão",
-                subtitle: "Fechar aplicativos e encerrar sessão gráfica",
+                title: I18n.t("spotlight.action.logout"),
+                subtitle: I18n.t("spotlight.action.logout_sub"),
                 icon: "󰗼",
                 tablerIcon: "logout",
                 color: root.cRed,
@@ -396,8 +396,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Reiniciar computador",
-                subtitle: "Reinicializar o sistema operacional",
+                title: I18n.t("spotlight.action.reboot"),
+                subtitle: I18n.t("spotlight.action.reboot_sub"),
                 icon: "󰜉",
                 tablerIcon: "bar-refresh",
                 color: root.cRed,
@@ -405,8 +405,8 @@ QtObject {
             },
             {
                 kind: "system",
-                title: "Desligar computador",
-                subtitle: "Fechar aplicativos e desligar o computador",
+                title: I18n.t("spotlight.action.poweroff"),
+                subtitle: I18n.t("spotlight.action.poweroff_sub"),
                 icon: "󰐥",
                 tablerIcon: "power",
                 color: root.cRed,
@@ -420,8 +420,8 @@ QtObject {
             {
                 kind: "spotlight_route",
                 prefix: ":containers ",
-                title: "Gerenciar containers (Distrobox / Podman)",
-                subtitle: "Abrir painel :containers para criar, iniciar, entrar e exportar apps",
+                title: I18n.t("spotlight.action.containers_route"),
+                subtitle: I18n.t("spotlight.action.containers_route_sub"),
                 aliases: ["container", "containers", "distrobox", "podman", "docker", "distroshelf", "box"],
                 icon: "󰆦",
                 tablerIcon: "package",
@@ -438,14 +438,14 @@ QtObject {
 
     function allSettingsActions() {
         return [].concat(
-            withSection(themeActions(), "Aparência"),
-            withSection(nightlightActions(), "Luz noturna"),
-            withSection(energyActions(), "Energia"),
-            withSection(connectionActions(), "Conexões"),
-            withSection(captureActions(), "Captura"),
-            withSection(systemActionsList(), "Sistema"),
-            withSection(sessionActions(), "Sessão"),
-            withSection(containerShortcutActions(), "Containers")
+            withSection(themeActions(), I18n.t("spotlight.action.sec_appearance")),
+            withSection(nightlightActions(), I18n.t("spotlight.action.sec_nightlight")),
+            withSection(energyActions(), I18n.t("spotlight.action.sec_energy")),
+            withSection(connectionActions(), I18n.t("spotlight.action.sec_connections")),
+            withSection(captureActions(), I18n.t("spotlight.action.sec_capture")),
+            withSection(systemActionsList(), I18n.t("spotlight.action.sec_system")),
+            withSection(sessionActions(), I18n.t("spotlight.action.sec_session")),
+            withSection(containerShortcutActions(), I18n.t("spotlight.action.sec_containers"))
         )
     }
 }

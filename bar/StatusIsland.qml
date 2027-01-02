@@ -52,7 +52,7 @@ Item {
             iconSize: root.theme.barIconSize
             textColor: root.theme.notificationAccent
             fontPixelSize: root.theme.iconTokens.lg
-            tooltipText: "Não perturbe ativado • Clique para desativar"
+            tooltipText: I18n.t("bar.status.dnd_tooltip")
             activeFocusOnTab: visible
             highlighted: activeFocus
 
@@ -77,7 +77,7 @@ Item {
             iconSize: root.theme.barIconSize
             textColor: root.theme.yellow
             fontPixelSize: root.theme.iconTokens.lg
-            tooltipText: "Suspensão inibida • Clique para desativar"
+            tooltipText: I18n.t("bar.status.caffeine_tooltip")
             activeFocusOnTab: visible
             highlighted: activeFocus
 
@@ -108,10 +108,9 @@ Item {
             textColor: root.theme.red
             fontFamily: root.theme.fontFamily
             fontPixelSize: root.theme.typeTokens.subtitle
-            tooltipText: (root.recordingHasAudio
-                          ? "Gravando tela com áudio (" + root.resolvedElapsedText + ")"
-                          : "Gravação de tela ativa (" + root.resolvedElapsedText + ")")
-                         + " • Clique para parar"
+            tooltipText: root.recordingHasAudio
+                ? I18n.t("bar.status.recording_audio_tooltip", { elapsed: root.resolvedElapsedText })
+                : I18n.t("bar.status.recording_tooltip", { elapsed: root.resolvedElapsedText })
             activeFocusOnTab: visible
             highlighted: activeFocus
 

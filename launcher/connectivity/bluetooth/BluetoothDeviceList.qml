@@ -65,7 +65,7 @@ Rectangle {
                 spacing: root.themeColors.spacingTokens.xs
 
                 Text {
-                    text: "CONECTADOS"
+                    text: I18n.t("bt.connected_section")
                     color: root.themeColors.surfaceVariantForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -93,7 +93,7 @@ Rectangle {
                 spacing: root.themeColors.spacingTokens.xs
 
                 Text {
-                    text: "CONHECIDOS"
+                    text: I18n.t("bt.known_section")
                     color: root.themeColors.surfaceVariantForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -121,7 +121,7 @@ Rectangle {
                 spacing: root.themeColors.spacingTokens.xs
 
                 Text {
-                    text: "DISPONÍVEIS"
+                    text: I18n.t("btpane.available_section")
                     color: root.themeColors.surfaceVariantForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption

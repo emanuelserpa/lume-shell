@@ -164,7 +164,7 @@ BarPopupWindow {
     CommandAction {
         id: brightnessSetAction
         baseCommand: [Quickshell.shellDir + "/scripts/session-daemon.sh", "brightness-action"]
-        fallbackError: "Não foi possível alterar o brilho."
+        fallbackError: I18n.t("notifications.brightness_error")
     }
 
     function setBrightness(percent) {
@@ -216,7 +216,7 @@ BarPopupWindow {
                 horizontalInset: 0
                 topInset: 0
                 iconBoxSize: 0
-                title: "CONTROLES RÁPIDOS"
+                title: I18n.t("notifications.quick_controls")
                 titleColor: root.theme.surfaceVariantForeground
                 titlePixelSize: root.theme.typeTokens.meta
                 titleWeight: Font.DemiBold
@@ -339,8 +339,8 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-moon"
-                    title: "Não perturbe"
-                    subtitle: NotificationState.dnd ? "Ativo" : "Desativado"
+                    title: I18n.t("notifications.dnd")
+                    subtitle: NotificationState.dnd ? I18n.t("common.active") : I18n.t("common.disabled")
                     active: NotificationState.dnd
                     accent: root.theme.primary
                     onClicked: NotificationState.toggleDnd()
@@ -351,8 +351,8 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-coffee"
-                    title: "Inibir suspensão"
-                    subtitle: IdleState.inhibited ? "Ativo" : "Desativado"
+                    title: I18n.t("notifications.inhibit_sleep")
+                    subtitle: IdleState.inhibited ? I18n.t("common.active") : I18n.t("common.disabled")
                     active: IdleState.inhibited
                     accent: root.theme.yellow
                     onClicked: IdleState.inhibited = !IdleState.inhibited
@@ -365,10 +365,10 @@ BarPopupWindow {
                     tablerIcon: root.recordingActive && root.recordingHasAudio
                                 ? "bar-record-audio"
                                 : "bar-record"
-                    title: "Gravar tela"
+                    title: I18n.t("notifications.record_screen")
                     subtitle: root.recordingActive
-                              ? ("Gravando " + root.recordingElapsedText)
-                              : "Capturar vídeo"
+                              ? I18n.t("notifications.record_recording", { elapsed: root.recordingElapsedText })
+                              : I18n.t("notifications.record_capturing")
                     active: root.recordingActive
                     accent: root.theme.red
                     hasDetail: true
@@ -390,11 +390,11 @@ BarPopupWindow {
                     height: 44
                     theme: root.theme
                     tablerIcon: "bar-sun"
-                    title: "Luz noturna"
+                    title: I18n.t("notifications.night_light")
                     subtitle: NightLightState.nightLightEnabled
-                              ? (NightLightState.active ? NightLightState.currentTemp + "K" : "Dia")
+                              ? (NightLightState.active ? NightLightState.currentTemp + "K" : I18n.t("notifications.day_mode"))
                               : (NightLightState.sunset.length > 0 && NightLightState.sunset !== "--:--"
-                                 ? NightLightState.sunset : "Desligada")
+                                 ? NightLightState.sunset : I18n.t("notifications.night_light_off"))
                     active: NightLightState.nightLightEnabled
                     accent: root.theme.yellow
                     onClicked: NightLightState.toggle()
@@ -418,11 +418,11 @@ BarPopupWindow {
                     leadingIconColor: root.theme.green
                     leadingIconPixelSize: root.theme.iconTokens.md
                     title: root.runningGames.length > 1
-                        ? root.runningGames.length + " jogos em execução"
-                        : "Jogo em execução"
+                        ? I18n.t("notifications.games_running", { count: root.runningGames.length })
+                        : I18n.t("notifications.game_running")
                     titlePixelSize: root.theme.typeTokens.body
                     subtitle: root.runningGames.length > 1
-                        ? root.runningGames.map(game => String(game.name ?? "Jogo")).join(", ")
+                        ? root.runningGames.map(game => String(game.name ?? I18n.t("notifications.game_fallback"))).join(", ")
                         : String(root.runningGames[0]?.name ?? "")
                     subtitlePixelSize: root.theme.typeTokens.meta
                 }
@@ -449,7 +449,7 @@ BarPopupWindow {
                 contentGap: root.theme.spacingTokens.xsPlus
                 leadingTablerIcon: "bell"
                 leadingIconColor: root.theme.notificationAccent
-                title: "Notificações"
+                title: I18n.t("notifications.title")
                 titlePixelSize: root.theme.typeTokens.body
                 titleWeight: Font.DemiBold
                 actionSpacing: root.theme.spacingTokens.sm
@@ -498,7 +498,7 @@ BarPopupWindow {
                         }
 
                         Text {
-                            text: "Limpar tudo"
+                            text: I18n.t("notifications.clear_all")
                             color: clearHover.hovered ? root.theme.foreground : root.theme.offWhite
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.meta
@@ -531,8 +531,8 @@ BarPopupWindow {
                 EmptyState {
                     anchors.fill: parent
                     theme: root.theme
-                    title: "Sem notificações"
-                    subtitle: "Tudo limpo por aqui"
+                    title: I18n.t("notifications.empty_title")
+                    subtitle: I18n.t("notifications.empty_subtitle")
                     titleSize: root.theme.typeTokens.body
                     subtitleSize: root.theme.typeTokens.meta
                     titleColor: root.theme.offWhite
@@ -615,7 +615,7 @@ BarPopupWindow {
                                     ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 Accessible.role: Accessible.Button
                                 Accessible.name: title + (historyRow.modelData.count > 1
-                                    ? (historyRow.modelData.expanded ? ", recolher" : ", expandir") : "")
+                                    ? (historyRow.modelData.expanded ? I18n.t("notifications.collapse_suffix") : I18n.t("notifications.expand_suffix")) : "")
                                 Keys.onReturnPressed: {
                                     if (historyRow.modelData.count > 1)
                                         root.toggleNotificationGroup(historyRow.modelData.key)

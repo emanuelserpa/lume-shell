@@ -103,17 +103,17 @@ Item {
             if (NetworkState.statusError.length > 0)
                 return NetworkState.statusError
             if (!NetworkState.wifiStateReady)
-                return "Carregando estado da rede…"
+                return I18n.t("bar.network.loading")
             const baseTooltip = root.networkType === "ethernet"
-                                ? "Conectado por cabo"
+                                ? I18n.t("bar.network.ethernet_connected")
                                 : (root.activeSsid.length > 0
-                                   ? "Conectado a " + root.activeSsid
-                                   : (root.wifiEnabled ? "Wi‑Fi disponível" : "Wi‑Fi desligado"))
+                                   ? I18n.t("bar.network.wifi_connected", { ssid: root.activeSsid })
+                                   : (root.wifiEnabled ? I18n.t("bar.network.wifi_available") : I18n.t("bar.network.wifi_off")))
             if (!root.vpnActive)
                 return baseTooltip
             const vpnDesc = root.activeVpnNames.length > 0
-                            ? "VPN: " + root.activeVpnNames
-                            : "VPN conectada"
+                            ? I18n.t("bar.network.vpn_named", { name: root.activeVpnNames })
+                            : I18n.t("bar.network.vpn_connected")
             return baseTooltip + " • " + vpnDesc
         }
 

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -32,9 +33,9 @@ BarPopupWindow {
     CommandAction {
         id: openLogAction
         baseCommand: ["python3", "-B", Quickshell.shellDir + "/scripts/update-log.py"]
-        fallbackError: "Não foi possível abrir o log da atualização."
+        fallbackError: I18n.t("updates.log_open_error")
         onSucceeded: root.logActionError = ""
-        onFailed: root.logActionError = "Não foi possível abrir o log: " + error
+        onFailed: root.logActionError = I18n.t("updates.log_open_error_prefix", { error: error })
     }
 
     readonly property int repoCount: Number(repoData?.count ?? 0)
@@ -46,30 +47,30 @@ BarPopupWindow {
 
     function backendSubtitle(data, fallback) {
         const status = String(data?.status ?? "")
-        if (status === "timeout") return "Consulta expirou · tente novamente"
-        if (status === "error") return "Falha ao consultar · verifique o log"
+        if (status === "timeout") return I18n.t("updates.backend_timeout")
+        if (status === "error") return I18n.t("updates.backend_error")
         return fallback
     }
 
     readonly property var backendSpecs: [
         {
-            id: "repo", title: "Repositórios",
-            subtitle: root.backendSubtitle(root.repoData, "Pacman oficial"),
+            id: "repo", title: I18n.t("updates.repo.title"),
+            subtitle: root.backendSubtitle(root.repoData, I18n.t("updates.repo.subtitle")),
             icon: "package", accent: root.theme.primary, data: root.repoData, count: root.repoCount
         },
         {
             id: "aur", title: "AUR",
-            subtitle: root.backendSubtitle(root.aurData, "Pacotes da comunidade"),
+            subtitle: root.backendSubtitle(root.aurData, I18n.t("updates.aur.subtitle")),
             icon: "bar-code", accent: root.theme.pink, data: root.aurData, count: root.aurCount
         },
         {
             id: "flatpak", title: "Flatpak",
-            subtitle: root.backendSubtitle(root.flatpakData, "Apps e runtimes"),
+            subtitle: root.backendSubtitle(root.flatpakData, I18n.t("updates.flatpak.subtitle")),
             icon: "package", accent: root.theme.cyan, data: root.flatpakData, count: root.flatpakCount
         },
         {
             id: "brew", title: "Homebrew",
-            subtitle: root.backendSubtitle(root.brewData, "Pacotes Brew"),
+            subtitle: root.backendSubtitle(root.brewData, I18n.t("updates.brew.subtitle")),
             icon: "bar-coffee", accent: root.theme.orange, data: root.brewData, count: root.brewCount
         },
         {
@@ -156,8 +157,8 @@ BarPopupWindow {
 
     function statusText(data, count) {
         const status = String(data?.status ?? "")
-        if (status === "timeout") return "timeout"
-        if (status === "error") return "erro"
+        if (status === "timeout") return I18n.t("updates.status_timeout")
+        if (status === "error") return I18n.t("updates.status_error")
         if (count === 0) return "ok"
         return String(count)
     }
@@ -246,14 +247,14 @@ BarPopupWindow {
                             Text {
                                 Layout.fillWidth: true
                                 text: root.updateRunning
-                                      ? "Atualizando sistema"
+                                      ? I18n.t("updates.updating_title")
                                       : (root.hasUpdateError
-                                         ? "Falha na atualização"
+                                         ? I18n.t("updates.failed_subtitle")
                                          : (root.totalCount === 0
-                                            ? (root.hasBackendAlerts ? "Verificação incompleta" : "Tudo atualizado")
+                                            ? (root.hasBackendAlerts ? I18n.t("updates.partial_check") : I18n.t("updates.all_up_to_date"))
                                             : (root.totalCount === 1
-                                               ? "1 atualização disponível"
-                                               : root.totalCount + " atualizações")))
+                                               ? I18n.t("updates.one_available")
+                                               : I18n.t("updates.many_available", { count: root.totalCount }))))
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.titleMedium
@@ -264,14 +265,14 @@ BarPopupWindow {
                             Text {
                                 Layout.fillWidth: true
                                 text: root.updateRunning
-                                      ? (root.updateMessage.length > 0 ? root.updateMessage : "Preparando atualização…")
+                                      ? (root.updateMessage.length > 0 ? root.updateMessage : I18n.t("updates.preparing"))
                                       : (root.hasUpdateError
                                          ? root.updateMessage
                                          : (root.breakdownText.length > 0
                                             ? root.breakdownText
                                             : (root.hasBackendAlerts
-                                               ? "Algumas fontes falharam ou expiraram"
-                                               : "Todos os repositórios em dia")))
+                                               ? I18n.t("updates.some_failed")
+                                               : I18n.t("updates.up_to_date_sub"))))
                                 color: root.hasUpdateError ? root.theme.red : root.theme.textMuted
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -310,7 +311,7 @@ BarPopupWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: "Etapa " + root.updateStage + " de " + root.updateStageCount
+                                text: I18n.t("updates.stage", { stage: root.updateStage, total: root.updateStageCount })
                                 color: root.theme.offWhite
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -408,7 +409,7 @@ BarPopupWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Reinício pendente (novo kernel instalado)"
+                        text: I18n.t("updates.reboot_banner")
                         color: root.theme.yellow
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -481,8 +482,8 @@ BarPopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: root.showAllBackends
-                              ? "Ocultar fontes em dia"
-                              : ("Em dia: " + root.idleBackendNames.join(" · "))
+                              ? I18n.t("updates.hide_idle")
+                              : I18n.t("updates.idle_prefix", { names: root.idleBackendNames.join(" · ") })
                         color: root.theme.textMuted
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -490,7 +491,7 @@ BarPopupWindow {
                     }
 
                     Text {
-                        text: root.showAllBackends ? "menos" : "ver"
+                        text: root.showAllBackends ? I18n.t("common.less") : I18n.t("common.more")
                         color: root.theme.primary
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -529,8 +530,8 @@ BarPopupWindow {
 
                     Text {
                         text: root.updateRunning
-                              ? "Atualizando…"
-                              : (root.totalCount > 0 ? "Atualizar tudo" : "Tudo em dia")
+                              ? I18n.t("updates.updating")
+                              : (root.totalCount > 0 ? I18n.t("updates.update_all") : I18n.t("updates.up_to_date_btn"))
                         color: root.theme.primary
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.body
@@ -572,8 +573,8 @@ BarPopupWindow {
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                         text: root.showPackages
-                              ? "Ocultar"
-                              : ("Pacotes (" + root.packageRows.length + ")")
+                              ? I18n.t("common.hide")
+                              : I18n.t("updates.packages_count", { count: root.packageRows.length })
                         color: root.showPackages ? root.theme.primary : root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -600,7 +601,7 @@ BarPopupWindow {
                         width: parent.width - 12
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: "Terminal"
+                        text: I18n.t("common.terminal")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -637,7 +638,7 @@ BarPopupWindow {
                         width: parent.width - 12
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: root.updateRunning ? "Ver log" : "Log"
+                        text: root.updateRunning ? I18n.t("common.view_log") : I18n.t("common.log")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -681,7 +682,7 @@ BarPopupWindow {
                     anchors.centerIn: parent
                     visible: root.packageRows.length === 0
                     theme: root.theme
-                    title: "Nenhum pacote pendente."
+                    title: I18n.t("updates.no_pending")
                     titleColor: root.theme.surfaceVariantForeground
                     titleSize: root.theme.typeTokens.body
                 }

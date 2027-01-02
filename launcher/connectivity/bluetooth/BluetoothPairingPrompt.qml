@@ -193,7 +193,7 @@ Rectangle {
                 Text {
                     id: acceptLabel
                     anchors.centerIn: parent
-                    text: root.isSubmitting ? "Enviando…" : "Confirmar"
+                    text: root.isSubmitting ? I18n.t("btpane.sending") : I18n.t("common.confirm")
                     color: root.themeColors.green
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -219,7 +219,7 @@ Rectangle {
                 Text {
                     id: rejectLabel
                     anchors.centerIn: parent
-                    text: "Rejeitar"
+                    text: I18n.t("common.reject")
                     color: root.themeColors.red
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -244,7 +244,7 @@ Rectangle {
                 Text {
                     id: cancelLabel
                     anchors.centerIn: parent
-                    text: "Cancelar"
+                    text: I18n.t("common.cancel")
                     color: root.themeColors.surfaceForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption

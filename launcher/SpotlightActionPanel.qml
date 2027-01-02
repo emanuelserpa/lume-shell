@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Widgets
 import qs.components
 import "SpotlightActionLogic.js" as ActionLogic
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 // Painel de Detalhes & Ações do Spotlight inspirado no Raycast (Detail & Actions)
 // Exibido na coluna direita quando Ctrl+K é acionado, integrando metadados e ações.
@@ -12,6 +13,8 @@ Item {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     property var actions: []
     property int currentIndex: 0
     property var targetItem: null
@@ -41,18 +44,18 @@ Item {
 
     readonly property string kindLabel: {
         switch (root.kind) {
-        case "app": return "Aplicativo"
-        case "file": return "Arquivo"
-        case "window": return "Janela"
-        case "clipboard": return "Área de Transferência"
-        case "calc": return "Cálculo"
-        case "command": return "Comando"
-        case "theme_select": return "Tema"
-        case "emoji": return "Emoji"
-        case "system": return "Sistema"
-        case "kill": return "Encerrar"
-        case "close_window": return "Encerrar"
-        default: return "Item"
+        case "app": return root.tr("action_panel.app")
+        case "file": return root.tr("action_panel.file")
+        case "window": return root.tr("action_panel.window")
+        case "clipboard": return root.tr("action_panel.clipboard")
+        case "calc": return root.tr("spotlight.mode.calc_short")
+        case "command": return root.tr("action_panel.command")
+        case "theme_select": return root.tr("action_panel.theme")
+        case "emoji": return root.tr("spotlight.mode.emoji")
+        case "system": return root.tr("action_panel.system")
+        case "kill": return root.tr("action_panel.close")
+        case "close_window": return root.tr("action_panel.close")
+        default: return root.tr("action_panel.item")
         }
     }
 
@@ -97,9 +100,9 @@ Item {
     readonly property string detailSecondary: {
         if (!root.targetItem) return ""
         if (root.targetPayload.usageCount && root.targetPayload.usageCount > 0)
-            return "Usado " + root.targetPayload.usageCount + " vezes no launcher"
+            return root.tr("action_panel.used_times", { count: root.targetPayload.usageCount })
         if (root.targetPayload.workspaceName || root.targetPayload.workspaceId)
-            return "Workspace: " + (root.targetPayload.workspaceName ?? root.targetPayload.workspaceId)
+            return root.tr("action_panel.workspace_label", { name: root.targetPayload.workspaceName ?? root.targetPayload.workspaceId })
         return ""
     }
 
@@ -283,7 +286,7 @@ Item {
 
             Text {
                 id: actionsSectionLabel
-                text: "Ações"
+                text: root.tr("spotlight.mode.actions")
                 color: root.themeColors.surfaceVariantForeground
                 font.family: root.themeColors.fontFamily
                 font.pixelSize: root.themeColors.spotlightLabelFontSize
@@ -474,7 +477,7 @@ Item {
             spacing: root.themeColors.spacingTokens.md
 
             Text {
-                text: "↑↓ navegar"
+                text: root.tr("action_panel.nav_hint")
                 color: root.themeColors.surfaceVariantForeground
                 font.family: root.themeColors.fontFamily
                 font.pixelSize: root.themeColors.spotlightLabelFontSize
@@ -487,7 +490,7 @@ Item {
             }
 
             Text {
-                text: "Enter executar"
+                text: root.tr("action_panel.enter_exec")
                 color: root.themeColors.surfaceVariantForeground
                 font.family: root.themeColors.fontFamily
                 font.pixelSize: root.themeColors.spotlightLabelFontSize
@@ -500,7 +503,7 @@ Item {
             }
 
             Text {
-                text: "Esc fechar"
+                text: root.tr("action_panel.esc_close")
                 color: root.themeColors.surfaceVariantForeground
                 font.family: root.themeColors.fontFamily
                 font.pixelSize: root.themeColors.spotlightLabelFontSize

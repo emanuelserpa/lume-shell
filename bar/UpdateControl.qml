@@ -41,13 +41,13 @@ Item {
         tooltipText: root.updating
             ? UpdateState.updateMessage
             : root.updateCount > 0
-                ? root.updateCount + (root.updateCount === 1
-                ? " atualização disponível"
-                : " atualizações disponíveis")
-                + (root.rebootRequired ? " · reinício pendente" : "")
+                ? (root.updateCount === 1
+                   ? I18n.t("bar.updates.one")
+                   : I18n.t("bar.updates.many", { count: root.updateCount }))
+                  + (root.rebootRequired ? " · " + I18n.t("bar.updates.reboot_suffix") : "")
                 : root.rebootRequired
-                    ? "Reinício pendente (kernel atualizado)"
-                    : "Atualizações"
+                    ? I18n.t("bar.updates.reboot_only")
+                    : I18n.t("bar.updates.title")
 
         mouseArea.onClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton)

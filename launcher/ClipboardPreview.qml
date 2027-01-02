@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.components
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 // Etapa 4 do fatiamento do Spotlight: painel de prévia do clipboard.
 // Visual puro: recebe o resultado selecionado e o controlador, emite
@@ -11,6 +12,8 @@ Item {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     property var result: null
     property var store: null
     property bool active: false
@@ -92,12 +95,12 @@ Item {
                             if (!root.result || root.result.kind !== "clipboard")
                                 return ""
                             if (root.resultPayload.clipType === "image")
-                                return "IMAGEM"
+                                return root.tr("clipboard.image")
                             if (root.resultPayload.icon === "󰌷")
-                                return "LINK"
+                                return root.tr("clipboard.link")
                             if (root.resultPayload.icon === "󰘐")
-                                return "CÓDIGO"
-                            return "TEXTO"
+                                return root.tr("clipboard.code")
+                            return root.tr("clipboard.text")
                         }
                         color: {
                             if (!root.result || root.result.kind !== "clipboard")
@@ -117,13 +120,13 @@ Item {
                     text: {
                         if (!root.result) return ""
                         if (root.resultPayload.clipType === "image") {
-                            return String(root.resultPayload.mime || "Imagem")
+                            return String(root.resultPayload.mime || root.tr("clipboard.image_fallback"))
                         }
                         const lines = root.resultPayload.lineCount ?? 1
                         const chars = root.resultPayload.charCount ?? 0
                         return lines > 1
-                            ? (lines + " linhas · " + chars + " caracteres")
-                            : (chars + " caracteres")
+                            ? root.tr("clipboard.lines_chars", { lines: lines, chars: chars })
+                            : root.tr("clipboard.chars_only", { chars: chars })
                     }
                     color: root.launcherSecondary
                     opacity: 0.80
@@ -231,7 +234,7 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.store.deleteRunning ? "Removendo…" : "Remover"
+                            text: root.store.deleteRunning ? root.tr("clipboard.removing") : root.tr("clipboard.remove")
                             color: deleteMouse.containsMouse ? root.themeColors.error : root.launcherMuted
                             opacity: deleteMouse.containsMouse ? 1.0 : 0.72
                             font.family: root.themeColors.fontFamily
@@ -262,7 +265,7 @@ Item {
                 anchors.centerIn: parent
                 visible: !root.result || root.result.kind !== "clipboard"
                 theme: root.themeColors
-                title: "Nenhum item selecionado"
+                title: root.tr("clipboard.none_selected")
                 titleColor: root.launcherMuted
                 titleSize: root.themeColors.spotlightBodyFontSize
             }
@@ -291,7 +294,7 @@ Item {
                 anchors.centerIn: parent
                 visible: root.previewUnavailable
                 theme: root.themeColors
-                title: "Prévia indisponível"
+                title: root.tr("clipboard.preview_unavailable")
                 subtitle: "Imagem muito grande, SVG ou formato fora do limite seguro de miniatura."
                 titleColor: root.launcherMuted
                 titleSize: root.themeColors.spotlightBodyFontSize

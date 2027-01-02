@@ -218,8 +218,8 @@ BarPopupWindow {
 
             Repeater {
                 model: [
-                    { name: "Clima", targetX: 0 },
-                    { name: "Calendário", targetX: Math.max(0, flickable.contentWidth - flickable.width) }
+                    { name: I18n.t("dashboard.weather"), targetX: 0 },
+                    { name: I18n.t("dashboard.calendar"), targetX: Math.max(0, flickable.contentWidth - flickable.width) }
                 ]
 
                 delegate: Rectangle {

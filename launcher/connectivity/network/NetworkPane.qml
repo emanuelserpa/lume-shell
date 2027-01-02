@@ -3,11 +3,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.components
+import "../../../services/i18n/I18nLogic.js" as I18nLogic
 
 Item {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     required property var networkState
     property bool active: false
     property string searchFilter: ""
@@ -292,7 +295,7 @@ Item {
                     }
 
                     Text {
-                        text: "QR Wi-Fi"
+                        text: root.tr("netpane.qr_wifi")
                         color: root.showQr ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -342,7 +345,7 @@ Item {
                     }
 
                     Text {
-                        text: root.networkState.wifiScanLoading ? "Buscando…" : "Buscar"
+                        text: root.networkState.wifiScanLoading ? root.tr("network.scanning") : root.tr("network.scan_short")
                         color: root.networkState.wifiScanLoading ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -390,7 +393,7 @@ Item {
                 anchors.margins: 8
 
                 Text {
-                    text: "Portal cativo detectado — autenticação necessária"
+                    text: root.tr("netpane.portal")
                     color: root.themeColors.yellow
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -398,7 +401,7 @@ Item {
                 }
 
                 Text {
-                    text: "Abrir"
+                    text: root.tr("common.open")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -436,7 +439,7 @@ Item {
                 }
 
                 Text {
-                    text: root.networkState.errorText.length > 0 ? "Fechar" : "Tentar novamente"
+                    text: root.networkState.errorText.length > 0 ? root.tr("common.close") : root.tr("common.retry")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -492,7 +495,7 @@ Item {
                             theme: root.themeColors
                             tablerIcon: root.networkState.wifiEnabled ? "bar-wifi" : "bar-wifi-zero"
                             objectName: "network-empty-state"
-                            title: root.networkState.statusError.length > 0 ? "Rede indisponível"
+                            title: root.networkState.statusError.length > 0 ? root.tr("netpane.unavailable")
                                 : !root.networkState.wifiStateReady ? "Carregando estado de rede…"
                                 : !root.networkState.wifiEnabled ? "Wi-Fi desligado"
                                 : (root.networkState.wifiScanLoading ? "Procurando redes…" : "Nenhuma rede encontrada")
@@ -511,7 +514,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.xs
 
                             Text {
-                                text: "CABO"
+                                text: root.tr("netpane.wired_section")
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -546,7 +549,7 @@ Item {
                             spacing: root.themeColors.spacingTokens.xs
 
                             Text {
-                                text: "REDES WI-FI"
+                                text: root.tr("netpane.wifi_section")
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -613,7 +616,7 @@ Item {
                                     leadingTablerIcon: "bar-lock"
                                     leadingIconColor: vRow.modelData.active ? root.themeColors.green : root.cForeground
                                     title: vRow.modelData.name
-                                    subtitle: vRow.modelData.active ? "VPN ativa" : vRow.modelData.ctype
+                                    subtitle: vRow.modelData.active ? root.tr("netpane.vpn_active") : vRow.modelData.ctype
                                     subtitleColor: vRow.modelData.active ? root.themeColors.green : root.cSecondary
                                     objectName: "network-vpn-row-" + vRow.modelData.uuid
                                     interactionHandlers: TapHandler { onTapped: root.selectedKey = vRow.modelData.key }
@@ -642,7 +645,7 @@ Item {
                     spacing: root.themeColors.spacingTokens.sm
 
                     Text {
-                        text: "Compartilhar Wi-Fi"
+                        text: root.tr("netpane.share_wifi")
                         color: root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.subtitle
@@ -681,7 +684,7 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
-                            text: "Fechar QR"
+                            text: root.tr("netpane.close_qr")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption
@@ -697,8 +700,8 @@ Item {
                     width: parent.width - 24
                     theme: root.themeColors
                     tablerIcon: "bar-wifi"
-                    title: "Selecione uma rede"
-                    subtitle: "Conecte, gerencie VPNs ou esqueça redes salvas."
+                    title: root.tr("netpane.select_title")
+                    subtitle: root.tr("netpane.select_subtitle")
                 }
 
                 ColumnLayout {
@@ -778,7 +781,7 @@ Item {
                             Text {
                                 id: sigTxt
                                 anchors.centerIn: parent
-                                text: "Sinal " + String(detailCol.item?.signal ?? 0) + "%"
+                                text: root.tr("netpane.signal", { pct: String(detailCol.item?.signal ?? 0) })
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -860,7 +863,7 @@ Item {
                                 }
 
                                 Text {
-                                    text: root.showPassword ? "Ocultar" : "Ver"
+                                    text: root.showPassword ? root.tr("common.hide") : root.tr("common.view")
                                     color: root.cAccent
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -884,7 +887,7 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
-                            text: root.networkState.busy ? "Aguarde…" : root.primaryHint
+                            text: root.networkState.busy ? root.tr("common.wait") : root.primaryHint
                             color: detailCol.item?.active ? root.themeColors.red : root.cAccent
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.body
@@ -916,7 +919,7 @@ Item {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Esquecer rede"
+                                text: root.tr("netpane.forget")
                                 color: root.themeColors.red
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.caption
@@ -943,7 +946,7 @@ Item {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Confirmar remoção"
+                                    text: root.tr("common.confirm_remove")
                                     color: root.themeColors.red
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -969,7 +972,7 @@ Item {
                                 Text {
                                     id: cancelForget
                                     anchors.centerIn: parent
-                                    text: "Cancelar"
+                                    text: root.tr("common.cancel")
                                     color: root.cForeground
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -991,7 +994,7 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
-                            text: "Editor avançado de rede…"
+                            text: root.tr("netpane.advanced_editor")
                             color: root.cSecondary
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.caption

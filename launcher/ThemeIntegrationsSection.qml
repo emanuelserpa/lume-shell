@@ -87,7 +87,7 @@ Column {
                     spacing: 2
 
                     Text {
-                        text: "INTEGRAÇÕES EXTERNAS (OPT-IN)"
+                        text: I18n.t("integrations.header")
                         color: root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.meta
@@ -127,7 +127,7 @@ Column {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: ThemeState.diagnosticBusy ? "Analisando…" : "Diagnóstico"
+                            text: ThemeState.diagnosticBusy ? I18n.t("integrations.analyzing") : I18n.t("integrations.diagnostics")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -272,7 +272,7 @@ Column {
                                 Text {
                                     id: availTxt
                                     anchors.centerIn: parent
-                                    text: Boolean(adapterCard.modelData.available) ? "Disponível" : "Indisponível"
+                                    text: Boolean(adapterCard.modelData.available) ? I18n.t("common.available") : I18n.t("common.unavailable")
                                     color: Boolean(adapterCard.modelData.available) ? root.cSecondary : root.cMuted
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -313,7 +313,7 @@ Column {
                         theme: root.themeColors
                         checked: Boolean(adapterCard.modelData.enabled)
                         enabled: !adapterCard.isBusy
-                        accessibleLabel: "Ativar integração " + String(adapterCard.modelData.name ?? "")
+                        accessibleLabel: I18n.t("integrations.enable_aria", { name: String(adapterCard.modelData.name ?? "") })
                         onToggled: ThemeState.setAdapterEnabled(String(adapterCard.modelData.id ?? ""), checked)
                     }
                 }
@@ -322,7 +322,7 @@ Column {
                     visible: adapterCard.errStr.length > 0
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: "Erro: " + adapterCard.errStr
+                    text: I18n.t("common.error_prefix", { error: adapterCard.errStr })
                     color: root.themeColors.red
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -332,7 +332,7 @@ Column {
                     visible: adapterCard.missingList.length > 0
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: "Dependências ausentes: " + adapterCard.missingList.join(", ")
+                    text: I18n.t("integrations.missing_deps", { deps: adapterCard.missingList.join(", ") })
                     color: root.themeColors.yellow
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -364,7 +364,7 @@ Column {
                         Text {
                             id: retryTxt
                             anchors.centerIn: parent
-                            text: "Reaplicar"
+                            text: I18n.t("integrations.reapply")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -387,7 +387,7 @@ Column {
                         Text {
                             id: restoreTxt
                             anchors.centerIn: parent
-                            text: "Restaurar"
+                            text: I18n.t("common.restore")
                             color: root.cSecondary
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize

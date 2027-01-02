@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.components
 import "../services/NetworkPingLogic.js" as NetworkPingLogic
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -410,7 +411,7 @@ BarPopupWindow {
 
                         Text {
                             width: parent.width - 116
-                            text: "Esta rede exige acesso pelo navegador"
+                            text: I18n.t("network.portal.banner")
                             color: root.theme.yellow
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.meta
@@ -427,7 +428,7 @@ BarPopupWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: "Abrir portal"
+                                text: I18n.t("network.portal.open")
                                 color: root.theme.background
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.caption
@@ -592,7 +593,7 @@ BarPopupWindow {
                                 }
 
                                 Text {
-                                    text: "Teste de velocidade"
+                                    text: I18n.t("network.speedtest.title")
                                     color: root.theme.foreground
                                     font.family: root.theme.fontFamily
                                     font.pixelSize: root.theme.typeTokens.subtitle
@@ -709,7 +710,7 @@ BarPopupWindow {
                                         }
 
                                         Text {
-                                            text: "Latência"
+                                            text: I18n.t("network.speedtest.latency")
                                             color: root.theme.foreground
                                             font.family: root.theme.fontFamily
                                             font.pixelSize: root.theme.typeTokens.caption
@@ -930,7 +931,7 @@ BarPopupWindow {
                             }
 
                             Text {
-                                text: "Aponte a câmera para conectar"
+                                text: I18n.t("network.qr.hint")
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.caption
@@ -949,7 +950,7 @@ BarPopupWindow {
                                     Text {
                                         id: copyTxt
                                         anchors.centerIn: parent
-                                        text: "Copiar senha"
+                                        text: I18n.t("network.qr.copy_password")
                                         color: copyHover.hovered ? root.theme.primaryForeground : root.theme.primary
                                         font.family: root.theme.fontFamily
                                         font.pixelSize: root.theme.typeTokens.caption
@@ -1070,7 +1071,7 @@ BarPopupWindow {
                         height: 20
 
                         Text {
-                            text: "REDES WI‑FI"
+                            text: I18n.t("network.wifi_section")
                             color: root.theme.foreground
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.meta
@@ -1100,7 +1101,7 @@ BarPopupWindow {
                                 }
 
                                 Text {
-                                    text: root.wifiScanLoading ? "Buscando…" : "Buscar redes"
+                                    text: root.wifiScanLoading ? I18n.t("network.scanning") : I18n.t("network.scan")
                                     color: refreshHover.hovered ? root.theme.primary : root.theme.foreground
                                     font.family: root.theme.fontFamily
                                     font.pixelSize: root.theme.typeTokens.meta
@@ -1117,7 +1118,7 @@ BarPopupWindow {
                             // Disconnect button
                             Text {
                                 visible: root.activeSsid.length > 0
-                                text: "Desconectar"
+                                text: I18n.t("common.disconnect")
                                 color: disconnectHover.hovered ? root.theme.red : root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.meta
@@ -1154,7 +1155,7 @@ BarPopupWindow {
                             }
 
                             Text {
-                                text: "Ative o Wi‑Fi para procurar redes"
+                                text: I18n.t("network.enable_wifi_hint")
                                 color: root.theme.foreground
                                 font.family: root.theme.fontFamily
                                 font.pixelSize: root.theme.typeTokens.body
@@ -1175,7 +1176,7 @@ BarPopupWindow {
                             theme: root.theme
                             horizontal: true
                             tablerIcon: "dashboard-refresh"
-                            title: "Procurando redes Wi‑Fi…"
+                            title: I18n.t("network.scanning_title")
                             iconSize: root.theme.iconTokens.lg
                             titleSize: root.theme.typeTokens.body
                             iconColor: root.theme.primary
@@ -1196,7 +1197,7 @@ BarPopupWindow {
                             theme: root.theme
                             horizontal: true
                             tablerIcon: "bar-wifi-zero"
-                            title: "Nenhuma rede encontrada"
+                            title: I18n.t("network.no_networks")
                             iconSize: root.theme.iconTokens.lg
                             titleSize: root.theme.typeTokens.body
                             iconColor: root.theme.foreground
@@ -1234,7 +1235,7 @@ BarPopupWindow {
                             anchors.bottom: parent.bottom
                             anchors.leftMargin: root.theme.spacingTokens.md
                             anchors.rightMargin: root.theme.spacingTokens.sm
-                            placeholderText: "Buscar rede…"
+                            placeholderText: I18n.t("network.filter_placeholder")
                             placeholderColor: root.theme.surfaceVariantForeground
                             color: root.theme.surfaceForeground
                             selectionColor: root.theme.primary
@@ -1257,7 +1258,7 @@ BarPopupWindow {
                             anchors.rightMargin: root.theme.spacingTokens.sm
                             anchors.verticalCenter: parent.verticalCenter
                             visible: wifiSearch.text.length > 0
-                            accessibleLabel: "Limpar busca"
+                            accessibleLabel: I18n.t("common.clear_search")
                             onClicked: {
                                 wifiSearch.clear()
                                 wifiSearch.forceActiveFocus()
@@ -1272,7 +1273,7 @@ BarPopupWindow {
                         width: parent.width
                         height: 40
                         theme: root.theme
-                        title: "Nenhuma rede corresponde à busca"
+                        title: I18n.t("network.no_matches")
                         titleSize: root.theme.typeTokens.body
                     }
 
@@ -1455,7 +1456,7 @@ BarPopupWindow {
                     }
 
                     Text {
-                        text: "Gerenciar em Conectividade"
+                        text: I18n.t("common.manage_in_connectivity")
                         color: manageNetHover.hovered ? root.theme.primary : root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta

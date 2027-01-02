@@ -84,7 +84,7 @@ Item {
         if (!entry)
             return ""
         if (entry.id === "chameleon")
-            return "Dinâmico · Wallpaper"
+            return I18n.t("theme.dynamic_wallpaper")
         if (entry.origin === "user") {
             const author = String(entry.author ?? "Comunidade")
             return entry.catalogKind === "family"
@@ -95,7 +95,7 @@ Item {
             return "Legado preservado"
         if (entry.catalogKind === "family")
             return entry.variants.length + " estilos"
-        return entry.category === "light" ? "Claro" : "Escuro"
+        return entry.category === "light" ? I18n.t("theme.light") : I18n.t("theme.dark")
     }
 
     function activeWallpaperPath() {
@@ -366,8 +366,8 @@ Item {
         const current = ThemeState.currentTheme
         if (current.startsWith("chameleon"))
             return [
-                { id: "chameleon", label: "Escuro" },
-                { id: "chameleon-light", label: "Claro" },
+                { id: "chameleon", label: I18n.t("theme.dark") },
+                { id: "chameleon-light", label: I18n.t("theme.light") },
                 { id: "chameleon-oled", label: "OLED" }
             ]
         const family = root.appearanceFamily()
@@ -740,8 +740,8 @@ Item {
         { id: "", label: "Em alta" },
         { id: "minimal", label: "Minimal" },
         { id: "landscape", label: "Paisagem" },
-        { id: "dark", label: "Escuro" },
-        { id: "space", label: "Espaço" }
+        { id: "dark", label: I18n.t("theme.dark") },
+        { id: "space", label: I18n.t("theme.space") }
     ]
     property var previewQueue: []
     property var activePreviewRequest: null
@@ -1090,9 +1090,9 @@ Item {
                         Repeater {
                             model: [
                                 { id: "wallpaper", label: "Wallpapers" },
-                                { id: "themes", label: "Temas" },
-                                { id: "integrations", label: "Integrações" },
-                                { id: "bar", label: "Barra" }
+                                { id: "themes", label: I18n.t("theme.tab.themes") },
+                                { id: "integrations", label: I18n.t("theme.tab.integrations") },
+                                { id: "bar", label: I18n.t("theme.tab.bar") }
                             ]
                             delegate: Rectangle {
                                 id: studioTabBtn
@@ -1304,7 +1304,7 @@ Item {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Pasta"
+                                text: I18n.t("theme.folder")
                                 color: root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -1364,8 +1364,8 @@ Item {
                         Repeater {
                             model: [
                                 { id: "all", label: "Todos" },
-                                { id: "dark", label: "Escuros" },
-                                { id: "light", label: "Claros" },
+                                { id: "dark", label: I18n.t("theme.dark_plural") },
+                                { id: "light", label: I18n.t("theme.light_plural") },
                                 { id: "user", label: "Comunidade" }
                             ]
                             delegate: Rectangle {
@@ -1448,6 +1448,7 @@ Item {
 
                 WallpaperOnlinePanel {
                     id: onlinePanel
+                    language: I18n.language
                     anchors.fill: parent
                     themeColors: root.themeColors
                     wallpaperState: WallpaperState
@@ -1580,8 +1581,8 @@ Item {
 
                         Text {
                             text: root.isChameleonActive
-                                  ? (root.colorBusy ? "Aplicando tom…" : "Tom do Chameleon")
-                                  : ("Tema ativo: " + String(ThemeState.currentPalette?.name ?? ThemeState.currentTheme))
+                                  ? (root.colorBusy ? I18n.t("theme.applying_tone") : I18n.t("theme.chameleon_tone"))
+                                  : I18n.t("theme.active_theme", { name: String(ThemeState.currentPalette?.name ?? ThemeState.currentTheme) })
                             color: root.kbZone === "colors" ? root.cAccent : root.cSecondary
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightLabelFontSize
@@ -1643,7 +1644,7 @@ Item {
 
                         Text {
                             visible: !root.isChameleonActive
-                            text: "Personalizar em Temas ›"
+                            text: I18n.t("theme.customize_in_themes")
                             color: goThemesHov.hovered ? root.cAccent : root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -1793,7 +1794,7 @@ Item {
                                     width: parent.width
                                 }
                                 Text {
-                                    text: root.themeColors.isLight ? "Aparência clara" : "Aparência escura"
+                                    text: root.themeColors.isLight ? I18n.t("theme.appearance_light") : I18n.t("theme.appearance_dark")
                                     color: root.cSecondary
                                     font.family: root.themeColors.fontFamily
                                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -1857,6 +1858,7 @@ Item {
                 installedMonoFonts: FontPreferenceState.installedMonoFonts
                 fontsLoading: FontPreferenceState.fontsLoading
                 fontError: FontPreferenceState.error
+                language: I18n.language
                 languagePreference: I18n.preference
                 languageOptions: I18n.options
                 languageTitle: I18n.t("settings.language.title")
@@ -1919,7 +1921,7 @@ Item {
                     RowLayout {
                         width: parent.width
                         Text {
-                            text: "CATÁLOGO DE TEMAS"
+                            text: I18n.t("theme.catalog_header")
                             color: root.kbZone === "catalog" ? root.cAccent : root.cMuted
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.typeTokens.meta
@@ -1955,7 +1957,7 @@ Item {
                             Text {
                                 width: parent.width
                                 wrapMode: Text.WordWrap
-                                text: "Remover o tema comunitário ativo '" + root.pendingRemoveThemeId + "'? O tema voltará para Lume Original."
+                                text: I18n.t("theme.remove_active_confirm", { id: root.pendingRemoveThemeId })
                                 color: root.cForeground
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -1974,7 +1976,7 @@ Item {
                                     Text {
                                         id: cancelRemTxt
                                         anchors.centerIn: parent
-                                        text: "Cancelar"
+                                        text: I18n.t("common.cancel")
                                         color: root.cSecondary
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -1991,7 +1993,7 @@ Item {
                                     Text {
                                         id: okRemTxt
                                         anchors.centerIn: parent
-                                        text: "Confirmar remoção"
+                                        text: I18n.t("common.confirm_remove")
                                         color: root.themeColors.backgroundOpaque
                                         font.family: root.themeColors.fontFamily
                                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -2168,7 +2170,7 @@ Item {
                                         }
                                     }
                                     Accessible.role: Accessible.Button
-                                    Accessible.name: "Remover tema comunitário " + String(paletteCard.modelData.name ?? "")
+                                    Accessible.name: I18n.t("theme.remove_aria", { name: String(paletteCard.modelData.name ?? "") })
                                 }
 
                                 Text {
@@ -2256,7 +2258,7 @@ Item {
                                       ? "Fixa no topo · Monospace"
                                       : (!BarPreferenceState.styleSpec.hasBarBackdrop && !BarPreferenceState.styleSpec.usesIslands
                                          ? "Sem fundo · Flutuante"
-                                         : (BarPreferenceState.styleSpec.usesIslands ? "Cápsulas separadas" : "Barra contínua"))
+                                         : (BarPreferenceState.styleSpec.usesIslands ? I18n.t("theme.bar_islands") : I18n.t("theme.bar_continuous")))
                                 color: root.cMuted
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.typeTokens.meta
@@ -2467,6 +2469,7 @@ Item {
                             id: barLayoutSection
                             width: parent.width
                             themeColors: root.themeColors
+                            language: I18n.language
                             barState: BarPreferenceState
                             kbZone: root.kbZone
                             onZoneSelected: function(zone) { root.kbZone = zone }

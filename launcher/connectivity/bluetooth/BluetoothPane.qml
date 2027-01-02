@@ -204,7 +204,7 @@ Item {
                     }
 
                     Text {
-                        text: BluetoothState.discoverable ? "Visível" : "Oculto"
+                        text: BluetoothState.discoverable ? I18n.t("btpane.visible") : I18n.t("btpane.hidden")
                         color: BluetoothState.discoverable ? root.cAccent : root.cForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
@@ -323,7 +323,7 @@ Item {
                 }
 
                 Text {
-                    text: "Fechar"
+                    text: I18n.t("common.close")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.caption
@@ -339,8 +339,8 @@ Item {
             Layout.preferredHeight: 160
             theme: root.themeColors
             tablerIcon: "bluetooth-off"
-            title: "Reconectando serviço Bluetooth…"
-            subtitle: "Aguarde a reinicialização do backend para retomar as operações."
+            title: I18n.t("bt.reconnecting")
+            subtitle: I18n.t("btpane.reconnecting_subtitle")
         }
 
         // No BlueZ / no adapter
@@ -350,7 +350,7 @@ Item {
             Layout.preferredHeight: 160
             theme: root.themeColors
             tablerIcon: "bluetooth-off"
-            title: BluetoothState.bluezAvailable ? "Nenhum adaptador Bluetooth encontrado" : "Serviço Bluetooth indisponível"
+            title: BluetoothState.bluezAvailable ? I18n.t("bt.no_adapter") : I18n.t("btpane.service_unavailable")
             subtitle: BluetoothState.bluezAvailable
                 ? "Verifique se o adaptador está conectado ou desbloqueado (rfkill)."
                 : "Verifique se o serviço bluetoothd (BlueZ) está ativo."
@@ -380,7 +380,7 @@ Item {
 
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Bluetooth está desligado"
+                    text: I18n.t("btpane.is_off")
                     color: root.cForeground
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.subtitle
@@ -399,7 +399,7 @@ Item {
                     Text {
                         id: enableLabel
                         anchors.centerIn: parent
-                        text: "Ligar Bluetooth"
+                        text: I18n.t("btpane.turn_on")
                         color: root.cAccent
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption

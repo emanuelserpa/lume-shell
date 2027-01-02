@@ -69,15 +69,15 @@ BarPopupWindow {
             title: "Bluetooth"
             subtitle: {
                 if (!root.backendReady)
-                    return "Reconectando…"
+                    return I18n.t("bluetooth.reconnecting")
                 if (root.powerBusy)
-                    return "Aplicando alteração…"
+                    return I18n.t("bluetooth.applying")
                 if (root.hasAdapterError)
                     return BluetoothState.errorText
                 if (!root.available)
-                    return "Bluetooth indisponível"
+                    return I18n.t("bluetooth.unavailable")
                 if (!root.powered)
-                    return "Desligado"
+                    return I18n.t("bluetooth.off")
                 if (root.connectedDevices.length > 0) {
                     const first = root.connectedDevices[0]
                     const bat = BluetoothModel.batteryInfo(first)
@@ -85,7 +85,7 @@ BarPopupWindow {
                         + (bat ? " • " + bat.pct + "%" : "")
                         + (root.connectedDevices.length > 1 ? " (+" + (root.connectedDevices.length - 1) + ")" : "")
                 }
-                return BluetoothState.scanActive ? "Busca ativa no sistema" : "Ligado"
+                return BluetoothState.scanActive ? I18n.t("bluetooth.active_scan") : I18n.t("bluetooth.on")
             }
             subtitleColor: root.hasAdapterError
                 ? root.theme.red
@@ -163,7 +163,7 @@ BarPopupWindow {
                     height: 52
                     theme: root.theme
                     tablerIcon: "bluetooth-off"
-                    title: "Reconectando serviço Bluetooth…"
+                    title: I18n.t("bt.reconnecting")
                 }
 
                 EmptyState {
@@ -172,7 +172,7 @@ BarPopupWindow {
                     height: 52
                     theme: root.theme
                     tablerIcon: "bluetooth-off"
-                    title: "Nenhum adaptador Bluetooth encontrado"
+                    title: I18n.t("bt.no_adapter")
                 }
 
                 EmptyState {
@@ -181,7 +181,7 @@ BarPopupWindow {
                     height: 52
                     theme: root.theme
                     tablerIcon: "bluetooth-off"
-                    title: "Ligue o Bluetooth para conectar dispositivos"
+                    title: I18n.t("bt.power_hint")
                 }
 
                 EmptyState {
@@ -194,8 +194,8 @@ BarPopupWindow {
                     height: 56
                     theme: root.theme
                     tablerIcon: "bluetooth"
-                    title: "Nenhum dispositivo salvo"
-                    subtitle: "Abra Conectividade para procurar e parear"
+                    title: I18n.t("bt.no_saved")
+                    subtitle: I18n.t("bt.open_connectivity_hint")
                 }
 
                 // Conectados
@@ -205,7 +205,7 @@ BarPopupWindow {
                     spacing: root.theme.spacingTokens.xsPlus
 
                     Text {
-                        text: "CONECTADOS"
+                        text: I18n.t("bt.connected_section")
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -245,7 +245,7 @@ BarPopupWindow {
                                     ? BluetoothModel.opStatusLabel(connRow.op.kind)
                                     : (connRow.hasErr
                                        ? BluetoothState.errorText
-                                       : (connRow.bat ? "Conectado · " + connRow.bat.label : "Conectado"))
+                                       : (connRow.bat ? I18n.t("bt.connected_battery", { battery: connRow.bat.label }) : I18n.t("common.connected")))
                                 subtitleColor: connRow.hasErr
                                     ? root.theme.red
                                     : (connRow.bat && connRow.bat.status === "low"
@@ -276,7 +276,7 @@ BarPopupWindow {
 
                                         Text {
                                             anchors.centerIn: parent
-                                            text: "Desconectar"
+                                            text: I18n.t("common.disconnect")
                                             color: root.theme.red
                                             font.family: root.theme.fontFamily
                                             font.pixelSize: root.theme.typeTokens.caption
@@ -301,7 +301,7 @@ BarPopupWindow {
                     spacing: root.theme.spacingTokens.xsPlus
 
                     Text {
-                        text: "CONHECIDOS"
+                        text: I18n.t("bt.known_section")
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta
@@ -337,7 +337,7 @@ BarPopupWindow {
                                     ? BluetoothModel.opStatusLabel(pairedRow.op.kind)
                                     : (pairedRow.hasErr
                                        ? BluetoothState.errorText
-                                       : (pairedRow.modelData.pairing ? "Pareando…" : (pairedRow.modelData.paired ? "Pareado" : "Conhecido")))
+                                       : (pairedRow.modelData.pairing ? I18n.t("bluetooth.pairing") : (pairedRow.modelData.paired ? I18n.t("bluetooth.paired") : I18n.t("bluetooth.known"))))
                                 subtitleColor: pairedRow.hasErr
                                     ? root.theme.red
                                     : (pairedRow.op || pairedRow.modelData.pairing
@@ -360,7 +360,7 @@ BarPopupWindow {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: pairedRow.modelData.pairing ? "Cancelar" : "Conectar"
+                                        text: pairedRow.modelData.pairing ? I18n.t("common.cancel") : I18n.t("common.connect")
                                         color: pairedRow.modelData.pairing ? root.theme.red : root.theme.primary
                                         font.family: root.theme.fontFamily
                                         font.pixelSize: root.theme.typeTokens.caption
@@ -422,7 +422,7 @@ BarPopupWindow {
                     }
 
                     Text {
-                        text: "Gerenciar em Conectividade"
+                        text: I18n.t("common.manage_in_connectivity")
                         color: manageHover.hovered ? root.theme.primary : root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.meta

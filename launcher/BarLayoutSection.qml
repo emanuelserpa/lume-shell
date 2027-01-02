@@ -2,11 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import "../services/i18n/I18nLogic.js" as I18nLogic
 
 Column {
     id: root
 
     required property var themeColors
+    property string language: "pt_BR"
+    function tr(key, params) { return I18nLogic.translate(root.language, key, params) }
     required property var barState
     required property string kbZone
     property string selectedKind: "module" // "module" | "island"
@@ -484,8 +487,8 @@ Column {
                         spacing: 2
                         Repeater {
                             model: [
-                                { id: "module", label: "Módulo" },
-                                { id: "island", label: "Ilha" }
+                                { id: "module", label: root.tr("bar_layout.module") },
+                                { id: "island", label: root.tr("bar_layout.island") }
                             ]
                             delegate: Rectangle {
                                 id: kindBtn
@@ -623,7 +626,7 @@ Column {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.selectedHidden ? "Mostrar" : "Ocultar"
+                            text: root.selectedHidden ? root.tr("common.show") : root.tr("common.hide")
                             color: root.cForeground
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -655,7 +658,7 @@ Column {
                     Text {
                         id: delIslandTxt
                         anchors.centerIn: parent
-                        text: "Excluir ilha"
+                        text: root.tr("bar_layout.delete_island")
                         color: root.themeColors.red
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -770,7 +773,7 @@ Column {
                             Text {
                                 id: targetIslandTxt
                                 anchors.centerIn: parent
-                                text: "Ilha " + (targetIslandChip.index + 1) + " (" + targetIslandChip.modelData.length + ")"
+                                text: root.tr("bar_layout.island_n", { num: targetIslandChip.index + 1, count: targetIslandChip.modelData.length })
                                 color: targetIslandChip.isCurrent ? root.cForeground : root.cSecondary
                                 font.family: root.themeColors.fontFamily
                                 font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -805,7 +808,7 @@ Column {
                         Text {
                             id: newIslandTxt
                             anchors.centerIn: parent
-                            text: "+ Nova ilha"
+                            text: root.tr("bar_layout.new_island")
                             color: root.cAccent
                             font.family: root.themeColors.fontFamily
                             font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -825,7 +828,7 @@ Column {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Espaço:"
+                        text: root.tr("bar_layout.spacing")
                         color: root.cMuted
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -901,7 +904,7 @@ Column {
                 Text {
                     height: 22
                     verticalAlignment: Text.AlignVCenter
-                    text: "Ocultos:"
+                    text: root.tr("bar_layout.hidden")
                     color: root.cMuted
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightKeycapFontSize
@@ -992,7 +995,7 @@ Column {
                 spacing: 6
 
                 Text {
-                    text: "RELÓGIO"
+                    text: root.tr("bar_layout.clock_section")
                     color: root.cMuted
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.typeTokens.meta
@@ -1084,9 +1087,9 @@ Column {
 
                 Repeater {
                     model: [
-                        { key: "showSeconds", label: "Segundos" },
-                        { key: "showIcons", label: "Ícones" },
-                        { key: "showDate", label: "Data" }
+                        { key: "showSeconds", label: root.tr("bar_layout.seconds") },
+                        { key: "showIcons", label: root.tr("bar_layout.icons") },
+                        { key: "showDate", label: root.tr("bar_layout.date") }
                     ]
                     delegate: Rectangle {
                         id: clkToggle
@@ -1126,7 +1129,7 @@ Column {
                 Text {
                     height: 26
                     verticalAlignment: Text.AlignVCenter
-                    text: "Data:"
+                    text: root.tr("bar_layout.date_label")
                     color: root.cMuted
                     font.family: root.themeColors.fontFamily
                     font.pixelSize: root.themeColors.spotlightKeycapFontSize

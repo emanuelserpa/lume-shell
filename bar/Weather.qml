@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import qs.components
 import qs.services
+import "../services/i18n/WeatherI18n.js" as WeatherI18n
 
 Item {
     id: root
@@ -64,12 +65,14 @@ Item {
         fontFamily: root.theme.fontFamily
         fontPixelSize: root.theme.iconTokens.lg
         tooltipText: {
-            if (!root.weatherData.city) return "Previsão do tempo"
+            if (!root.weatherData.city) return I18n.t("bar.weather.tooltip")
             let tip = root.weatherData.city
             if (root.weatherData.temperature && root.weatherData.temperature !== "--")
                 tip += " • " + root.weatherData.temperature + "°C"
-            if (root.weatherData.description && root.weatherData.description !== "Previsão indisponível")
-                tip += " • " + root.weatherData.description
+            if (root.weatherData.description
+                    && root.weatherData.description !== "Previsão indisponível"
+                    && root.weatherData.description !== I18n.t("weather.unavailable"))
+                tip += " • " + WeatherI18n.translateCondition(I18n.language, root.weatherData.description)
             return tip
         }
         textColor: root.active ? root.theme.weatherAccent : theme.offWhite

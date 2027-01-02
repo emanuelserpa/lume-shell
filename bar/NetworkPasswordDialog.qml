@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 
 BarPopupWindow {
     id: root
@@ -68,7 +69,7 @@ BarPopupWindow {
                 theme: root.theme
                 parentAnchored: false
                 headerHeight: 42
-                title: "Conectar ao Wi‑Fi"
+                title: I18n.t("network.password.title")
                 titlePixelSize: root.theme.typeTokens.titleMedium
                 titleWeight: Font.Bold
                 subtitle: root.ssid
@@ -93,7 +94,7 @@ BarPopupWindow {
                     anchors.leftMargin: root.theme.popupInsets.standard
                     anchors.rightMargin: root.theme.spacingTokens.xs
                     anchors.verticalCenter: parent.verticalCenter
-                    placeholderText: "Senha da rede"
+                    placeholderText: I18n.t("network.password.placeholder")
                     placeholderColor: root.theme.grey
                     placeholderWhileFocused: false
                     echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
@@ -127,7 +128,7 @@ BarPopupWindow {
             Text {
                 width: parent.width
                 height: 18
-                text: root.busy ? "Conectando…" : root.errorText
+                text: root.busy ? I18n.t("common.connecting") : root.errorText
                 color: root.busy ? root.theme.primary : root.theme.red
                 font.family: root.theme.fontFamily
                 font.pixelSize: root.theme.typeTokens.body
@@ -145,7 +146,7 @@ BarPopupWindow {
                     color: cancelHover.hovered ? root.theme.glassHoverSurface : root.theme.glassCardSurface
                     Text {
                         anchors.centerIn: parent
-                        text: "Cancelar"
+                        text: I18n.t("common.cancel")
                         color: root.theme.offWhite
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.body
@@ -162,7 +163,7 @@ BarPopupWindow {
                     color: connectHover.hovered ? root.theme.withAlpha(root.theme.primary, 0.85) : root.theme.primary
                     Text {
                         anchors.centerIn: parent
-                        text: "Conectar"
+                        text: I18n.t("common.connect")
                         color: root.theme.primaryForeground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.typeTokens.body

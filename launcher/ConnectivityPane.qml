@@ -123,7 +123,7 @@ Item {
                     }
 
                     Text {
-                        text: "Conectividade"
+                        text: I18n.t("connectivity.title")
                         color: root.themeColors.surfaceForeground
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.title
@@ -134,7 +134,7 @@ Item {
                     Repeater {
                         model: [
                             { id: "bluetooth", label: "Bluetooth" },
-                            { id: "network", label: "Rede" }
+                            { id: "network", label: I18n.t("connectivity.tab.network") }
                         ]
 
                         delegate: Rectangle {
@@ -195,6 +195,7 @@ Item {
         NetworkUi.NetworkPane {
             id: networkPane
             visible: root.section === "network"
+            language: I18n.language
             Layout.fillWidth: true
             Layout.fillHeight: true
             themeColors: root.themeColors
