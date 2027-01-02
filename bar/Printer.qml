@@ -17,7 +17,7 @@ Item {
         if (printerGrace.running && lastKnownPrinterData.visible) {
             return Object.assign({}, lastKnownPrinterData, {
                 status: "error",
-                tooltip: I18n.t("bar.printer.unavailable")
+                graceUnavailable: true
             })
         }
         return current
@@ -59,6 +59,48 @@ Item {
         id: printerGrace
         interval: 30000
         onTriggered: root.lastKnownPrinterData = ({})
+    }
+
+    function printerStateLabel(printer) {
+        if (!printer)
+            return I18n.t("bar.printer.state.unavailable")
+        const state = String(printer.state ?? "")
+        if (printer.reachable === false && state === "unknown")
+            return I18n.t("bar.printer.state.unreachable_queued")
+        if (state === "printing")
+            return I18n.t("bar.printer.state.printing")
+        if (state === "stopped")
+            return I18n.t("bar.printer.state.stopped")
+        if (state === "unknown")
+            return I18n.t("bar.printer.state.unavailable")
+        return I18n.t("bar.printer.state.ready")
+    }
+
+    function buildTooltip(data) {
+        if (!data || !data.visible)
+            return I18n.t("bar.printer.default")
+        if (data.graceUnavailable)
+            return I18n.t("bar.printer.unavailable")
+        const printers = data.printers ?? []
+        let tip = ""
+        if (printers.length === 0)
+            tip = I18n.t("bar.printer.none_reachable")
+        else if (printers.length === 1)
+            tip = String(printers[0].name ?? I18n.t("bar.printer.default")) + " • " + root.printerStateLabel(printers[0])
+        else
+            tip = I18n.t("bar.printer.detected_many", { count: printers.length })
+
+        const count = Number(data.job_count ?? 0)
+        if (count > 0) {
+            tip += "\n" + (count === 1
+                ? I18n.t("bar.printer.job_one")
+                : I18n.t("bar.printer.job_many", { count: count }))
+            const jobs = data.jobs ?? []
+            const firstTitle = jobs.length > 0 ? String(jobs[0].title || jobs[0].id || "") : ""
+            if (firstTitle.length > 0)
+                tip += "\n▶ " + firstTitle.slice(0, 80)
+        }
+        return tip
     }
 
     function refresh() {
@@ -120,7 +162,7 @@ Item {
                       : root.theme.accent)
 
         highlighted: root.jobCount > 0 || root.status === "error"
-        tooltipText: String(root.printerData.tooltip ?? I18n.t("bar.printer.default"))
+        tooltipText: root.buildTooltip(root.printerData)
 
         PrinterPopup {
             id: popup

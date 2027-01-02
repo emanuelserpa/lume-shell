@@ -211,5 +211,10 @@ TestCase {
 
         panel.languagePreference = "en_US"
         verify(!autoOpt.selected && !ptOpt.selected && enOpt.selected)
+
+        panel.language = "en_US"
+        compare(panel.tr("appearance.active_font"), "Active")
+        panel.language = "pt_BR"
+        compare(panel.tr("appearance.active_font"), "Ativa")
     }
 }

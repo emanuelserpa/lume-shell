@@ -113,7 +113,12 @@ Rectangle {
                         renderType: Text.NativeRendering
                         width: parent.width - 44
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.value("city", I18n.t("weather.auto_location"))
+                        text: {
+                            const city = root.value("city", "")
+                            if (city.length === 0 || city === "Localização automática")
+                                return I18n.t("weather.auto_location")
+                            return city
+                        }
                         color: root.theme.foreground
                         font.family: root.theme.fontFamily
                         font.pixelSize: root.theme.dashboardTitleFontSize

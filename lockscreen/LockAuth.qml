@@ -11,6 +11,8 @@ Scope {
     required property var sessionLock
 
     property string status: "Aguardando a confirmação de bloqueio do compositor…"
+    property string statusKey: "lock.status.waiting_compositor"
+    property bool statusIsError: false
     property string pendingPassword: ""
     property bool pendingResponse: false
     property bool passwordPromptVisible: true
@@ -41,8 +43,12 @@ Scope {
 
         fingerprintRetryTimer.stop()
         status = "Leitor de impressão digital ativo."
+        statusKey = "lock.status.fp_active"
+        statusIsError = false
         if (!fingerprintPam.start()) {
             status = "Não foi possível iniciar o leitor. A sessão continua bloqueada."
+            statusKey = "lock.status.fp_start_failed"
+            statusIsError = true
             scheduleFingerprintRetry()
         }
     }
@@ -87,6 +93,8 @@ Scope {
         fingerprintRetryTimer.stop()
         fingerprintResumeTimer.stop()
         status = "Preparando suspensão…"
+        statusKey = "lock.status.preparing_sleep"
+        statusIsError = false
         // Release the USB fingerprint device before systemd freezes userspace
         // and suspends xhci_hcd, avoiding -EBUSY (-16) sleep aborts.
         if (fingerprintPam.active)
@@ -101,6 +109,8 @@ Scope {
         fingerprintRetryTimer.stop()
         fingerprintResumeTimer.stop()
         status = "Reconectando o leitor após a suspensão…"
+        statusKey = "lock.status.fp_reconnecting"
+        statusIsError = false
         // The old PAM conversation can still refer to the pre-suspend fprintd
         // owner/device. Retire it before starting a fresh conversation.
         if (fingerprintPam.active)
@@ -144,10 +154,14 @@ Scope {
         if (password.length === 0) {
             if (passwordPam.active && passwordPam.responseRequired) {
                 status = "Digite sua senha e pressione Enter."
+                statusKey = "lock.status.password_prompt"
+                statusIsError = false
             } else if (!fingerprintPam.active) {
                 requestFingerprintAuthentication()
             } else {
                 status = "O leitor continua ativo. Coloque o dedo ou digite sua senha."
+                statusKey = "lock.status.fp_still_active"
+                statusIsError = false
             }
             return
         }
@@ -163,14 +177,19 @@ Scope {
             if (!passwordPam.start()) {
                 clearPendingPassword()
                 status = "Não foi possível iniciar a senha. A sessão continua bloqueada."
+                statusKey = "lock.status.password_start_failed"
+                statusIsError = true
             }
             return
         }
 
         if (passwordPam.responseRequired)
             answerPasswordPrompt()
-        else
+        else {
             status = "Verificando senha… A leitura da digital continua ativa."
+            statusKey = "lock.status.password_checking"
+            statusIsError = false
+        }
     }
 
     function answerPasswordPrompt() {
@@ -181,6 +200,8 @@ Scope {
         clearPendingPassword()
         passwordPam.respond(response)
         status = "Verificando senha… A leitura da digital continua ativa."
+        statusKey = "lock.status.password_checking"
+        statusIsError = false
     }
 
     function clearPendingPassword() {
@@ -195,8 +216,11 @@ Scope {
         passwordPromptVisible = true
         if (pendingResponse)
             answerPasswordPrompt()
-        else
+        else {
             status = "Digite sua senha e pressione Enter. A digital continua ativa."
+            statusKey = "lock.status.password_prompt_fp"
+            statusIsError = false
+        }
     }
 
     function unlock(result) {
@@ -209,6 +233,8 @@ Scope {
         fingerprintResumeTimer.stop()
         fingerprintRecoveryPending = false
         status = "Autenticado. Desbloqueando…"
+        statusKey = "lock.status.authenticated"
+        statusIsError = false
         // This is the only path that releases the compositor lock.
         fingerprintPam.abort()
         passwordPam.abort()
@@ -224,10 +250,15 @@ Scope {
         if (fingerprintRecoveryPending)
             return
 
-        if (result === PamResult.Failed || result === PamResult.MaxTries)
+        if (result === PamResult.Failed || result === PamResult.MaxTries) {
             status = "Leitor reiniciando. Toque no leitor ou use a senha."
-        else
+            statusKey = "lock.status.fp_restarting"
+            statusIsError = false
+        } else {
             status = "Leitor indisponível. Tentando reconectar; você também pode usar a senha."
+            statusKey = "lock.status.fp_unavailable"
+            statusIsError = true
+        }
 
         scheduleFingerprintRetry()
     }
@@ -239,9 +270,14 @@ Scope {
         if (unlock(result))
             return
 
-        status = result === PamResult.Failed || result === PamResult.MaxTries
-               ? "Senha incorreta. Tente novamente ou use a digital."
-               : "Erro na senha. A leitura da digital continua ativa."
+        if (result === PamResult.Failed || result === PamResult.MaxTries) {
+            status = "Senha incorreta. Tente novamente ou use a digital."
+            statusKey = "lock.status.password_wrong"
+        } else {
+            status = "Erro na senha. A leitura da digital continua ativa."
+            statusKey = "lock.status.password_error"
+        }
+        statusIsError = true
         passwordPromptVisible = true
     }
 
@@ -254,6 +290,8 @@ Scope {
                 fingerprintRetryTimer.stop()
                 root.fingerprintRetryDelay = 1000
                 root.status = "Leitor de impressão digital ativo. Coloque o dedo quando quiser."
+                root.statusKey = "lock.status.fp_active_ready"
+                root.statusIsError = false
             }
         }
         onCompleted: result => root.handleFingerprintCompleted(result)
@@ -262,6 +300,8 @@ Scope {
             if (root.fingerprintRecoveryPending)
                 return
             root.status = "Leitor indisponível. Tentando reconectar; você também pode usar a senha."
+            root.statusKey = "lock.status.fp_unavailable"
+            root.statusIsError = true
             root.scheduleFingerprintRetry()
         }
     }
@@ -327,6 +367,8 @@ Scope {
             root.clearPendingPassword()
             root.clearInputRequested()
             root.status = "Erro na senha. A leitura da digital continua ativa."
+            root.statusKey = "lock.status.password_error"
+            root.statusIsError = true
             root.passwordPromptVisible = true
         }
     }

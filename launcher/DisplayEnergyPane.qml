@@ -63,9 +63,9 @@ Item {
 
     function selectSectionFromQuery(text) {
         const lower = String(text ?? "").trim().toLowerCase()
-        if (lower.startsWith(":energia") || lower.startsWith(":power") || lower.startsWith(":bateria"))
+        if (lower.startsWith(":energia") || lower.startsWith(":power") || lower.startsWith(":bateria") || lower.startsWith(":battery"))
             root.studioSection = "energy"
-        else if (lower.startsWith(":tela") || lower.startsWith(":luz") || lower.startsWith(":night") || lower.startsWith(":display"))
+        else if (lower.startsWith(":tela") || lower.startsWith(":screen") || lower.startsWith(":luz") || lower.startsWith(":night") || lower.startsWith(":display"))
             root.studioSection = "display"
     }
 

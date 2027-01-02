@@ -240,19 +240,19 @@ BarPopupWindow {
                               : (!root.wifiEnabled ? root.theme.foreground : root.theme.secondary)
             title: root.activeSsid.length > 0
                    ? root.activeSsid
-                   : (root.networkData?.active_type === "ethernet" ? "Ethernet" : "Sem conexão")
+                   : (root.networkData?.active_type === "ethernet" ? "Ethernet" : I18n.t("network.no_connection"))
             subtitle: root.queryError.length > 0 ? root.queryError : !root.wifiStateReady
-                      ? "Carregando estado da rede…"
+                      ? I18n.t("network.loading_state")
                       : (root.busyTarget === "__wifi__"
-                      ? "Aplicando alteração…"
+                      ? I18n.t("network.applying_change")
                       : (root.errorTarget === "__wifi__" && root.errorText.length > 0
                          ? root.errorText
                          : (!root.wifiEnabled
-                            ? "Wi‑Fi desligado"
+                            ? I18n.t("network.wifi_off")
                             : (root.activeSsid.length > 0 || root.networkData?.active_type === "ethernet"
                                ? ((root.networkData?.active_freq ? root.networkData.active_freq + " • " : "") +
-                                  (root.networkData?.active_ip ? root.networkData.active_ip : "Conectado"))
-                               : "Nenhuma rede conectada"))))
+                                  (root.networkData?.active_ip ? root.networkData.active_ip : I18n.t("common.connected")))
+                               : I18n.t("network.no_network_connected")))))
             subtitleColor: root.queryError.length > 0 || (root.errorTarget === "__wifi__" && root.errorText.length > 0)
                            ? root.theme.red
                            : (root.busyTarget === "__wifi__"
@@ -603,11 +603,11 @@ BarPopupWindow {
 
                                 Text {
                                     text: {
-                                        if (root.speedTestPhase === "ping") return "• Medindo latência…"
-                                        if (root.speedTestPhase === "download") return "• Testando download…"
-                                        if (root.speedTestPhase === "upload") return "• Testando upload…"
-                                        if (root.speedTestPhase === "done") return "• Concluído!"
-                                        if (root.speedTestPhase === "error") return "• " + (root.speedTestError.length > 0 ? root.speedTestError : "Erro no teste")
+                                        if (root.speedTestPhase === "ping") return I18n.t("network.speedtest.phase_ping")
+                                        if (root.speedTestPhase === "download") return I18n.t("network.speedtest.phase_download")
+                                        if (root.speedTestPhase === "upload") return I18n.t("network.speedtest.phase_upload")
+                                        if (root.speedTestPhase === "done") return I18n.t("network.speedtest.done")
+                                        if (root.speedTestPhase === "error") return "• " + (root.speedTestError.length > 0 ? root.speedTestError : I18n.t("network.speedtest.error_default"))
                                         return ""
                                     }
                                     color: root.speedTestPhase === "done"
@@ -906,8 +906,8 @@ BarPopupWindow {
                                 Text {
                                     width: parent.width - (passwordEye.visible ? passwordEye.width + parent.spacing : 0)
                                     text: root.qrData?.password
-                                          ? ("Senha: " + (root.showQrPassword ? root.qrData.password : "••••••••"))
-                                          : "Rede sem senha"
+                                          ? I18n.t("network.qr.password_prefix", { password: root.showQrPassword ? root.qrData.password : "••••••••" })
+                                          : I18n.t("network.qr.no_password")
                                     color: root.theme.primary
                                     font.family: root.theme.fontFamily
                                     font.pixelSize: root.theme.typeTokens.meta
@@ -1035,11 +1035,11 @@ BarPopupWindow {
                                     titleColor: root.theme.foreground
                                     titleWeight: vpnDelegate.modelData.active ? Font.Bold : Font.DemiBold
                                     description: vpnDelegate.isRowBusy
-                                                 ? (vpnDelegate.modelData.active ? "Desconectando…" : "Conectando…")
+                                                 ? (vpnDelegate.modelData.active ? I18n.t("network.disconnecting") : I18n.t("common.connecting"))
                                                  : (vpnDelegate.isRowError
                                                     ? root.errorText
                                                     : (vpnDelegate.modelData.active
-                                                       ? "Ativa"
+                                                       ? I18n.t("network.vpn_active")
                                                        : (vpnDelegate.modelData.type === "wireguard" ? "WireGuard" : "VPN")))
                                     descriptionColor: vpnDelegate.isRowError
                                                       ? root.theme.red
@@ -1311,14 +1311,14 @@ BarPopupWindow {
                                 title: String(wifiRow.modelData.ssid)
                                 titleWeight: wifiRow.modelData.active ? Font.Bold : Font.DemiBold
                                 subtitle: wifiRow.isRowBusy
-                                    ? (wifiRow.modelData.active ? "Desconectando…" : "Conectando…")
+                                    ? (wifiRow.modelData.active ? I18n.t("network.disconnecting") : I18n.t("common.connecting"))
                                     : (wifiRow.isRowError
                                         ? root.errorText
                                         : (wifiRow.modelData.active
-                                            ? "Conectado"
+                                            ? I18n.t("common.connected")
                                             : (wifiRow.modelData.saved
-                                                ? "Rede salva"
-                                                : (wifiRow.modelData.secure ? "Senha necessária" : "Rede aberta"))))
+                                                ? I18n.t("network.saved_network")
+                                                : (wifiRow.modelData.secure ? I18n.t("network.password_required") : I18n.t("network.open_network")))))
                                 subtitleColor: wifiRow.isRowError
                                     ? root.theme.red
                                     : (wifiRow.isRowBusy
