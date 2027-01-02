@@ -997,8 +997,10 @@ Item {
             height: languageColumn.implicitHeight + 30
             radius: root.themeColors.radiusLg
             color: root.themeColors.adaptiveCardSurface
-            border.width: 1
-            border.color: root.themeColors.adaptiveCardBorder
+            border.width: root.kbZone === "language" ? 2 : 1
+            border.color: root.kbZone === "language"
+                ? root.cAccent
+                : root.themeColors.adaptiveCardBorder
 
             Column {
                 id: languageColumn
@@ -1014,7 +1016,7 @@ Item {
 
                     Text {
                         text: root.languageTitle
-                        color: root.cSecondary
+                        color: root.kbZone === "language" ? root.cAccent : root.cSecondary
                         font.family: root.themeColors.fontFamily
                         font.pixelSize: root.themeColors.typeTokens.caption
                         font.weight: Font.DemiBold

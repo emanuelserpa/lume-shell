@@ -281,6 +281,10 @@ Item {
             FontPreferenceState.resetAll()
             return
         }
+        if (root.kbZone === "language") {
+            I18n.setPreference("auto")
+            return
+        }
         root.activateStudioPrimary()
     }
 
@@ -318,6 +322,18 @@ Item {
     function typographyScaleMove(delta) {
         FontPreferenceState.setScale(Math.round((FontPreferenceState.scale + delta * 0.05) * 100) / 100)
         root.kbZone = "typography"
+    }
+
+    function languageMove(delta) {
+        const opts = I18n.options ?? []
+        if (opts.length === 0)
+            return
+        let index = opts.findIndex(function(item) { return String(item.id) === I18n.preference })
+        if (index < 0)
+            index = 0
+        index = (index + delta + opts.length) % opts.length
+        I18n.setPreference(String(opts[index].id))
+        root.kbZone = "language"
     }
 
     function colorMove(delta) {
@@ -616,6 +632,7 @@ Item {
             if (!root.themeColors.labwcSession)
                 zones.push("glass")
             zones.push("typography")
+            zones.push("language")
             zones.push("catalog")
         }
         let zoneIndex = zones.indexOf(root.kbZone)

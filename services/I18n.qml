@@ -14,6 +14,9 @@ Item {
     readonly property string systemLocaleName: Qt.locale().name
 
     property string preference: "auto"
+    property string persistedPreference: ""
+    property string savingValue: ""
+    property string pendingSaveValue: ""
     property bool loaded: false
     property string error: ""
 
@@ -30,19 +33,27 @@ Item {
     }
 
     function applyConfigText(raw) {
+        let next = "auto"
         try {
             const parsed = JSON.parse(String(raw ?? ""))
             if (parsed && typeof parsed === "object")
-                root.preference = I18nLogic.normalizePreference(parsed.language)
+                next = I18nLogic.normalizePreference(parsed.language)
         } catch (err) {
-            root.preference = "auto"
+            next = "auto"
         }
+        root.preference = next
+        root.persistedPreference = next
         root.loaded = true
     }
 
     function setPreference(value) {
         const next = I18nLogic.normalizePreference(value)
-        if (root.preference === next && root.loaded)
+        const settled = root.loaded
+            && !saveProc.running
+            && root.pendingSaveValue.length === 0
+            && root.error.length === 0
+            && root.persistedPreference === next
+        if (settled)
             return
         root.preference = next
         root.error = ""
@@ -51,13 +62,12 @@ Item {
             root.flushSave()
     }
 
-    property string pendingSaveValue: ""
-
     function flushSave() {
         const value = root.pendingSaveValue
         if (value.length === 0)
             return
         root.pendingSaveValue = ""
+        root.savingValue = value
         saveProc.command = [
             "python3", "-B", "-c",
             "import json, os, sys; p, v = sys.argv[1], sys.argv[2]; "
@@ -80,19 +90,34 @@ Item {
         path: root.stateFilePath
         watchChanges: true
         printErrors: false
-        onLoaded: root.applyConfigText(configFile.text())
-        onLoadFailed: root.loaded = true
-        onFileChanged: {
-            configFile.reload()
+        onLoaded: {
+            if (saveProc.running || root.pendingSaveValue.length > 0)
+                return
             root.applyConfigText(configFile.text())
+        }
+        onLoadFailed: {
+            if (!saveProc.running && root.pendingSaveValue.length === 0)
+                root.persistedPreference = root.preference
+            root.loaded = true
+        }
+        onFileChanged: {
+            if (saveProc.running || root.pendingSaveValue.length > 0)
+                return
+            configFile.reload()
         }
     }
 
     Process {
         id: saveProc
         onExited: function(exitCode) {
-            if (exitCode !== 0)
+            const written = root.savingValue
+            root.savingValue = ""
+            if (exitCode === 0) {
+                root.persistedPreference = written
+                root.error = ""
+            } else {
                 root.error = root.t("settings.language.save_error")
+            }
             if (root.pendingSaveValue.length > 0)
                 Qt.callLater(root.flushSave)
         }
