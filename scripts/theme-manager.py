@@ -124,6 +124,7 @@ from theme_system.qt_environment import (
     detect_qt_environment,
 )
 from theme_system.qt_adapters import (
+    restore_qt_live_environment as _restore_qt_live_environment,
     sync_kdeglobals as _sync_kdeglobals_impl,
     sync_qt_environment_dropin as _sync_qt_environment_dropin,
     sync_qtct_config as _sync_qtct_config,
@@ -1124,9 +1125,12 @@ def restore_adapter_config(
             ch = cfg_home / ver / "colors" / "Chameleon.colors"
             _record_file_removal(ch, "qt")
             conf = cfg_home / ver / f"{ver}.conf"
+            rec_conf = get_ownership_record(STATE_DIR, "qt", conf)
+            if rec_conf and rec_conf.get("operation") == "create_file":
+                _record_file_removal(conf, "qt")
+                continue
             txt = _read_owned_regular_text(conf, conflicts, errors)
             if txt is not None:
-                rec_conf = get_ownership_record(STATE_DIR, "qt", conf)
                 try:
                     orig = (rec_conf or {}).get("originalValues", {})
                     applied_csp = str((rec_conf or {}).get("appliedValues", {}).get("color_scheme_path", ""))
@@ -1150,29 +1154,44 @@ def restore_adapter_config(
 
         _record_file_removal(cfg_home / "qtengine" / "lume.colors", "qt")
         _record_file_removal(data_home / "color-schemes" / "Lume.colors", "qt")
-        _record_file_removal(cfg_home / "environment.d" / "90-lume-shell-qt.conf", "qt")
+        dropin_path = cfg_home / "environment.d" / "90-lume-shell-qt.conf"
+        dropin_rec = get_ownership_record(STATE_DIR, "qt", dropin_path)
+        if dropin_rec:
+            prev_pt = str((dropin_rec.get("appliedValues") or {}).get("QT_QPA_PLATFORMTHEME", "")).strip()
+            real_cfg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+            no_live = os.environ.get("LUMESHELL_NO_LIVE_ENV") == "1"
+            if prev_pt and not no_live and cfg_home.resolve() == real_cfg.resolve():
+                env_ok, env_err = _restore_qt_live_environment(prev_pt)
+                if not env_ok and env_err:
+                    errors.append(env_err)
+                    dropin_rec = None
+        if dropin_rec is not None:
+            _record_file_removal(dropin_path, "qt")
 
         qte_conf = cfg_home / "qtengine" / "config.json"
         qte_rec = get_ownership_record(STATE_DIR, "qt", qte_conf)
-        qte_txt = _read_owned_regular_text(qte_conf, conflicts, errors)
-        if qte_txt is not None and qte_rec:
-            try:
-                raw = json.loads(qte_txt)
-                theme_cfg = raw.get("theme") if isinstance(raw, dict) else None
-                applied = qte_rec.get("appliedValues") or {}
-                orig = qte_rec.get("originalValues") or {}
-                if isinstance(theme_cfg, dict) and str(theme_cfg.get("colorScheme", "")) == str(applied.get("colorScheme", "")):
-                    for k in ("colorScheme", "style", "quickStyle", "iconTheme"):
-                        if k in orig:
-                            if orig[k] is None:
-                                theme_cfg.pop(k, None)
-                            else:
-                                theme_cfg[k] = orig[k]
-                    atomic_write_text(qte_conf, json.dumps(raw, indent=2) + "\n", reject_symlink=True)
-                    restored.append(f"{qte_conf} (theme)")
-                    remove_ownership_record(STATE_DIR, "qt", qte_conf)
-            except (OSError, json.JSONDecodeError) as exc:
-                errors.append(f"Falha ao restaurar '{qte_conf}': {exc}")
+        if qte_rec and qte_rec.get("operation") == "create_file":
+            _record_file_removal(qte_conf, "qt")
+        else:
+            qte_txt = _read_owned_regular_text(qte_conf, conflicts, errors)
+            if qte_txt is not None and qte_rec:
+                try:
+                    raw = json.loads(qte_txt)
+                    theme_cfg = raw.get("theme") if isinstance(raw, dict) else None
+                    applied = qte_rec.get("appliedValues") or {}
+                    orig = qte_rec.get("originalValues") or {}
+                    if isinstance(theme_cfg, dict) and str(theme_cfg.get("colorScheme", "")) == str(applied.get("colorScheme", "")):
+                        for k in ("colorScheme", "style", "quickStyle", "iconTheme"):
+                            if k in orig:
+                                if orig[k] is None:
+                                    theme_cfg.pop(k, None)
+                                else:
+                                    theme_cfg[k] = orig[k]
+                        atomic_write_text(qte_conf, json.dumps(raw, indent=2) + "\n", reject_symlink=True)
+                        restored.append(f"{qte_conf} (theme)")
+                        remove_ownership_record(STATE_DIR, "qt", qte_conf)
+                except (OSError, json.JSONDecodeError) as exc:
+                    errors.append(f"Falha ao restaurar '{qte_conf}': {exc}")
 
         kde_path = cfg_home / "kdeglobals"
         kde_rec = get_ownership_record(STATE_DIR, "qt", kde_path)
@@ -3294,7 +3313,8 @@ def generate_qt_chameleon_theme(palette: dict | None = None, config_home: Path |
 
 def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
                   config_home: Path | None = None,
-                  data_home: Path | None = None) -> bool:
+                  data_home: Path | None = None,
+                  apply_live: bool | None = None) -> bool:
     """Synchronize configured qt5ct/qt6ct, qtengine, and KDE color settings."""
     tid = str(theme_id or "").strip().lower()
     info = theme_dict or THEMES.get(tid, {})
@@ -3305,8 +3325,59 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
     qtengine_conf = base / "qtengine" / "config.json"
     kdeglobals_path = base / "kdeglobals"
     qt6_conf, qt5_conf = base / "qt6ct" / "qt6ct.conf", base / "qt5ct" / "qt5ct.conf"
-    has_targets = qtengine_conf.is_file() or kdeglobals_path.is_file() or qt6_conf.is_file() or qt5_conf.is_file()
-    qtengine_ok = bool(qtengine_conf.is_file() and active and _sync_qtengine_config(tid, active, base, qtengine_conf))
+    recommended_pt = env_info.get("recommended_platformtheme", "")
+    bootstrapped_qtengine = False
+    bootstrapped_qt6 = False
+    no_existing_targets = (
+        not qtengine_conf.is_file()
+        and not kdeglobals_path.is_file()
+        and not qt6_conf.is_file()
+        and not qt5_conf.is_file()
+    )
+    if no_existing_targets and active and recommended_pt == "qtengine":
+        safe_qte, _ = check_safe_destination(qtengine_conf, allow_missing=True)
+        allowed_qte, _, _ = check_standalone_write_permission(STATE_DIR, "qt", qtengine_conf)
+        if safe_qte and allowed_qte:
+            is_light = str(active.get("category", "")).lower() == "light"
+            skeleton = {
+                "theme": {
+                    "colorScheme": str(base / "qtengine" / "lume.colors"),
+                    "iconTheme": "breeze" if is_light else "breeze-dark",
+                    "style": "Fusion",
+                    "quickStyle": "Fusion",
+                }
+            }
+            try:
+                atomic_write_text(qtengine_conf, json.dumps(skeleton, indent=2) + "\n", reject_symlink=True)
+                bootstrapped_qtengine = True
+            except OSError:
+                bootstrapped_qtengine = False
+    elif no_existing_targets and active and recommended_pt == "qt6ct":
+        safe_qt6, _ = check_safe_destination(qt6_conf, allow_missing=True)
+        allowed_qt6, _, _ = check_standalone_write_permission(STATE_DIR, "qt", qt6_conf)
+        if safe_qt6 and allowed_qt6:
+            is_light = str(active.get("category", "")).lower() == "light"
+            icon_theme = "breeze" if is_light else "breeze-dark"
+            skeleton_ini = f"[Appearance]\nicon_theme={icon_theme}\nstyle=Fusion\n"
+            try:
+                atomic_write_text(qt6_conf, skeleton_ini, reject_symlink=True)
+                bootstrapped_qt6 = True
+            except OSError:
+                bootstrapped_qt6 = False
+    has_targets = (
+        qtengine_conf.is_file()
+        or kdeglobals_path.is_file()
+        or qt6_conf.is_file()
+        or qt5_conf.is_file()
+    )
+    qtengine_ok = bool(qtengine_conf.is_file() and active and _sync_qtengine_config(
+        tid, active, base, qtengine_conf, created_by_lume=bootstrapped_qtengine
+    ))
+    if bootstrapped_qtengine and not qtengine_ok:
+        try:
+            qtengine_conf.unlink(missing_ok=True)
+        except OSError:
+            pass
     kde_ok = bool(has_targets and active and _sync_kdeglobals_impl(tid, active, kdeglobals_path, state_dir=STATE_DIR))
     warnings: list[str] = []
     if not has_targets:
@@ -3328,19 +3399,35 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
     qt6_present, qt5_present = qt6_conf.is_file(), qt5_conf.is_file()
     qt6_ok = verify_adapter("qt6", tid, active, config_home=base) if qt6_present and active else False
     qt5_ok = verify_adapter("qt5", tid, active, config_home=base) if qt5_present and active else False
+    if bootstrapped_qt6:
+        if qt6_ok:
+            save_ownership_record(
+                STATE_DIR, "qt", qt6_conf, operation="create_file",
+                original_existed=False, content_hash=sha256_text(_read_text_safe(qt6_conf)),
+            )
+        else:
+            try:
+                qt6_conf.unlink(missing_ok=True)
+            except OSError:
+                pass
     if env_info["missing_plugins"]:
         warnings.append("Plugins Qt ausentes: " + ", ".join(env_info["missing_plugins"]))
     active_pt = env_info["shell_env"].get("QT_QPA_PLATFORMTHEME") or env_info["systemd_env"].get("QT_QPA_PLATFORMTHEME", "")
-    recommended_pt = env_info.get("recommended_platformtheme", "")
-    if recommended_pt and (qtengine_ok or kde_ok or qt6_conf.is_file()):
+    dropin_backend = ""
+    if recommended_pt == "qtengine" and qtengine_ok:
+        dropin_backend = "qtengine"
+    elif recommended_pt == "qt6ct" and qt6_ok:
+        dropin_backend = "qt6ct"
+    if dropin_backend:
         real_cfg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        is_real_cfg = base.resolve() == real_cfg.resolve()
+        no_live = os.environ.get("LUMESHELL_NO_LIVE_ENV") == "1"
+        effective_live = (not no_live and base.resolve() == real_cfg.resolve()) if apply_live is None else bool(apply_live)
         dropin_ok, dropin_err = _sync_qt_environment_dropin(
             base,
-            recommended_pt,
+            dropin_backend,
             state_dir=STATE_DIR,
             current_platformtheme=active_pt,
-            apply_live=is_real_cfg,
+            apply_live=effective_live,
         )
         if not dropin_ok and dropin_err:
             warnings.append(dropin_err)
@@ -3372,7 +3459,8 @@ def sync_qt_theme(theme_id: str, theme_dict: dict | None = None,
     return ok
 
 
-def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_conf: Path) -> bool:
+def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_conf: Path,
+                          *, created_by_lume: bool = False) -> bool:
     scheme_text = build_qtengine_colors(palette, tid)
     if not scheme_text:
         return False
@@ -3401,16 +3489,18 @@ def _sync_qtengine_config(tid: str, palette: dict, config_home: Path, qtengine_c
         theme_cfg.setdefault("quickStyle", "Fusion")
         theme_cfg["iconTheme"] = "breeze" if is_light else "breeze-dark"
 
-        atomic_write_text(qtengine_conf, json.dumps(raw, indent=2) + "\n", reject_symlink=True)
+        rendered = json.dumps(raw, indent=2) + "\n"
+        atomic_write_text(qtengine_conf, rendered, reject_symlink=True)
         save_ownership_record(
             STATE_DIR,
             "qt",
             qtengine_conf,
-            operation="modify_keys",
-            original_existed=True,
-            original_values=orig_values,
+            operation="create_file" if created_by_lume else "modify_keys",
+            original_existed=not created_by_lume,
+            original_values=None if created_by_lume else orig_values,
             applied_values={"colorScheme": str(target_scheme)},
             managed_keys=["theme.colorScheme", "theme.iconTheme"],
+            content_hash=sha256_text(rendered) if created_by_lume else None,
         )
         return True
     except Exception:
