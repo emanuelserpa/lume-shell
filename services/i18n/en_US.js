@@ -313,6 +313,7 @@ var STRINGS = {
     "integrations.enable_aria": "Enable integration {name}",
     "integrations.header": "EXTERNAL INTEGRATIONS (OPT-IN)",
     "integrations.missing_deps": "Missing dependencies: {deps}",
+    "integrations.qt_description": "Applies the Lume theme to Qt apps (qtengine/qt6ct/KDE and environment.d); may affect other sessions for this user.",
     "integrations.reapply": "Reapply",
     "lock.date_pattern": "dddd, MMMM d",
     "lock.fp_active_hint": "Reader active · place your finger anytime",
