@@ -129,6 +129,7 @@ class TestThemeManager(unittest.TestCase):
             "XDG_CONFIG_HOME": str(t / "home" / ".config"),
             "XDG_CACHE_HOME": str(t / "home" / ".cache"),
             "XDG_DATA_HOME": str(t / "home" / ".local" / "share"),
+            "LUMESHELL_NO_LIVE_ENV": "1",
         })
         self._env_patch.start()
         self._home_patch = patch.object(Path, "home", return_value=t / "home")
@@ -976,7 +977,8 @@ class TestThemeManager(unittest.TestCase):
         self.assertIn("style=kvantum", colors_text)
         self.assertIn("Chameleon.colors", colors_text)
         self.assertTrue(tm.adapter_in_sync("qt", "catppuccin-mocha", tm.THEMES["catppuccin-mocha"]))
-        self.assertFalse(tm.sync_qt_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], config_home=base / "nocfg"))
+        with patch("theme_system.qt_environment._qt_plugin_dirs", return_value=([], [])):
+            self.assertFalse(tm.sync_qt_theme("catppuccin-mocha", tm.THEMES["catppuccin-mocha"], config_home=base / "nocfg"))
 
     def test_breeze_colors_roles(self):
         txt = tm.build_breeze_colors(tm.THEMES["catppuccin-mocha"])
