@@ -23,7 +23,12 @@ QtObject {
         const nlStatus = NightLightState.nightLightEnabled
             ? (NightLightState.active ? I18n.t("spotlight.action.nl_active", { temp: NightLightState.currentTemp }) : I18n.t("spotlight.action.nl_auto_day"))
             : I18n.t("spotlight.action.nl_off")
-        const pLabel = PowerProfileState.activeLabel ?? I18n.t("spotlight.action.balanced")
+        const activeProfileId = String(PowerProfileState.activeProfile ?? "")
+        const pLabel = activeProfileId === "performance" ? I18n.t("spotlight.action.perf")
+            : activeProfileId === "balanced" ? I18n.t("spotlight.action.balanced")
+            : activeProfileId === "power-saver" ? I18n.t("spotlight.action.saver")
+            : activeProfileId === "extra-low-power" ? I18n.t("spotlight.action.ultra_eco")
+            : (PowerProfileState.activeLabel || I18n.t("spotlight.action.balanced"))
         const idleStatus = IdleState.inhibited ? I18n.t("spotlight.action.idle_inhibited") : I18n.t("spotlight.action.idle_default")
 
         return [

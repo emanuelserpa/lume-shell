@@ -246,4 +246,35 @@ TestCase {
         wait(0)
         verify(!findChild(panel, "network-password-input").activeFocus)
     }
+
+    function test_emptyStateFollowsLanguage() {
+        backend.networks = []
+        backend.activeType = "none"
+        backend.activeSsid = ""
+        backend.statusError = ""
+        const empty = findChild(panel, "network-empty-state")
+        verify(empty !== null)
+
+        panel.language = "en_US"
+        backend.wifiStateReady = false
+        compare(empty.title, "Loading network state…")
+        compare(empty.subtitle, "Waiting for service response")
+
+        backend.wifiStateReady = true
+        backend.wifiEnabled = false
+        compare(empty.title, "Wi-Fi is turned off")
+        compare(empty.subtitle, "Turn on Wi-Fi or connect an Ethernet cable")
+
+        backend.wifiEnabled = true
+        backend.wifiScanLoading = true
+        compare(empty.title, "Scanning for networks…")
+
+        backend.wifiScanLoading = false
+        compare(empty.title, "No networks found")
+        compare(empty.subtitle, "Click Scan to refresh the list")
+
+        panel.language = "pt_BR"
+        compare(empty.title, "Nenhuma rede encontrada")
+        compare(empty.subtitle, "Clique em Buscar para atualizar a lista")
+    }
 }

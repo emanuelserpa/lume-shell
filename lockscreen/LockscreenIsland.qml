@@ -108,7 +108,7 @@ Item {
                 height: root.theme.pillHeight * root.contentScale
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
-                Accessible.name: "Abrir opções de energia"
+                Accessible.name: I18n.t("lock.open_power_options_aria")
 
                 Rectangle {
                     anchors.fill: parent

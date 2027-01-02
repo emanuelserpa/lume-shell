@@ -40,7 +40,9 @@ PanelWindow {
 
     // Generic OSD payload. Any future observer can call showGeneric().
     property string osdKind: "volume"
-    property string osdLabel: I18n.t("osd.volume")
+    property string osdLabelKey: "osd.volume"
+    property string osdCustomLabel: ""
+    readonly property string osdLabel: root.osdLabelKey.length > 0 ? I18n.t(root.osdLabelKey) : root.osdCustomLabel
     property string osdIcon: "󰕾"
     property int osdValue: 0
     property int osdMaximum: 100
@@ -74,9 +76,15 @@ PanelWindow {
         return Quickshell.screens.length === 0 || root.screen === Quickshell.screens[0]
     }
 
-    function showGeneric(kind, label, icon, newValue, maximum, duration, isMuted, referenceValue) {
+    function showGeneric(kind, labelOrKey, icon, newValue, maximum, duration, isMuted, referenceValue, isKey) {
         root.osdKind = String(kind)
-        root.osdLabel = String(label)
+        if (isKey) {
+            root.osdLabelKey = String(labelOrKey)
+            root.osdCustomLabel = ""
+        } else {
+            root.osdLabelKey = ""
+            root.osdCustomLabel = String(labelOrKey)
+        }
         root.osdIcon = String(icon)
         root.osdMaximum = Math.max(1, Math.round(maximum))
         root.osdReferenceValue = referenceValue !== undefined ? Math.max(0, Math.round(referenceValue)) : 0
@@ -109,39 +117,42 @@ PanelWindow {
     function showVolume(v, isMuted) {
         root.showGeneric(
             "volume",
-            isMuted ? I18n.t("osd.volume_muted") : I18n.t("osd.volume"),
+            isMuted ? "osd.volume_muted" : "osd.volume",
             root.volumeIcon(v, isMuted),
             v,
             150,
             1250,
             isMuted,
-            100
+            100,
+            true
         )
     }
 
     function showMicrophone(v, isMuted) {
         root.showGeneric(
             "microphone",
-            isMuted ? I18n.t("osd.microphone_muted") : I18n.t("osd.microphone"),
+            isMuted ? "osd.microphone_muted" : "osd.microphone",
             root.microphoneIcon(isMuted),
             v,
             150,
             1250,
             isMuted,
-            100
+            100,
+            true
         )
     }
 
     function showBrightness(v) {
         root.showGeneric(
             "brightness",
-            I18n.t("osd.brightness"),
+            "osd.brightness",
             root.brightnessIcon(v),
             v,
             100,
             1250,
             false,
-            0
+            0,
+            true
         )
     }
 

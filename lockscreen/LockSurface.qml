@@ -449,15 +449,13 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: root.auth.status.startsWith("Digital não reconhecida")
-                                  || root.auth.status.startsWith("Leitor indisponível")
-                                  || root.auth.status.startsWith("Erro na senha")
-                                  ? root.auth.status
+                            text: root.auth.statusIsError
+                                  ? I18n.t(root.auth.statusKey)
                                   : root.auth.fingerprintActive
                                     ? root.auth.passwordPromptVisible
                                       ? I18n.t("lock.fp_active_type_hint")
                                       : I18n.t("lock.fp_active_hint")
-                                    : root.auth.status
+                                    : I18n.t(root.auth.statusKey)
                             color: root.theme.textMuted
                             font.family: root.theme.fontFamily
                             font.pixelSize: root.theme.typeTokens.subtitle

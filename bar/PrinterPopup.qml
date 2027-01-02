@@ -116,7 +116,21 @@ BarPopupWindow {
                     leadingIconPixelSize: root.theme.iconTokens.lgPlus
                     title: String(printerDelegate.modelData.name ?? I18n.t("bar.printer.default"))
                         + (printerDelegate.modelData.default ? I18n.t("printer.default_suffix") : "")
-                    subtitle: String(printerDelegate.modelData.state_text ?? "")
+                    subtitle: {
+                        const p = printerDelegate.modelData
+                        const state = String(p?.state ?? "")
+                        if (p?.reachable === false && state === "unknown")
+                            return I18n.t("bar.printer.state.unreachable_queued")
+                        if (state === "printing")
+                            return I18n.t("bar.printer.state.printing")
+                        if (state === "stopped")
+                            return I18n.t("bar.printer.state.stopped")
+                        if (state === "unknown")
+                            return I18n.t("bar.printer.state.unavailable")
+                        if (state === "ready")
+                            return I18n.t("bar.printer.state.ready")
+                        return String(p?.state_text ?? "")
+                    }
                     subtitleColor: printerDelegate.modelData.state === "stopped" || printerDelegate.modelData.state === "unknown"
                         ? root.theme.red
                         : root.theme.surfaceVariantForeground

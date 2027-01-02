@@ -496,15 +496,15 @@ Item {
                             tablerIcon: root.networkState.wifiEnabled ? "bar-wifi" : "bar-wifi-zero"
                             objectName: "network-empty-state"
                             title: root.networkState.statusError.length > 0 ? root.tr("netpane.unavailable")
-                                : !root.networkState.wifiStateReady ? "Carregando estado de rede…"
-                                : !root.networkState.wifiEnabled ? "Wi-Fi desligado"
-                                : (root.networkState.wifiScanLoading ? "Procurando redes…" : "Nenhuma rede encontrada")
+                                : !root.networkState.wifiStateReady ? root.tr("netpane.empty_loading_title")
+                                : !root.networkState.wifiEnabled ? root.tr("netpane.empty_wifi_off_title")
+                                : (root.networkState.wifiScanLoading ? root.tr("netpane.empty_scan_title") : root.tr("netpane.empty_none_title"))
                             subtitle: root.networkState.statusError.length > 0
-                                ? "Verifique o NetworkManager ou tente novamente"
-                                : !root.networkState.wifiStateReady ? "Aguardando resposta do serviço"
+                                ? root.tr("netpane.empty_error_sub")
+                                : !root.networkState.wifiStateReady ? root.tr("netpane.empty_loading_sub")
                                 : !root.networkState.wifiEnabled
-                                ? "Ligue o Wi-Fi ou conecte um cabo Ethernet"
-                                : "Clique em Buscar para atualizar a lista"
+                                ? root.tr("netpane.empty_wifi_off_sub")
+                                : root.tr("netpane.empty_none_sub")
                         }
 
                         // Ethernet
@@ -532,8 +532,8 @@ Item {
                                 leadingIconColor: root.cAccent
                                 title: root.ethernetItem ? root.ethernetItem.name : ""
                                 subtitle: root.ethernetItem && root.ethernetItem.ip.length > 0
-                                    ? "Conectado · " + root.ethernetItem.ip
-                                    : "Conectado"
+                                    ? root.tr("network.connected_ip", { ip: root.ethernetItem.ip })
+                                    : root.tr("common.connected")
                                 subtitleColor: root.cAccent
                                 objectName: "network-ethernet-row"
                                 interactionHandlers: TapHandler {
